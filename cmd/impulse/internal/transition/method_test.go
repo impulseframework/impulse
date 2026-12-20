@@ -9,6 +9,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/authpkg"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/check"
 )
 
 func TestMethodCommand(t *testing.T) {
@@ -73,6 +74,16 @@ func TestMethodValidate(t *testing.T) {
 		})
 	}
 }
+
+// consoleUnderPathProgram is beaconRouterProgram with the console served under /console,
+// its API under /console/api.
+var consoleUnderPathProgram = strings.Replace(strings.Replace(beaconRouterProgram,
+	"generation.GenerateRoutes(\"pkg/router\", \"api\",", "generation.GenerateRoutes(\"pkg/router\", \"console/api\",", 1),
+	"generation.WebApp(\"/\")", "generation.WebApp(\"/console\")", 1)
+
+// consoleWithoutWebProgram is beaconRouterProgram with the console serving no browser
+// application, so nothing names a login page for the staff auth.
+var consoleWithoutWebProgram = strings.Replace(beaconRouterProgram, "\t\t\tgeneration.WebApp(\"/\"),\n", "", 1)
 
 func TestMethodApply(t *testing.T) {
 	t.Parallel()
@@ -198,9 +209,9 @@ func TestMethodApply(t *testing.T) {
 				"pkg/auth/staff/directory.go: the directory method (azure, one tenant, role membership the application's): its registration constant, its settings, and Settings.RegisterDirectory, which registers it on the Auth",
 				"pkg/config/data.go: dataConfig reads the staff auth's directory registration from APP_STAFF_DIRECTORY_TENANT_ID, APP_STAFF_DIRECTORY_ADMINISTERED_TENANTS, APP_STAFF_DIRECTORY_CLIENT_ID, APP_STAFF_DIRECTORY_CLIENT_SECRET, APP_STAFF_DIRECTORY_REDIRECT_URL, and the staff.Settings literal in NewDataConfiguration (an application composed before the staffSettings method) passes them",
 				`cmd/generate/resourcegenerator/main.go: generation.AzureMethod("directory") declared on 1 outlet Auth option(s) bound to the staff auth, so the generated router mounts user/directory/login, the callback and the front-channel logout and the methods route offers it, where the registration has a client ID`,
+				"pkg/config/data.go: LoginURL is /login, the login page of the browser application the staff auth is served on",
 			},
 			wantSkipped: []string{
-				"pkg/config/data.go: LoginURL is set to /login when the construction had none; make it the login page of the surface bound to the staff auth",
 				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the directory registration is made only where its client ID is set, and then validates its organization slot whether or not the directory is simulated, so give the staff auth's construction in the harness Directory: staff.DirectorySettings{ClientID: "staff-dev", TenantID: "00000000-0000-0000-0000-000000000000", RedirectURL: <the served callback>} and set APP_STAFF_DIRECTORY_CLIENT_ID=staff-dev and APP_STAFF_DIRECTORY_TENANT_ID=00000000-0000-0000-0000-000000000000 where the migrate run's environment is`,
 			},
 			wantNotSkipped: []string{"GroupPrefix", "GROUP_PREFIX", "role groups' prefix"},
@@ -231,10 +242,9 @@ func TestMethodApply(t *testing.T) {
 			extra:  map[string]string{"pkg/config/data.go": authConfigSettings},
 			wantDid: []string{
 				"pkg/config/data.go: dataConfig reads the staff auth's directory registration from APP_STAFF_DIRECTORY_TENANT_ID, APP_STAFF_DIRECTORY_ADMINISTERED_TENANTS, APP_STAFF_DIRECTORY_CLIENT_ID, APP_STAFF_DIRECTORY_CLIENT_SECRET, APP_STAFF_DIRECTORY_REDIRECT_URL, and dataConfig.staffSettings passes them",
+				"pkg/config/data.go: LoginURL is /login, the login page of the browser application the staff auth is served on",
 			},
-			wantSkipped: []string{
-				"pkg/config/data.go: LoginURL is set to /login when the construction had none; make it the login page of the surface bound to the staff auth",
-			},
+			wantNotSkipped: []string{"LoginURL is set to /login"},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				data := read(t, a, "pkg/config/data.go")
@@ -275,9 +285,9 @@ func TestMethodApply(t *testing.T) {
 				`cmd/generate/resourcegenerator/main.go: people read the okta method as "Okta", words made from its registration name, on the login page's button (Sign in with Okta) and in the lists of a person's ways to sign in; to show the provider's own name, chain .Labeled("<words>") on the declaration (generation.OIDCMethod("okta").Labeled("Lakeside ID")) and run go generate ./...`,
 				"Procfile: 2 go run command(s) build with -tags skipAuth, so the staff auth's directory is simulated in development",
 				"ran go generate ./..., so the router mounts the method's routes and the login page offers it",
+				"pkg/config/data.go: LoginURL is /login, the login page of the browser application the staff auth is served on",
 			},
 			wantSkipped: []string{
-				"pkg/config/data.go: LoginURL is set to /login when the construction had none; make it the login page of the surface bound to the staff auth",
 				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the okta registration is made only where its client ID is set, and then validates its issuer whether or not the directory is simulated, so give the staff auth's construction in the harness Okta: staff.OktaSettings{ClientID: "staff-dev", Issuer: "https://provider.example.com", RedirectURL: <the served callback>} and set APP_STAFF_OKTA_CLIENT_ID=staff-dev and APP_STAFF_OKTA_ISSUER=https://provider.example.com where the migrate run's environment is`,
 			},
 			// Registered wherever it has a client: no cast, no placement block, nothing said of
@@ -500,6 +510,44 @@ func TestMethodApply(t *testing.T) {
 					t.Errorf(".envrc.template does not leave the callback to fill in:\n%s", env)
 				}
 				googleClientIDSet(t, env)
+			},
+		},
+		{
+			name:   "a directory method names the login page of the console the auth is served on, under its own path",
+			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodAzure, Name: "directory", Authority: AuthorityApplication}},
+			extra: map[string]string{
+				"pkg/config/data.go":                     authConfigSettings,
+				"cmd/generate/resourcegenerator/main.go": consoleUnderPathProgram,
+			},
+			wantDid: []string{
+				"pkg/config/data.go: LoginURL is /console/login, the login page of the browser application the staff auth is served on",
+			},
+			wantNotSkipped: []string{"LoginURL is set to /login"},
+			check: func(t *testing.T, a *app.App) {
+				t.Helper()
+				if data := read(t, a, "pkg/config/data.go"); !strings.Contains(data, "\t\tLoginURL:       \"/console/login\",\n") {
+					t.Errorf("data.go does not name the console's login page:\n%s", data)
+				}
+				if r := loginPagesOf(t, mustDiscover(t, a.Root)); r.Status != check.Pass {
+					t.Errorf("login-pages = %v (%s), want a pass:\n%s", r.Status, r.Summary, strings.Join(r.Details, "\n"))
+				}
+			},
+		},
+		{
+			name:   "a directory method on an auth served on no browser application sets /login and says to change it",
+			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodAzure, Name: "directory", Authority: AuthorityApplication}},
+			extra: map[string]string{
+				"pkg/config/data.go":                     authConfigSettings,
+				"cmd/generate/resourcegenerator/main.go": consoleWithoutWebProgram,
+			},
+			wantSkipped: []string{
+				"pkg/config/data.go: LoginURL is set to /login when the construction had none; make it the login page of the surface bound to the staff auth",
+			},
+			check: func(t *testing.T, a *app.App) {
+				t.Helper()
+				if data := read(t, a, "pkg/config/data.go"); !strings.Contains(data, "\t\tLoginURL:       \"/login\",\n") {
+					t.Errorf("data.go does not hold the /login it was given:\n%s", data)
+				}
 			},
 		},
 		{

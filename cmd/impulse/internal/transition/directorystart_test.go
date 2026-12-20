@@ -472,8 +472,17 @@ func TestDirectoryStart_Apply_byDirectory(t *testing.T) {
 				t.Errorf("pkg/config/data.go does not contain %s", want)
 			}
 		}
-		if got := skippedLine(ch, "pkg/config/data.go: LoginURL is set to /login"); len(got) != 1 {
-			t.Errorf("the change says %d times that LoginURL was set, want once: %q", len(got), got)
+		said := 0
+		for _, line := range ch.Did {
+			if line == "pkg/config/data.go: LoginURL is /login, the login page of the browser application the members auth is served on" {
+				said++
+			}
+		}
+		if said != 1 {
+			t.Errorf("the change says %d times that LoginURL was set, want once: %q", said, ch.Did)
+		}
+		if got := skippedLine(ch, "pkg/config/data.go: LoginURL is set to /login"); len(got) != 0 {
+			t.Errorf("the change leaves the login page to the agent, though the members auth is served on a browser application: %q", got)
 		}
 	})
 

@@ -149,7 +149,7 @@ func (o *harnessOpening) statements(w *authWiring, mailPackage string) string {
 	if w.au.directory() {
 		page := w.page
 		if page == "" {
-			page = "/login"
+			page = unservedLoginPage
 		}
 		elements = append(elements, fmt.Sprintf("LoginURL: %q", page))
 	}

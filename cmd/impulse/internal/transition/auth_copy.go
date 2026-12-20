@@ -16,6 +16,9 @@ const (
 	settingsName    = "Settings"
 	loginURLKey     = "LoginURL"
 	mailLoginURLKey = "MailLoginURL"
+	// unservedLoginPage is the login page the settings name where no browser application
+	// serves the auth's outlet: the root's, which the brief says to change.
+	unservedLoginPage = "/login"
 )
 
 // snippet is Go text parsed on its own inside a head that makes it a file, so a node's

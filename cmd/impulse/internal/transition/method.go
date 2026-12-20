@@ -1,6 +1,7 @@
 package transition
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -159,7 +160,7 @@ func (m *Method) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Cha
 		return nil, err
 	}
 	if spec.Directory() {
-		if err := m.editConfig(a, spec, ch); err != nil {
+		if err := m.editConfig(a, pkg, spec, ch); err != nil {
 			return nil, err
 		}
 	}
@@ -367,11 +368,13 @@ func lowerFirst(s string) string {
 
 // editConfig reads the method's settings from the environment on the data level: the
 // environment struct gains the registration's variables, and the auth's Settings
-// literal gains the method's settings and, when it has none yet, the login page. The
+// literal gains the method's settings and, when it has none yet, the login page: that of
+// the browser application the auth is served on, as the login-pages check reads it, or
+// /login, left for the agent, where no one browser application serves the auth. The
 // literal is in the auth's settings function on the environment struct
 // (<auth>Settings, the skeleton's shape), or inline in NewDataConfiguration in an
 // application composed before the function; the did line says which.
-func (m *Method) editConfig(a *app.App, spec *authpkg.Method, ch *Change) error {
+func (m *Method) editConfig(a *app.App, pkg *app.AuthPackage, spec *authpkg.Method, ch *Change) error {
 	rel, data, mode, err := findDeclaringFile(a, "DataConfiguration")
 	if err != nil {
 		return err
@@ -392,7 +395,11 @@ func (m *Method) editConfig(a *app.App, spec *authpkg.Method, ch *Change) error 
 		return err
 	}
 	place := settingsPlace(rel, edited, structName, m.Auth)
-	passed, err := place.add(edited, `LoginURL: "/login"`)
+	page, served := servedLoginPage(a, pkg.Path)
+	if !served {
+		page = unservedLoginPage
+	}
+	passed, err := place.add(edited, fmt.Sprintf("LoginURL: %q", page))
 	reads := fmt.Sprintf("%s: %s reads the %s auth's %s registration from %s", rel, structName, m.Auth, spec.Name, strings.Join(methodVariables(m.Auth, spec), ", "))
 	switch {
 	case errors.Is(err, app.ErrNoAnchor):
@@ -401,18 +408,50 @@ func (m *Method) editConfig(a *app.App, spec *authpkg.Method, ch *Change) error 
 	case err != nil:
 		return err
 	default:
+		added := !bytes.Equal(passed, edited)
 		edited, err = place.add(passed, spec.Pascal()+": "+m.Auth+"."+literal)
 		if err != nil {
 			return err
 		}
 		ch.didf("%s, and %s passes them", reads, place.name)
-		ch.skipf("%s: LoginURL is set to /login when the construction had none; make it the login page of the surface bound to the %s auth", rel, m.Auth)
+		switch {
+		case added && served:
+			ch.didf("%s: LoginURL is %s, the login page of the browser application the %s auth is served on", rel, page, m.Auth)
+		case added:
+			ch.skipf("%s: LoginURL is set to /login when the construction had none; make it the login page of the surface bound to the %s auth", rel, m.Auth)
+		}
 	}
 	if err := os.WriteFile(a.Abs(rel), edited, mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 
 	return nil
+}
+
+// servedLoginPage is the login page of the browser application the auth at authPath is
+// served on, as the login-pages check reads it (/login at the root, <mount>/login
+// elsewhere), and false where no browser outlet declares the auth or the ones that do
+// serve their applications under different mounts.
+func servedLoginPage(a *app.App, authPath string) (string, bool) {
+	var pages []string
+	sites := a.Profile().Sites
+	for i := range sites {
+		outlets := sites[i].AllOutlets()
+		for j := range outlets {
+			o := &outlets[j]
+			if o.Auth == nil || o.Auth.ImportPath != authPath {
+				continue
+			}
+			if page := outletLoginPage(o); page != "" && !slices.Contains(pages, page) {
+				pages = append(pages, page)
+			}
+		}
+	}
+	if len(pages) != 1 {
+		return "", false
+	}
+
+	return pages[0], true
 }
 
 // addMethodEnv adds the method's variables to the environment struct, each a field

@@ -214,7 +214,7 @@ func (d *DirectoryStart) Apply(ctx context.Context, a *app.App, exec check.Exece
 	}
 	for i := range spec.Methods {
 		m := &spec.Methods[i]
-		if err := step.editConfig(a, m, ch); err != nil {
+		if err := step.editConfig(a, pkg, m, ch); err != nil {
 			return nil, err
 		}
 	}

@@ -1054,7 +1054,7 @@ func (au Auth) directoryFields(rel string, edited []byte, structName string, spe
 		return nil, edited, nil
 	}
 	if page == "" {
-		page = "/login"
+		page = unservedLoginPage
 	}
 	fields = []string{fmt.Sprintf("LoginURL: %q", page)}
 	if structName == "" {
