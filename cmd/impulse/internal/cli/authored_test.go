@@ -72,6 +72,32 @@ func (a *authoredApplication) run(t *testing.T, name string, args ...string) (st
 	return string(out), err
 }
 
+// roleTest is the application's test of every auth's role file against the resources.
+const roleTest = "pkg/deploy/deploy_test.go"
+
+// addsRoleRow adds the auth's row to the application's role test beside the staff auth's,
+// importing the auth's package beside the staff auth's, and commits it, as the author does
+// after impulse add auth: the brief and impulse check say to.
+func (a *authoredApplication) addsRoleRow(t *testing.T, auth string) {
+	t.Helper()
+	test := a.read(t, roleTest)
+	staffRow := "\t\t{name: staff.Name, roles: staff.Roles()},\n"
+	staffImport := regexp.MustCompile(`(?m)^\t"(\S+)/staff"\n`).FindStringSubmatch(test)
+	if strings.Count(test, staffRow) != 1 || staffImport == nil {
+		t.Fatalf("%s does not hold the staff auth's row and import as the base writes them:\n%s", roleTest, test)
+	}
+	test = strings.Replace(test, staffRow, staffRow+"\t\t{name: "+auth+".Name, roles: "+auth+".Roles()},\n", 1)
+	if authImport := "\t\"" + staffImport[1] + "/" + auth + "\"\n"; !strings.Contains(test, authImport) {
+		test = strings.Replace(test, staffImport[0], authImport+staffImport[0], 1)
+	}
+	if err := os.WriteFile(filepath.Join(a.dir, filepath.FromSlash(roleTest)), []byte(test), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := a.run(t, "git", "commit", "-q", "-am", "Validate the "+auth+" auth's role file"); err != nil {
+		t.Fatalf("git commit: %v\n%s", err, out)
+	}
+}
+
 // unchanged holds the application's tree to what its last commit holds, after a step
 // that is to leave it so.
 func (a *authoredApplication) unchanged(t *testing.T, step string) {
@@ -1101,6 +1127,11 @@ func TestAuthoredApplication(t *testing.T) {
 				t.Errorf("what the brief says impulse add auth partners --outlet portal changed, and what it means, names the first site's handlers (apps/console/app):\n%s", account)
 			}
 		}
+		// The author adds the partners auth's row to the role test, as the brief and
+		// impulse check say, and commits it: the test validates the auth's role file
+		// against the sites' resources together, which the application validates it
+		// against at start, so it passes with the row.
+		made.addsRoleRow(t, "partners")
 		// The command pointed the portal's App at the partners auth, gave the data level
 		// and the portal's harness what its Configurer asks, and generated the auth's
 		// management into the portal's own tree, so the application builds, passes its own

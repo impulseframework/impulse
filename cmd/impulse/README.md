@@ -2177,7 +2177,10 @@ site moves under `apps/<existing>/` and every import of its packages follows, it
 `cmd/generate/<existing>generator`, the site level's bundle variable becomes `APP_DIST` (set
 per site process, inline in the Procfile, as `PORT` is), the deployment's collection
 becomes the union of the sites' router collections (`access.UnionCollection`, which
-refuses sites that declare a shared resource differently), the retirement of a secret
+refuses sites that declare a shared resource differently), and the role test and the
+served suite's harness read that union too (`config.Collection()`, its error failing the
+test), so a role file is validated in the tests as it is at start; a test that reads the
+existing site's collection otherwise is left, and the change says what to change. The retirement of a secret
 version reads every resources package the command adds (their `SecretHolders()` join the
 `SecretHolders` of `pkg/deploy`'s `Command`), and a shared generator is laid in over an empty
 `pkg/sharedresources`. The Procfile's serve and browser processes become the existing
