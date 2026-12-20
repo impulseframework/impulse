@@ -32,6 +32,17 @@ which persona into which environment.
    exchanged once: of two exchanges of one code at the same moment, one gets the tokens
    and the other is refused.
 
+A sign-in belongs to the browser that started it. The authorize endpoint sets a cookie in
+that browser, `persona-signin-<request id>`, 32 random bytes that last as long as the
+request (ten minutes), `HttpOnly`, `SameSite=Lax`, `Secure` under an https issuer, on the
+issuer's path; the request keeps only the value's SHA-256. The picker refuses a pick from
+any other browser, once the host has admitted the person, with "This sign-in was started
+in another browser. Start again from the application." The provider's callback hands the
+code only to the starting browser, and only while the host says it is signed in as the
+person who picked; any other browser gets the answer every browser got before the pick, a
+sign-in not finished. So a link to someone else's sign-in, opened by a person who may
+enter, completes nothing.
+
 ## Mounting it in the host
 
 ```go
@@ -58,9 +69,11 @@ router.Mount("/persona", svc.Handler())
   the host minted when it created an application to the application and the deploy
   identities allowed to register for it; `MayEnter` says whether the signed-in person may
   enter that application's test environments.
-- `Actor` reads the signed-in person from a request. The handler must be mounted under
-  the middleware that starts the host's session; the picker sends a browser without one
-  to `LoginURL` with a `returnUrl` query parameter and expects to be returned there.
+- `Actor` reads the signed-in person from a request. The handler must stay mounted under
+  the middleware that starts the host's session: the picker reads the person, and so does
+  the provider's callback before it hands out a code. The picker sends a browser without
+  a session to `LoginURL` with a `returnUrl` query parameter and expects to be returned
+  there.
 - `Deployers` verifies the bearer token a deploy presents. `GoogleDeployers` accepts the
   identity tokens Google issues to service accounts, with the issuer as the audience.
 - `Expiry` (default seven days) is how long a registration stands without a refresh; a

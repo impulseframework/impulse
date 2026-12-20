@@ -201,7 +201,7 @@ func (s *Service) validRegistration(body *RegistrationRequest) error {
 	}
 	for _, raw := range body.RedirectURIs {
 		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" || u.Fragment != "" || (u.Scheme != "https" && (u.Scheme != "http" || !s.cfg.AllowInsecureIssuer)) {
+		if err != nil || u.Host == "" || u.Fragment != "" || (u.Scheme != secureScheme && (u.Scheme != "http" || !s.cfg.AllowInsecureIssuer)) {
 			return errors.Newf("redirectUris: %q is not an absolute https callback address", raw)
 		}
 	}

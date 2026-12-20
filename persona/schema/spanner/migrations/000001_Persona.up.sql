@@ -27,6 +27,7 @@ CREATE TABLE PersonaRequests (
   CodeChallenge STRING(128) NOT NULL,
   CodeChallengeMethod STRING(8) NOT NULL,
   LoginHint STRING(254) NOT NULL,
+  BrowserHash STRING(64) NOT NULL,
   Subject STRING(254) NOT NULL,
   ActorId STRING(254) NOT NULL,
   Done BOOL NOT NULL,

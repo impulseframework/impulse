@@ -28,6 +28,9 @@ const (
 	keyCacheTTL = time.Minute
 	// rsaKeyBits is the size of a signing key the service generates.
 	rsaKeyBits = 2048
+	// secureScheme is the scheme of an issuer whose addresses and cookies are secure; an
+	// http issuer is admitted only under AllowInsecureIssuer.
+	secureScheme = "https"
 )
 
 // Service is the persona sign-in: the provider, the picker, the registration endpoint
@@ -60,7 +63,7 @@ func New(ctx context.Context, host Host, store Store, config *Config) (*Service,
 		return nil, errors.New("persona.New: Config.Issuer is required: the provider's URL, the host's base URL with the handler's mount path")
 	case err != nil:
 		return nil, errors.Wrapf(err, "persona.New: Config.Issuer %q is not a URL", cfg.Issuer)
-	case issuer.Host == "" || (issuer.Scheme != "https" && (issuer.Scheme != "http" || !cfg.AllowInsecureIssuer)) || issuer.RawQuery != "" || issuer.Fragment != "":
+	case issuer.Host == "" || (issuer.Scheme != secureScheme && (issuer.Scheme != "http" || !cfg.AllowInsecureIssuer)) || issuer.RawQuery != "" || issuer.Fragment != "":
 		return nil, errors.Newf("persona.New: Config.Issuer %q must be an absolute https URL (http with AllowInsecureIssuer) without a query or fragment", cfg.Issuer)
 	case cfg.Actor == nil:
 		return nil, errors.New("persona.New: Config.Actor is required: how the signed-in person is read from a request")
@@ -116,7 +119,8 @@ func New(ctx context.Context, host Host, store Store, config *Config) (*Service,
 // Handler serves everything under the issuer's path: the provider's endpoints (the
 // discovery document, authorize, token, keys, userinfo), the picker, and the
 // registration endpoint. The host mounts it at the issuer's path, under the middleware
-// that starts its session, which the picker reads the signed-in person from.
+// that starts its session, which the picker and the provider's callback read the
+// signed-in person from.
 func (s *Service) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Get(pickerPath+"/{request}", s.pickerPage)
@@ -124,9 +128,19 @@ func (s *Service) Handler() http.Handler {
 	r.Put(registrationPath, s.register)
 	r.Delete(registrationPath, s.deregister)
 	r.Get(registrationPath, s.showRegistration)
-	r.Mount("/", s.provider)
+	r.Mount("/", s.withCaller(s.provider))
 
 	return r
+}
+
+// withCaller hands the provider's storage the call it is answering, through the request's
+// context: the storage sets the starting browser's cookie, reads it back at the callback,
+// and reads the host's signed-in person there.
+func (s *Service) withCaller(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := &caller{svc: s, w: w, r: r}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
+	})
 }
 
 // Sweep removes what has expired: registrations past their expiry, sign-in requests

@@ -517,6 +517,166 @@ func TestSignIn_pickAndHint(t *testing.T) {
 	}
 }
 
+// TestSignIn_onlyTheStartingBrowser proves a sign-in belongs to the browser that started
+// it. Whoever holds a sign-in's link once could collect its code after an allowed person
+// picked: now a pick is made only in the starting browser, a person told so is told only
+// after the host admits them, and the code goes only to the starting browser while the host
+// says it is signed in as the person who picked. A browser that may not collect the code gets
+// the answer it got before anyone picked.
+func TestSignIn_onlyTheStartingBrowser(t *testing.T) {
+	t.Parallel()
+
+	const anotherBrowser = "This sign-in was started in another browser. Start again from the application."
+
+	t.Run("a tester opens a link a stranger's browser started", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		id := th.startInStrangersBrowser(ctx, t, signin.LoginOptions{})
+
+		tester := th.browser(t)
+		tester.signInToHost(ctx, th, "u-pat")
+		resp, page := tester.get(ctx, th.issuer+"/pick/"+id)
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(page, anotherBrowser) {
+			t.Errorf("the tester's picker = %d at %s, want 403 saying %q; page:\n%s", resp.StatusCode, resp.Request.URL, anotherBrowser, page)
+		}
+		th.assertUntouched(ctx, t, id)
+	})
+
+	t.Run("the link names a persona", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		id := th.startInStrangersBrowser(ctx, t, signin.LoginOptions{LoginHint: "navigator"})
+
+		tester := th.browser(t)
+		tester.signInToHost(ctx, th, "u-pat")
+		if resp, page := tester.get(ctx, th.issuer+"/pick/"+id); resp.StatusCode != http.StatusForbidden || !strings.Contains(page, anotherBrowser) {
+			t.Errorf("the tester's hinted link = %d at %s, want 403 saying %q", resp.StatusCode, resp.Request.URL, anotherBrowser)
+		}
+		th.assertUntouched(ctx, t, id)
+	})
+
+	t.Run("a browser with no cookies asks for the code", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		tester := th.browser(t)
+		tester.signInToHost(ctx, th, "u-pat")
+		id := th.startAtThePicker(ctx, t, tester)
+
+		bare := th.browser(t)
+		before, _ := bare.get(ctx, th.issuer+"/authorize/callback?id="+url.QueryEscape(id))
+		resp, _ := tester.post(ctx, th.issuer+"/pick/"+id, url.Values{"login": {"cadet"}})
+		_ = redirectedTo(t, resp)
+		after, _ := bare.get(ctx, th.issuer+"/authorize/callback?id="+url.QueryEscape(id))
+		if before.StatusCode != after.StatusCode || before.Header.Get("Location") != after.Header.Get("Location") {
+			t.Errorf("the callback answered a browser with no cookies %d %q before the pick and %d %q after it, want the same answer",
+				before.StatusCode, before.Header.Get("Location"), after.StatusCode, after.Header.Get("Location"))
+		}
+		for _, answer := range []*http.Response{before, after} {
+			if loc, err := answer.Location(); err == nil && loc.Query().Get("code") != "" {
+				t.Errorf("the callback handed a browser with no cookies a code: %s", loc)
+			}
+		}
+	})
+
+	t.Run("the starting browser signed in as another person", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		tester := th.browser(t)
+		tester.signInToHost(ctx, th, "u-pat")
+		id := th.startAtThePicker(ctx, t, tester)
+		resp, _ := tester.post(ctx, th.issuer+"/pick/"+id, url.Values{"login": {"cadet"}})
+		_ = redirectedTo(t, resp)
+
+		tester.signInToHost(ctx, th, "u-sam")
+		resp, _ = tester.get(ctx, th.issuer+"/authorize/callback?id="+url.QueryEscape(id))
+		if loc, err := resp.Location(); err == nil && loc.Query().Get("code") != "" {
+			t.Errorf("the callback handed the code to the starting browser signed in as another person: %s", loc)
+		}
+	})
+
+	t.Run("a second tester picks for another browser's sign-in", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		tester := th.browser(t)
+		tester.signInToHost(ctx, th, "u-pat")
+		id := th.startAtThePicker(ctx, t, tester)
+
+		second := th.browser(t)
+		second.signInToHost(ctx, th, "u-sam")
+		resp, page := second.post(ctx, th.issuer+"/pick/"+id, url.Values{"login": {"navigator"}})
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(page, anotherBrowser) {
+			t.Errorf("the second tester's pick = %d at %s, want 403 saying %q", resp.StatusCode, resp.Request.URL, anotherBrowser)
+		}
+		th.assertUntouched(ctx, t, id)
+	})
+}
+
+// startInStrangersBrowser starts a sign-in in a browser with no host session, which the walk
+// takes to the host's login page, and returns the sign-in request's ID from the picker's
+// address the login page would return to.
+func (th *testHost) startInStrangersBrowser(ctx context.Context, t *testing.T, options signin.LoginOptions) string {
+	t.Helper()
+
+	authURL, _ := th.application(clientID).begin(ctx, t, options)
+	resp, _ := th.browser(t).get(ctx, authURL)
+	if resp.Request.URL.Path != "/login" {
+		t.Fatalf("the stranger's walk ended at %s, want the host's login page", resp.Request.URL)
+	}
+	id, ok := strings.CutPrefix(resp.Request.URL.Query().Get("returnUrl"), "/persona/pick/")
+	if !ok || id == "" {
+		t.Fatalf("returnUrl = %q, want the picker", resp.Request.URL.Query().Get("returnUrl"))
+	}
+
+	return id
+}
+
+// startAtThePicker starts a sign-in in a browser the host has signed in, which the walk takes
+// to the picker, and returns the sign-in request's ID from the picker's address.
+func (th *testHost) startAtThePicker(ctx context.Context, t *testing.T, b *browser) string {
+	t.Helper()
+
+	authURL, _ := th.application(clientID).begin(ctx, t, signin.LoginOptions{})
+	resp, page := b.get(ctx, authURL)
+	id, ok := strings.CutPrefix(resp.Request.URL.Path, "/persona/pick/")
+	if resp.StatusCode != http.StatusOK || !ok || id == "" {
+		t.Fatalf("the walk ended at %s with %d, want the picker; page:\n%s", resp.Request.URL, resp.StatusCode, page)
+	}
+
+	return id
+}
+
+// assertUntouched holds a sign-in request to not done, and the sign-in log to empty.
+func (th *testHost) assertUntouched(ctx context.Context, t *testing.T, id string) {
+	t.Helper()
+
+	iter := th.db.Single().Query(ctx, spanner.Statement{SQL: "SELECT Done FROM PersonaRequests WHERE Id = @id", Params: map[string]any{"id": id}})
+	defer iter.Stop()
+	row, err := iter.Next()
+	if err != nil {
+		t.Fatalf("reading the sign-in request: %v", err)
+	}
+	var done bool
+	if err := row.Columns(&done); err != nil {
+		t.Fatalf("Row.Columns() error = %v", err)
+	}
+	if done {
+		t.Error("the sign-in request is done, want it untouched")
+	}
+	if n := count(ctx, t, th.db, "SELECT COUNT(*) FROM PersonaSignIns"); n != 0 {
+		t.Errorf("the sign-in log holds %d entries, want none", n)
+	}
+}
+
 // TestSignIn_hostSession proves the picker needs the host's session: a browser without
 // one is sent to the host's login page with the picker as the return address, and comes
 // back to the picker once signed in.

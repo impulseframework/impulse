@@ -92,6 +92,9 @@ type Request struct {
 	CodeChallengeMethod string
 	// LoginHint is the persona the application named, "" for the picker.
 	LoginHint string
+	// BrowserHash is the SHA-256, in hexadecimal, of the cookie value persona set in the
+	// browser that started the sign-in. Only that browser may pick and collect the code.
+	BrowserHash string
 	// Subject is the persona's login once picked, and ActorID the person who picked it.
 	Subject string
 	ActorID string

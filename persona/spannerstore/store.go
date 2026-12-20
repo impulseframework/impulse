@@ -124,6 +124,7 @@ type requestRow struct {
 	CodeChallenge       string             `spanner:"CodeChallenge"`
 	CodeChallengeMethod string             `spanner:"CodeChallengeMethod"`
 	LoginHint           string             `spanner:"LoginHint"`
+	BrowserHash         string             `spanner:"BrowserHash"`
 	Subject             string             `spanner:"Subject"`
 	ActorID             string             `spanner:"ActorId"`
 	Done                bool               `spanner:"Done"`
@@ -137,7 +138,7 @@ func (r *requestRow) request() *persona.Request {
 	req := &persona.Request{
 		ID: r.ID, ClientID: r.ClientID, RedirectURI: r.RedirectURI, State: r.State, Nonce: r.Nonce, Scopes: r.Scopes,
 		ResponseType: r.ResponseType, ResponseMode: r.ResponseMode, CodeChallenge: r.CodeChallenge, CodeChallengeMethod: r.CodeChallengeMethod,
-		LoginHint: r.LoginHint, Subject: r.Subject, ActorID: r.ActorID, Done: r.Done, CreatedAt: r.CreatedAt,
+		LoginHint: r.LoginHint, BrowserHash: r.BrowserHash, Subject: r.Subject, ActorID: r.ActorID, Done: r.Done, CreatedAt: r.CreatedAt,
 	}
 	if r.AuthTime.Valid {
 		req.AuthTime = r.AuthTime.Time
@@ -154,7 +155,7 @@ func (s *Store) CreateRequest(ctx context.Context, req *persona.Request) error {
 	row := &requestRow{
 		ID: req.ID, ClientID: req.ClientID, RedirectURI: req.RedirectURI, State: req.State, Nonce: req.Nonce, Scopes: req.Scopes,
 		ResponseType: req.ResponseType, ResponseMode: req.ResponseMode, CodeChallenge: req.CodeChallenge, CodeChallengeMethod: req.CodeChallengeMethod,
-		LoginHint: req.LoginHint, Subject: req.Subject, ActorID: req.ActorID, Done: req.Done, CreatedAt: req.CreatedAt,
+		LoginHint: req.LoginHint, BrowserHash: req.BrowserHash, Subject: req.Subject, ActorID: req.ActorID, Done: req.Done, CreatedAt: req.CreatedAt,
 		AuthTime: spanner.NullTime{Time: req.AuthTime, Valid: !req.AuthTime.IsZero()},
 		Code:     spanner.NullString{StringVal: req.Code, Valid: req.Code != ""},
 	}

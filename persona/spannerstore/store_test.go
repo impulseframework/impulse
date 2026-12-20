@@ -144,7 +144,7 @@ func TestStore_Requests(t *testing.T) {
 	want := &persona.Request{
 		ID: "11111111-1111-4111-8111-111111111111", ClientID: "lanterns-pr12", RedirectURI: "https://lanterns-pr12.example.com/cb", State: "s", Nonce: "n",
 		Scopes: []string{"openid", "email", "profile"}, ResponseType: "code", ResponseMode: "", CodeChallenge: "challenge", CodeChallengeMethod: "S256",
-		LoginHint: "cadet", CreatedAt: at(time.Now()),
+		LoginHint: "cadet", BrowserHash: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", CreatedAt: at(time.Now()),
 	}
 	if err := store.CreateRequest(ctx, want); err != nil {
 		t.Fatalf("CreateRequest() error = %v", err)
