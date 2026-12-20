@@ -222,7 +222,12 @@ local yalc store, links them, and runs `bun install`; `weblib.sh restore` puts t
 
 `weblib.sh` expects the framework checkout beside this application as `impulse`; set
 `IMPULSE` to point elsewhere. Then `overmind start` runs everything, with `ng serve` for the console at
-http://127.0.0.1:4300 proxying `/api` to the server.
+http://127.0.0.1:4300 proxying `/api` to the server. Every other browser application of the
+workspace that serves under a path of its own (an outlet's, `impulse add outlet`) is
+forwarded there to its own development server, as `angular.json` declares it when the dev
+server starts, so a link the application mails for it opens at that address too; live
+reload works through the forwarding and hot replacement does not, which is why every start
+script runs `ng serve` with `--no-hmr`.
 
 The browser files are held to the prettier the workspace pins (`.prettierrc`): `impulse
 check` names a file prettier would change, and `impulse check --only prettier --fix` formats

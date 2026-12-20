@@ -1,8 +1,10 @@
 package skeleton
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -141,6 +143,73 @@ func Test_browserStartProblem(t *testing.T) {
 			got := browserStartProblem(tt.command)
 			if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
 				t.Errorf("browserStartProblem() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// forward is one entry of a forwarding file as the development server reads it: where
+// the path is forwarded, and whether its WebSocket (the live reload) goes with it.
+type forward struct {
+	Target string `json:"target"`
+	WS     bool   `json:"ws,omitempty"`
+}
+
+// forwardingOf evaluates a forwarding file with node, as Angular's development server
+// loads it, in an environment without API_PORT, so each target is the file's default.
+func forwardingOf(t *testing.T, file string) map[string]forward {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), "node", "-e", "process.stdout.write(JSON.stringify(require(process.argv[1])))", file)
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "API_PORT=")
+	})
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node evaluating %s: %v", file, err)
+	}
+	var got map[string]forward
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("%s exports no forwarding: %v\n%s", file, err, out)
+	}
+
+	return got
+}
+
+// TestForwardingFilesForwardEveryOtherBrowserApplication evaluates the forwarding files
+// the way the development server loads them. Each forwards its own API to the server,
+// and every other browser application of the workspace that serves under a path of its own
+// to that application's development server, with its live reload, as the workspace's
+// angular.json declares it when the server starts: so a link mailed for the second
+// application opens at the first one's address. An application alone in its workspace
+// forwards its API alone.
+func TestForwardingFilesForwardEveryOtherBrowserApplication(t *testing.T) {
+	t.Parallel()
+
+	api := func(port string) forward {
+		return forward{Target: "http://127.0.0.1:" + port}
+	}
+	devServer := func(port string) forward {
+		return forward{Target: "http://127.0.0.1:" + port, WS: true}
+	}
+	tests := []struct {
+		file string
+		want map[string]forward
+	}{
+		{file: candidatesDir + "/solo/web/console/proxy.conf.js", want: map[string]forward{"/api/": api("8090")}},
+		{file: candidatesDir + "/tenanted/web/console/proxy.conf.js", want: map[string]forward{"/api/": api("8092")}},
+		{file: candidatesDir + "/outlets/web/console/proxy.conf.js", want: map[string]forward{"/console/api/": api("8093"), "/portal/": devServer("4303")}},
+		{file: candidatesDir + "/outlets/web/portal/proxy.conf.js", want: map[string]forward{"/portal/api/": api("8093"), "/console/": devServer("4301")}},
+		{file: "lodestar/web/console/proxy.conf.js", want: map[string]forward{"/console/api/": api("8090"), "/portal/": devServer("4301")}},
+		{file: "lodestar/web/portal/proxy.conf.js", want: map[string]forward{"/portal/api/": api("8090"), "/console/": devServer("4300")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
+			t.Parallel()
+
+			got := forwardingOf(t, filepath.Join(repositoryRoot(), filepath.FromSlash(tt.file)))
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("what %s forwards (-want +got):\n%s", tt.file, diff)
 			}
 		})
 	}

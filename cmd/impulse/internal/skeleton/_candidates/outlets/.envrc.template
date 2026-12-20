@@ -47,8 +47,8 @@ export APP_SECRET_KEY_1="$(cat .app-secret-key.dev)"
 # APP_PUBLIC_URL is the application's address as a browser reaches it, scheme and host with
 # no path: every link the auths mail (an invitation, an address verification, a sign-up)
 # opens the login page under it. The dev proxy here; a deployment sets the served hostname.
-# The console's dev server; the portal's is :4303, so a link the members auth logs opens
-# there once its port is swapped in.
+# The console's dev server, which forwards /portal/ to the portal's (:4303), so a link the
+# members auth logs opens here too.
 export APP_PUBLIC_URL=http://127.0.0.1:4301
 # APP_MAIL_MAILBOX and APP_MAIL_APP_PASSWORD send the auths' mail through the Google Workspace
 # SMTP relay as the mailbox (a no-reply address of the organization's domain, with two-step

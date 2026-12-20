@@ -456,7 +456,10 @@ local yalc store, links them, and runs `bun install`; `weblib.sh restore` puts t
 `IMPULSE` to point elsewhere. Then `overmind start` runs everything: the console at
 http://127.0.0.1:4301/console/ (sign in as `admin` / `open-the-console-first`) and the portal at
 http://127.0.0.1:4303/portal/ (the sign-in button signs in as the simulated directory's
-`client`).
+`client`). Each development server forwards the other's path to it, as `angular.json`
+declares it when the server starts, so the portal is at http://127.0.0.1:4301/portal/ too,
+where the links the members auth mails open; live reload works through the forwarding and
+hot replacement does not, which is why every start script runs `ng serve` with `--no-hmr`.
 
 The browser files are held to the prettier the workspace pins (`.prettierrc`): `impulse
 check` names a file prettier would change, and `impulse check --only prettier --fix` formats
