@@ -1630,7 +1630,7 @@ func TestSiteApplyWritesTheSkeletonsBrandDeclaration(t *testing.T) {
 		t.Errorf("the kiosk site's brand.json is not the skeleton's under the name Beacon Kiosk:\n%s", got)
 	}
 	meaning := site.Meaning()
-	for _, want := range []string{"named for the application and the site (the application's name, then Kiosk), in its titles and in the brand declaration it carries (`brand.json`). Give it the site's own logo and colors, and another name where it should have one", "run `impulse brand`", "(`maintenance.Brands`)"} {
+	for _, want := range []string{"named for the application and the site (the application's name, then Kiosk), in its titles and in the brand declaration it carries (`brand.json`). The command writes", "Give it the site's own logo and colors, and another name where it should have one", "run `impulse brand`", "The command writes that brand into `pkg/brand` and hands it to the maintenance page in the site's main (`maintenance.Brands`); the lines above say what it wrote and handed", "which writes them into the browser application and `pkg/brand` again"} {
 		if !strings.Contains(meaning, want) {
 			t.Errorf("Meaning() lacks %q:\n%s", want, meaning)
 		}

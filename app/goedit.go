@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/go-playground/errors/v5"
@@ -450,6 +451,64 @@ func literalOf(root ast.Node, typeName string) *ast.CompositeLit {
 	})
 
 	return lit
+}
+
+// StringKeyValue is the source text of the value the first composite literal of the
+// named type in the file gives the string key: brand.Portal() for "/portal" in
+// maintenance.Brands{"/": brand.Console(), "/portal": brand.Portal()}. found is false
+// where the file builds no literal of the type, and the value is empty where the literal
+// gives the key none.
+func StringKeyValue(rel string, src []byte, typeName, key string) (value string, found bool, err error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return "", false, err
+	}
+	lit := literalOf(p.file, typeName)
+	if lit == nil {
+		return "", false, nil
+	}
+	if kv := stringKeyed(lit, key); kv != nil {
+		return string(p.src[p.offset(kv.Value.Pos()):p.offset(kv.Value.End())]), true, nil
+	}
+
+	return "", true, nil
+}
+
+// SetStringKey gives the string key the value in the first composite literal of the named
+// type in the file: the value is replaced where the literal gives the key one, and the
+// element is appended where it gives none, on the literal's line or on a line of its own
+// as the literal is written. A file that builds no literal of the type has no anchor.
+func SetStringKey(rel string, src []byte, typeName, key, value string) ([]byte, error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return nil, err
+	}
+	lit := literalOf(p.file, typeName)
+	if lit == nil {
+		return nil, errors.Wrapf(ErrNoAnchor, "%s builds no %s literal", rel, typeName)
+	}
+	if kv := stringKeyed(lit, key); kv != nil {
+		return p.splice(rel, p.offset(kv.Value.Pos()), p.offset(kv.Value.End()), value)
+	}
+
+	return p.appendElement(rel, lit, strconv.Quote(key)+": "+value)
+}
+
+// stringKeyed is the literal's element whose key is the string, nil where it has none.
+func stringKeyed(lit *ast.CompositeLit, key string) *ast.KeyValueExpr {
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if k, ok := kv.Key.(*ast.BasicLit); ok && k.Kind == token.STRING {
+			if unquoted, err := strconv.Unquote(k.Value); err == nil && unquoted == key {
+				return kv
+			}
+		}
+	}
+
+	return nil
 }
 
 // WrapReturn rewrites the "return &Type{...}, nil" of the named function so the literal

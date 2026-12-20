@@ -57,7 +57,13 @@ theme.scss. For the server it writes
 the package ` + brand.ServerPackage + `, each brand's name as a constant and its logo embedded, which a
 main hands to the maintenance page (maintenance.Serve), and the name the mail an auth
 sends says (the Application constant of pkg/auth/<name>), from the brand of the browser
-application the auth's people sign in to.
+application the auth's people sign in to. A brand no main hands to the maintenance page
+yet is added to the brands of the main that serves its browser application, under the
+path the application is served at (maintenance.Brands{"/portal": brand.Portal()}, or "/"
+for an application at the root); where that main builds no such brands, or names another
+value there, the command says what to add. impulse add site, and impulse add outlet under
+the generated router, write the new application's brand and hand it over themselves; run
+brand again after changing a declaration.
 
 The palette's generator needs the workspace's packages installed. Where they are not,
 everything else is written, the palette is said to be missing, and the command exits

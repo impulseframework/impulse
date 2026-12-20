@@ -1027,9 +1027,14 @@ declaration where it sits: a browser application lies under the web workspace's 
 `go.mod`, the boundary that keeps Go's tools out of the installed packages, and `go:embed`
 refuses a file of another module. So the declaration stays in the browser application,
 where a designer changes a color without touching Go, and `brand` carries the name and
-the logo into the module. A brand no main hands to the maintenance page yet (the brand of
-a browser application `impulse add outlet` or `impulse add site` wrote) is named at
-the end of the run, with the line to add.
+the logo into the module. A brand no main hands to the maintenance page yet is added to
+the brands of the main that serves its browser application, under the path the
+application is served at (`maintenance.Brands{"/portal": brand.Portal()}` in the main of
+an outlet's site, `"/"` in a site's own main); where that main builds no such brands, or
+names another value under that path, the run ends naming the file, the path and what to
+add. `impulse add site`, and `impulse add outlet` under the generated router, write the
+brand of the browser application they add and hand it over themselves, so `brand` runs
+again only once a declaration changes.
 
 The palette's generator needs the workspace's packages installed. Where they are not,
 everything else is written, the palette file is said to be missing with what to do, the
@@ -1286,8 +1291,10 @@ Procfile as the skeleton registers its browser project. Nothing added to the con
 carried: pages, styles, a brand, build options and hand-written code added to the console
 are not in the new project; bring over what it should share. It starts out named for the
 application and the outlet: Harbor Portal, for a portal added to harbor. It carries the
-skeleton's brand declaration (`brand.json`), and the brief names giving the new application its own
-and running `impulse brand`.
+skeleton's brand declaration (`brand.json`); under the generated router the command writes
+that brand into `pkg/brand` and hands it to the maintenance page in the main
+(`maintenance.Brands`, under `/<name>`), and the brief names giving the new application its
+own and running `impulse brand`, which writes it again.
 A console that was alone at `/` moves when the second browser
 application arrives, since the generator refuses an application at `/` beside another (an
 installed application's scope is every URL under its start): it goes to `/console`, the
@@ -2154,7 +2161,9 @@ impulse add method staff azure entra --shape open-sign-up
 `add site <name>` adds a site: a stand-alone application on a host of its own under
 `apps/<name>/`, with its own main package, handlers, router, resources (empty to start),
 authorization suite, and browser workspace, rendered from the skeleton (its brand
-declaration the skeleton's, `brand.json`, and the brief names giving a brand of its own);
+declaration the skeleton's, `brand.json`, which the command writes into `pkg/brand` and
+hands to the maintenance page in the site's own main, under `/`, and the brief names giving
+a brand of its own and running `impulse brand`);
 nothing added to the first site is carried: pages, styles, a brand, build options and
 hand-written Go added to the first are not in the new one; bring over what it should share.
 Its browser application starts out named for the application and the site: Harbor Portal,

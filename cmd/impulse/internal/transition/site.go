@@ -201,6 +201,9 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 	if err != nil {
 		return nil, err
 	}
+	if err := writeServerBrands(a, ch); err != nil {
+		return nil, err
+	}
 	if err := s.install(ctx, a, exec, webDir, ch); err != nil {
 		return nil, err
 	}
@@ -2353,16 +2356,42 @@ func nameBoundary(src, dst *app.App, from, to string, ch *Change) {
 	}
 }
 
-// declaresBrand reports whether a browser workspace carries a brand declaration: in the
-// workspace's own directory, where its one project sits at its root, or in the directory
-// of a project of it.
-func declaresBrand(a *app.App, webDir string) bool {
-	if exists(a, path.Join(webDir, brand.DeclarationFile)) {
-		return true
+// writeServerBrands writes the server's brand package from every browser application's
+// declaration and hands each brand to the main that serves it (brand.WriteServer), after a
+// command laid in a browser application: its brand is then the server's too, and the main
+// that serves it shows it on the maintenance page. A brand that does not read stops
+// nothing: the change says to fix it and run impulse brand, which does the same.
+func writeServerBrands(a *app.App, ch *Change) error {
+	fresh, err := rediscover(a)
+	if err != nil {
+		return err
 	}
-	inProjects, err := filepath.Glob(filepath.Join(a.Abs(webDir), "*", brand.DeclarationFile))
+	result, err := brand.WriteServer(fresh)
+	if err != nil {
+		ch.skipf("%s: the brands were not written for the server, since a brand does not read (%v); fix it and run impulse brand, which writes the server's brands and hands each to the main that serves it", brand.ServerPackage, errors.Cause(err))
 
-	return err == nil && len(inProjects) > 0
+		return nil
+	}
+	var written []string
+	for _, w := range result.Server {
+		switch {
+		case w.State == brand.Written && strings.HasPrefix(w.File, brand.ServerPackage+"/"):
+			written = append(written, w.File)
+		case w.State == brand.Left:
+			ch.skipf("%s: %s", w.File, w.Note)
+		}
+	}
+	if len(written) > 0 {
+		ch.didf("%s: the server's brands, from every browser application's %s: %s", brand.ServerPackage, brand.DeclarationFile, joinAnd(written))
+	}
+	for _, served := range result.Served {
+		ch.didf("%s: hands the maintenance page the brand of %s under %s (%s)", served.Main, served.Dir, served.Mount, served.Call)
+	}
+	for _, sentence := range result.Unserved {
+		ch.skipf("%s", sentence)
+	}
+
+	return nil
 }
 
 // dropIdentityPages takes the pages of the auths' generated management out of the new site's
@@ -3194,7 +3223,7 @@ func (s Site) Meaning() string {
 	items := []string{
 		fmt.Sprintf("Give the %s site its resources. Declare what it serves in `apps/%s/pkg/resources` (a resource another site serves too is declared identically in both; a type every site's pages spell the same way moves to `pkg/sharedresources`), and regenerate.", s.Name, s.Name),
 		fmt.Sprintf("Serve it in the integration suite: `test/integration` serves the first site only; serve the %s site beside it over the same database, as the reference's harness does, and prove that a login on one site opens the other only where the auth is shared.", s.Name),
-		fmt.Sprintf("Make the %s site's browser application its own: it is the skeleton's, named for the application and the site (the application's name, then %s), in its titles and in the brand declaration it carries (`brand.json`). Give it the site's own logo and colors, and another name where it should have one, and run `impulse brand`, which writes them into `pkg/brand` and names the line that hands the site's brand to the maintenance page in its main (`maintenance.Brands`).", s.Name, titleWords(s.Name)),
+		fmt.Sprintf("Make the %s site's browser application its own: it is the skeleton's, named for the application and the site (the application's name, then %s), in its titles and in the brand declaration it carries (`brand.json`). The command writes that brand into `pkg/brand` and hands it to the maintenance page in the site's main (`maintenance.Brands`); the lines above say what it wrote and handed. Give it the site's own logo and colors, and another name where it should have one, and run `impulse brand`, which writes them into the browser application and `pkg/brand` again.", s.Name, titleWords(s.Name)),
 		fmt.Sprintf("Register it outside the repository: the deployment's build (Cloud Build path filters, Cloud Run source directories) has `apps/%s` to build and a host for the %s site to serve%s. The CI workflow needs nothing: it is rendered from the code, and its `angular-%s` job builds, lints and tests the site's browser workspace.", s.Name, s.Name, s.deployNote(), s.Name),
 	}
 	for i, item := range items {

@@ -117,6 +117,18 @@ func TestOutletRendersTheSkeletonsProject(t *testing.T) {
 		}
 	})
 
+	t.Run("the outlet's brand is written for the server and handed to the main under its mount", func(t *testing.T) {
+		t.Parallel()
+
+		a, ch := addPortal(t, renderedApp(t, &beaconOptions, nil), portalOutlet)
+		wantHolds(t, a, "main.go", `maintenance.Brands{"/": brand.Console(), "/portal": brand.Portal()}`)
+		wantHolds(t, a, "pkg/brand/brand.go", "const PortalName = \"Beacon Portal\"\n", "func Portal() maintenance.Brand {\n")
+		if !exists(a, "pkg/brand/portal.png") {
+			t.Error("pkg/brand/portal.png is not there: the server shows no logo of the portal's")
+		}
+		wantDid(t, ch, "main.go: hands the maintenance page the brand of web/portal under /portal (brand.Portal())")
+	})
+
 	t.Run("the project is named for the application and the outlet, and the console keeps its name", func(t *testing.T) {
 		t.Parallel()
 

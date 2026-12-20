@@ -341,6 +341,166 @@ func unserved(a *app.App, roots []*declared) ([]*declared, error) {
 	return none, nil
 }
 
+// maintenanceImport is the package whose Brands a main hands to the maintenance page.
+const maintenanceImport = "github.com/impulseframework/impulse/resource/maintenance"
+
+// place is where a browser application's brand is handed to the maintenance page: the
+// main of the site that serves the application, and the mount path the brand goes under
+// in the Brands that main hands maintenance.Serve.
+type place struct {
+	main, mount string
+}
+
+// places maps each browser application, by its directory, to its place: the main of the
+// site whose program declares the browser outlet that receives the application's
+// generated client (main.go in the site's directory), under / for the site's default
+// outlet, as every starting application hands its default outlet's brand whatever the
+// outlet's mount, and under the outlet's WebApp for another outlet.
+func places(a *app.App, roots []*declared) map[string]place {
+	branded := make(map[string]bool, len(roots))
+	for _, r := range roots {
+		branded[r.Dir] = true
+	}
+	found := map[string]place{}
+	profile := a.Profile()
+	for i := range profile.Sites {
+		site := &profile.Sites[i]
+		if site.Generator == nil {
+			continue
+		}
+		main := path.Join(site.Dir, "main.go")
+		outlets := append([]app.Outlet{site.Default}, site.Outlets...)
+		for j := range outlets {
+			o := &outlets[j]
+			if o.WebApp == "" {
+				continue
+			}
+			mount := "/"
+			if j > 0 {
+				mount = path.Join("/", o.WebApp)
+			}
+			for _, t := range site.Generator.TypescriptTargets() {
+				if (j == 0 && t.Outlet != "") || (j > 0 && t.Outlet != o.Name) {
+					continue
+				}
+				if dir := browserAppOf(a, t.Dir); branded[dir] {
+					if _, seen := found[dir]; !seen {
+						found[dir] = place{main: main, mount: mount}
+					}
+
+					break
+				}
+			}
+		}
+	}
+
+	return found
+}
+
+// Served is a brand the command handed to the maintenance page: the main it is in, the
+// mount path, the call, and the browser application the brand is of.
+type Served struct {
+	Main, Mount, Call, Dir string
+}
+
+// handBrands hands each brand no main serves yet (missing, of roots) to the main that
+// serves its browser application, in the Brands literal that main hands maintenance.Serve,
+// under the application's mount path (places): the element is added where the literal
+// gives the mount none, and its value replaced where it is another brand of the server's
+// package, such as the first site's brand in a main copied from that site's. Anything
+// else is left as it is, with a sentence that says what to hand where; so is a brand whose
+// browser application no outlet serves, and one whose main builds no Brands literal.
+func (w *writer) handBrands(roots, missing []*declared) (served []Served, left []string, err error) {
+	at := places(w.a, roots)
+	for _, r := range missing {
+		p, ok := at[r.Dir]
+		if !ok {
+			left = append(left, fmt.Sprintf("no main hands the maintenance page the brand of %s: add it to the brands the main serving it gives maintenance.Serve, under its mount path (maintenance.Brands{\"/%s\": %s}, or \"/\" for an application at the root)", r.Dir, r.Project, accessorCall(r)))
+
+			continue
+		}
+		call, sentence, err := w.handBrand(r, p)
+		if err != nil {
+			return nil, nil, err
+		}
+		if sentence != "" {
+			left = append(left, sentence)
+
+			continue
+		}
+		served = append(served, Served{Main: p.main, Mount: p.mount, Call: call, Dir: r.Dir})
+	}
+
+	return served, left, nil
+}
+
+// handBrand hands the brand to the main at its place and answers the call written, or the
+// sentence that says what is left where it wrote nothing.
+func (w *writer) handBrand(r *declared, p place) (call, sentence string, err error) {
+	want := fmt.Sprintf("maintenance.Brands{%q: %s}", p.mount, accessorCall(r))
+	data, err := os.ReadFile(w.a.Abs(p.main))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Sprintf("%s is not there, so nothing hands the maintenance page the brand of %s: add it to the brands the main serving it gives maintenance.Serve (%s)", p.main, r.Dir, want), nil
+	}
+	if err != nil {
+		return "", "", errors.Wrap(err, "os.ReadFile()")
+	}
+	maintenance, err := app.ImportName(p.main, data, maintenanceImport)
+	if err != nil {
+		return "", "", err
+	}
+	value, found := "", false
+	if maintenance != "" {
+		if value, found, err = app.StringKeyValue(p.main, data, maintenance+".Brands", p.mount); err != nil {
+			return "", "", err
+		}
+	}
+	if !found {
+		return "", fmt.Sprintf("%s builds no maintenance.Brands literal, so the brand of %s was not handed to the maintenance page: add it to the brands that main gives maintenance.Serve, under %s (%s)", p.main, r.Dir, p.mount, want), nil
+	}
+	serverPath := w.a.GoMod.Module.Mod.Path + "/" + ServerPackage
+	named, err := app.ImportName(p.main, data, serverPath)
+	if err != nil {
+		return "", "", err
+	}
+	if value != "" && (named == "" || !isAccessorOf(value, named)) {
+		return "", fmt.Sprintf("%s hands the maintenance page %s under %s, which is no brand of %s, so the brand of %s was not handed there: hand it %s under %s", p.main, value, p.mount, ServerPackage, r.Dir, accessorCall(r), p.mount), nil
+	}
+	if named == "" {
+		named = path.Base(ServerPackage)
+	}
+	call = named + "." + identifier(r.Project) + "()"
+	edited, err := app.SetStringKey(p.main, data, maintenance+".Brands", p.mount, call)
+	if err != nil {
+		return "", "", err
+	}
+	if edited, err = app.AddImport(p.main, edited, serverPath); err != nil {
+		return "", "", err
+	}
+
+	return call, "", w.put(p.main, edited)
+}
+
+// isAccessorOf reports whether the expression is a call of an accessor of the package the
+// file knows by the name, with no arguments: brand.Console().
+func isAccessorOf(value, pkg string) bool {
+	expr, err := parser.ParseExpr(value)
+	if err != nil {
+		return false
+	}
+	call, ok := expr.(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || !sel.Sel.IsExported() {
+		return false
+	}
+	x, ok := sel.X.(*ast.Ident)
+
+	return ok && x.Name == pkg
+}
+
 // accessorCall is the call that hands a brand to the maintenance page, as a main writes
 // it: brand.Console().
 func accessorCall(r *declared) string {
