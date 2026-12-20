@@ -1543,14 +1543,43 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 	}
 }
 
+// TestAuthApplyDirectoryRolesMenuSpec holds impulse add auth, for an auth whose roles a
+// directory owns on a browser project bound to another auth, to the menu file's test the
+// project's routes pass: the generator builds such an auth no Break glass page, so the
+// page leaves the list the skeleton's test expects, as a Directory roles start's does.
+func TestAuthApplyDirectoryRolesMenuSpec(t *testing.T) {
+	t.Parallel()
+
+	const portalMenuSpec = "apps/portal/web/portal/src/" + appMenusSpecFile
+	base := skeletonWeb(t, appMenusSpecFile)
+	if !strings.Contains(base, "      'Break glass',\n") {
+		t.Fatalf("the base skeleton's %s names no Break glass page on a line of its own: the fixture is not the test this one pins", appMenusSpecFile)
+	}
+	directory := Auth{Name: "members", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityDirectory}}, Outlet: "portal"}
+	a := sitesApp(t, map[string]func(string) string{portalMenuSpec: func(string) string {
+		return base
+	}})
+	ch, err := directory.Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	if diff := cmp.Diff(strings.Replace(base, "      'Break glass',\n", "", 1), read(t, a, portalMenuSpec)); diff != "" {
+		t.Errorf("menu file test mismatch (-want +got):\n%s", diff)
+	}
+	if want := portalMenuSpec + ": the pages the menu file's test expects of the routes lose the ones the members auth has no route for: Break glass (where a person takes a role for a set time, and the directory gives every role)"; !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+}
+
 // TestAuthApplyRebindsDialogsSpec pins what add auth does to the test of the dialogs in
 // the browser application it rebinds. The base skeleton's test of the dialog that invites
 // a person asks the library for the pages of the base auth's management and expects that
 // auth's invite method. Where nobody edited it, it is rendered again for the new auth, or
 // written as the outlets reference's, which has no test of that dialog, where the outlet's
-// program generates no management of the new auth. One edited since is never rewritten in
-// place: where it still asks for the base auth's pages it is left and a skipped line says
-// what to change, and any other is left without a word.
+// program generates no management of the new auth or the new auth's roles are a
+// directory's. One edited since is never rewritten in place: where it still asks for the
+// base auth's pages it is left and a skipped line says what to change, and any other is
+// left without a word.
 func TestAuthApplyRebindsDialogsSpec(t *testing.T) {
 	t.Parallel()
 
@@ -1559,6 +1588,8 @@ func TestAuthApplyRebindsDialogsSpec(t *testing.T) {
 		portalProgram = "cmd/generate/portalgenerator/main.go"
 	)
 	members := Auth{Name: "members", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "google", Authority: AuthorityApplication}}, Outlet: "portal"}
+	// The same auth with its roles a directory's: the generator writes it no invite method.
+	directory := Auth{Name: "members", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityDirectory}}, Outlet: "portal"}
 	base := skeletonWeb(t, appDialogsSpecFile)
 	staffRequest := "auth: 'Staff'"
 	if !strings.Contains(base, staffRequest) {
@@ -1582,7 +1613,9 @@ func TestAuthApplyRebindsDialogsSpec(t *testing.T) {
 	own := "// the application's own dialogs test\n"
 
 	tests := []struct {
-		name        string
+		name string
+		// auth is the auth added, members where nil.
+		auth        *Auth
 		edits       map[string]func(text string) string
 		wantText    string
 		wantDid     string
@@ -1616,6 +1649,20 @@ func TestAuthApplyRebindsDialogsSpec(t *testing.T) {
 			wantSkipped: portalSpec + " was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of the staff auth's management (auth: 'Staff'), which the outlet's API description no longer carries, and the outlet's program generates no management of the members auth to ask for in its place; take the test of those pages out: the web-wired check refuses the application until then",
 		},
 		{
+			name:     "the skeleton's test, for an auth whose roles a directory owns, is written without the test of the invite dialog",
+			auth:     &directory,
+			edits:    map[string]func(string) string{portalSpec: spec(base)},
+			wantText: reference,
+			wantDid:  portalSpec + ": written again without its test of the dialog that invites a person: the members auth's roles are its directory's, so the generator writes no invite method for it (InviteMembersUser)",
+		},
+		{
+			name:        "an edited test that asks for the old auth's pages, for an auth whose roles a directory owns, is left with what to change",
+			auth:        &directory,
+			edits:       map[string]func(string) string{portalSpec: spec(edited)},
+			wantText:    edited,
+			wantSkipped: portalSpec + " was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of the staff auth's management (auth: 'Staff'), which the outlet's API description no longer carries; name the members auth there (auth: 'Members') and take its test of the dialog that invites a person out, since the members auth's roles are its directory's and the generator writes no invite method for it, or take the test out: the web-wired check refuses the application until then",
+		},
+		{
 			name:     "a test of the application's own that asks for no auth's pages is left without a word",
 			edits:    map[string]func(string) string{portalSpec: spec(own)},
 			wantText: own,
@@ -1626,9 +1673,16 @@ func TestAuthApplyRebindsDialogsSpec(t *testing.T) {
 			t.Parallel()
 
 			a := sitesApp(t, tt.edits)
-			ch, err := members.Apply(t.Context(), a, &fakeExec{})
+			added := members
+			if tt.auth != nil {
+				added = *tt.auth
+			}
+			ch, err := added.Apply(t.Context(), a, &fakeExec{})
 			if err != nil {
 				t.Fatalf("Apply() error = %v", err)
+			}
+			if invite := "Invite" + added.Pascal() + "User"; added.rolesSynced() && tt.wantText == reference && strings.Contains(read(t, a, portalSpec), invite) {
+				t.Errorf("%s names %s, which the generator does not write for an auth whose roles a directory owns", portalSpec, invite)
 			}
 			if tt.wantText == "" {
 				if _, err := os.Stat(a.Abs(portalSpec)); !errors.Is(err, os.ErrNotExist) {
