@@ -8,6 +8,7 @@ import (
 
 	"aidanwoods.dev/go-paseto"
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/internal/cloudrun"
 	"github.com/impulseframework/impulse/logger"
 )
 
@@ -17,8 +18,12 @@ type Client struct {
 }
 
 // New returns a new Client. keyBase64 must be standard Base64 of at least 32 random
-// bytes (CheckKey), from which the symmetric key is derived; any other key is refused.
+// bytes (CheckKey), from which the symmetric key is derived; any other key is refused. A
+// build with the insecurecookie development switch is refused on Cloud Run.
 func New(keyBase64 string) (*Client, error) {
+	if err := insecureOnCloudRun(!SecureCookie(), cloudrun.On()); err != nil {
+		return nil, err
+	}
 	pasetoKey, err := createPasetoKey(keyBase64)
 	if err != nil {
 		return nil, errors.Wrap(err, "createPasetoKey()")

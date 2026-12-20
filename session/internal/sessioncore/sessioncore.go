@@ -16,10 +16,12 @@ import (
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/httpio"
+	"github.com/impulseframework/impulse/internal/cloudrun"
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/securehash"
 	"github.com/impulseframework/impulse/session/internal/basesession"
 	internalcookie "github.com/impulseframework/impulse/session/internal/cookie"
+	"github.com/impulseframework/impulse/session/internal/simulated"
 	"github.com/impulseframework/impulse/session/sessioninfo"
 	"github.com/impulseframework/impulse/session/sessionstorage"
 )
@@ -40,8 +42,13 @@ const MaxSessionTimeout = 30 * 24 * time.Hour
 //
 // An option nobody made is refused: the zero BaseSessionOption, which a program can
 // declare and which sets nothing, is a mistake in the program, said here before the
-// session type exists.
+// session type exists. Before anything, a build with the skipAuth development switch is
+// refused on Cloud Run: every session type is built here, so none signs in by the switch
+// there.
 func NewBaseSession[O any](storage sessionstorage.BaseStore, cookieKey string, options []O) (*basesession.BaseSession, *internalcookie.Client, error) {
+	if err := simulatedOnCloudRun(simulated.Enabled, cloudrun.On()); err != nil {
+		return nil, nil, err
+	}
 	baseSession := basesession.New(storage)
 	baseSession.Handle = httpio.Log
 	baseSession.SessionTimeout = DefaultSessionTimeout
