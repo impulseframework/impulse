@@ -18,6 +18,11 @@ const (
 	// sign-in: persona-signin-<request id>. Only that browser may pick for the sign-in and
 	// collect its code.
 	browserCookiePrefix = "persona-signin-"
+	// hostCookiePrefix goes before that name under an https issuer. A browser takes a cookie
+	// so named only from the host itself, over https, for the path "/" and with no Domain,
+	// so neither a page of a sibling host nor a plain-http answer can set one in a browser
+	// and have it pass for the browser that started the sign-in.
+	hostCookiePrefix = "__Host-"
 	// browserSecretBytes is how many random bytes the cookie's value carries.
 	browserSecretBytes = 32
 )
@@ -51,15 +56,12 @@ func (c *caller) mint(requestID string) (string, error) {
 		return "", errors.Wrap(err, "rand.Read()")
 	}
 	value := base64.RawURLEncoding.EncodeToString(secret)
-	path := strings.TrimSuffix(c.svc.issuer.Path, "/")
-	if path == "" {
-		path = "/"
-	}
+	name, path := c.svc.browserCookie(requestID)
 	// Secure follows the issuer: an https issuer's cookie is sent over https alone, and an
 	// http issuer, which AllowInsecureIssuer admits for development, could set no other.
 	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
 	http.SetCookie(c.w, &http.Cookie{
-		Name:     browserCookiePrefix + requestID,
+		Name:     name,
 		Value:    value,
 		Path:     path,
 		MaxAge:   int(requestLifetime.Seconds()),
@@ -73,7 +75,7 @@ func (c *caller) mint(requestID string) (string, error) {
 
 // startedHere reports whether the browser is the one that started the sign-in.
 func (c *caller) startedHere(req *Request) bool {
-	return startedHere(c.r, req)
+	return c.svc.startedHere(c.r, req)
 }
 
 // actor is the host's signed-in person.
@@ -95,17 +97,36 @@ func (c *caller) mayCollect(req *Request) bool {
 
 // startedHere reports whether the request comes from the browser that started the sign-in:
 // it carries the sign-in's cookie, whose value hashes to the hash the request keeps. The
-// hashes are compared in constant time.
-func startedHere(r *http.Request, req *Request) bool {
+// hashes are compared in constant time. The cookie is read under the one name the issuer's
+// sign-ins set it under (browserCookie), so under an https issuer a cookie of the plain
+// name, which a browser takes from any host of the same site, starts nothing.
+func (s *Service) startedHere(r *http.Request, req *Request) bool {
 	if req.BrowserHash == "" {
 		return false
 	}
-	ck, err := r.Cookie(browserCookiePrefix + req.ID)
+	name, _ := s.browserCookie(req.ID)
+	ck, err := r.Cookie(name)
 	if err != nil {
 		return false
 	}
 
 	return subtle.ConstantTimeCompare([]byte(browserHash(ck.Value)), []byte(req.BrowserHash)) == 1
+}
+
+// browserCookie is the name and the path of a sign-in's cookie. Under an https issuer the
+// name carries hostCookiePrefix, which a browser takes for the path "/" alone. Under an
+// http issuer, which AllowInsecureIssuer admits for development, no browser takes that
+// prefix, so the cookie keeps its plain name and the issuer's path.
+func (s *Service) browserCookie(requestID string) (name, path string) {
+	if s.issuer.Scheme == secureScheme {
+		return hostCookiePrefix + browserCookiePrefix + requestID, "/"
+	}
+	path = strings.TrimSuffix(s.issuer.Path, "/")
+	if path == "" {
+		path = "/"
+	}
+
+	return browserCookiePrefix + requestID, path
 }
 
 // browserHash is the SHA-256, in hexadecimal, of a browser cookie's value.

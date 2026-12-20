@@ -2,6 +2,7 @@ package persona
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -39,13 +40,20 @@ type storage struct {
 // CreateAuthRequest records an authorize request the library validated against the
 // client, and sets the sign-in's cookie in the browser that made it, whose hash the request
 // keeps: only that browser picks for the sign-in and collects its code. A request that
-// forbids interaction (prompt=none) cannot pick a persona and is refused. Called outside
-// the handler, with no call to set the cookie on, it is a server error.
+// forbids interaction (prompt=none) cannot pick a persona and is refused, and so is one that
+// sends no code challenge, which the token endpoint would refuse in the end since every
+// client is a public one, or whose challenge asks for any proof but S256, the plain one
+// included (no method named means plain): the application is sent back invalid_request
+// before anything is stored.
+// Called outside the handler, with no call to set the cookie on, it is a server error.
 func (s *storage) CreateAuthRequest(ctx context.Context, authReq *oidc.AuthRequest, _ string) (op.AuthRequest, error) {
 	for _, prompt := range authReq.Prompt {
 		if prompt == oidc.PromptNone {
 			return nil, oidc.ErrLoginRequired()
 		}
+	}
+	if authReq.CodeChallenge == "" || authReq.CodeChallengeMethod != oidc.CodeChallengeMethodS256 {
+		return nil, oidc.ErrInvalidRequest().WithDescription("a code_challenge with code_challenge_method S256 is required")
 	}
 	c, ok := callerFrom(ctx)
 	if !ok {
@@ -75,15 +83,19 @@ func (s *storage) CreateAuthRequest(ctx context.Context, authReq *oidc.AuthReque
 // which hands out the code of a request that is done. The request is reported not done
 // unless the call comes from the browser that started the sign-in and the host says it is
 // signed in as the person who picked, so any other browser gets the provider's own answer
-// for a sign-in not finished, the answer every browser got before the pick.
+// for a sign-in not finished, the answer every browser got before the pick. An error here
+// is written to the browser whole, since the provider has no request to send it back with,
+// so it carries no cause: an unknown request needs none, and a store failure's is logged
+// here.
 func (s *storage) AuthRequestByID(ctx context.Context, id string) (op.AuthRequest, error) {
 	req, err := s.svc.liveRequest(ctx, id)
 	if err != nil {
 		if errors.Is(err, ErrUnknownRequest) {
-			return nil, oidc.ErrInvalidRequest().WithDescription("the sign-in request is unknown or has expired; start the sign-in again").WithParent(err)
+			return nil, oidc.ErrInvalidRequest().WithDescription("the sign-in request is unknown or has expired; start the sign-in again")
 		}
+		slog.ErrorContext(ctx, "persona: the sign-in request could not be read", "error", err)
 
-		return nil, serverError("the sign-in request could not be read", err)
+		return nil, oidc.ErrServerError().WithDescription("the sign-in request could not be read")
 	}
 	c, ok := callerFrom(ctx)
 

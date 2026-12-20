@@ -2,6 +2,7 @@ package persona
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -31,6 +32,10 @@ const (
 	// secureScheme is the scheme of an issuer whose addresses and cookies are secure; an
 	// http issuer is admitted only under AllowInsecureIssuer.
 	secureScheme = "https"
+	// tokenKeySalt and tokenKeyLabel are the HKDF salt and label the access tokens' key is
+	// derived under from the first signing key, so that key serves this one use.
+	tokenKeySalt  = "impulse-persona-v1"
+	tokenKeyLabel = "persona/token-key"
 )
 
 // Service is the persona sign-in: the provider, the picker, the registration endpoint
@@ -88,21 +93,21 @@ func New(ctx context.Context, host Host, store Store, config *Config) (*Service,
 	}
 	// The access token is the token's ID encrypted under a key every instance shares: one
 	// derived from the first signing key, which the store holds for all of them and a
-	// rotation does not replace.
+	// rotation does not replace. It is handed to the provider as its one crypto, in the
+	// authenticated form (AES-256-GCM): built from Config.CryptoKey, the provider would also
+	// accept tokens in the unauthenticated form it made before (AES-CFB).
 	first := keys[len(keys)-1]
-	der, err := x509.MarshalPKCS8PrivateKey(first.Key)
+	key, err := tokenKey(first)
 	if err != nil {
-		return nil, errors.Wrap(err, "x509.MarshalPKCS8PrivateKey()")
+		return nil, err
 	}
 	opConfig := &op.Config{
-		CryptoKey:          sha256.Sum256(der),
-		CryptoKeyId:        first.ID,
 		CodeMethodS256:     true,
 		SupportedScopes:    []string{oidc.ScopeOpenID, oidc.ScopeProfile, oidc.ScopeEmail},
 		SupportedClaims:    []string{"sub", "aud", "exp", "iat", "iss", "auth_time", "nonce", "name", "preferred_username", "email", "email_verified"},
 		SupportedUILocales: []language.Tag{language.English},
 	}
-	opts := []op.Option{}
+	opts := []op.Option{op.WithCrypto(op.NewAES256GCMCrypto(key, first.ID))}
 	if cfg.AllowInsecureIssuer {
 		opts = append(opts, op.WithAllowInsecure())
 	}
@@ -265,6 +270,22 @@ func (s *Service) keyThatSigns(list []*SigningKey) *SigningKey {
 	}
 
 	return list[len(list)-1]
+}
+
+// tokenKey is the key the access tokens are encrypted under: derived with HKDF-SHA256 from
+// the first signing key's PKCS #8 bytes, under persona's own salt and label
+// (tokenKeySalt, tokenKeyLabel).
+func tokenKey(first *SigningKey) ([32]byte, error) {
+	der, err := x509.MarshalPKCS8PrivateKey(first.Key)
+	if err != nil {
+		return [32]byte{}, errors.Wrap(err, "x509.MarshalPKCS8PrivateKey()")
+	}
+	key, err := hkdf.Key(sha256.New, der, []byte(tokenKeySalt), tokenKeyLabel, 32)
+	if err != nil {
+		return [32]byte{}, errors.Wrap(err, "hkdf.Key()")
+	}
+
+	return [32]byte(key), nil
 }
 
 // generateKey makes a signing key.

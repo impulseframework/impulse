@@ -253,7 +253,7 @@ func TestSignIn_oneCodeTwoExchanges(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	client := newDatabase(ctx, t)
-	store := &gatedStore{Store: spannerstore.New(client)}
+	store := &gatedStore{Store: spannerstore.New(client, secrets)}
 	th := newHostOn(ctx, t, client, store)
 	if th == nil {
 		t.FailNow()
@@ -290,7 +290,7 @@ func TestSignIn_ownFailuresKeepTheCode(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	client := newDatabase(ctx, t)
-	store := &gatedStore{Store: spannerstore.New(client)}
+	store := &gatedStore{Store: spannerstore.New(client, secrets)}
 	th := newHostOn(ctx, t, client, store)
 	if th == nil {
 		t.FailNow()
@@ -336,7 +336,7 @@ func TestSignIn_firstKeyOnce(t *testing.T) {
 
 			client := newDatabase(ctx, t)
 			gt := newGate(2)
-			stores := []*gatedStore{{Store: spannerstore.New(client)}, {Store: spannerstore.New(client)}}
+			stores := []*gatedStore{{Store: spannerstore.New(client, secrets)}, {Store: spannerstore.New(client, secrets)}}
 			for _, s := range stores {
 				s.firstKeyGate.Store(gt)
 			}
@@ -394,7 +394,7 @@ func TestSignIn_tokensReadAcrossARotation(t *testing.T) {
 	ctx := t.Context()
 	client := newDatabase(ctx, t)
 
-	hostA := newHostOn(ctx, t, client, spannerstore.New(client))
+	hostA := newHostOn(ctx, t, client, spannerstore.New(client, secrets))
 	if hostA == nil {
 		t.FailNow()
 	}
@@ -409,7 +409,7 @@ func TestSignIn_tokensReadAcrossARotation(t *testing.T) {
 		t.Fatalf("Service.RotateSigningKey() error = %v", err)
 	}
 
-	hostB := newHostOn(ctx, t, client, spannerstore.New(client))
+	hostB := newHostOn(ctx, t, client, spannerstore.New(client, secrets))
 	if hostB == nil {
 		t.FailNow()
 	}
@@ -431,7 +431,7 @@ func TestSignIn_rotatedKeySignsOncePublished(t *testing.T) {
 	client := newDatabase(ctx, t)
 	hosts := map[string]*testHost{}
 	for _, name := range []string{"A", "B"} {
-		if hosts[name] = newHostOn(ctx, t, client, spannerstore.New(client)); hosts[name] == nil {
+		if hosts[name] = newHostOn(ctx, t, client, spannerstore.New(client, secrets)); hosts[name] == nil {
 			t.FailNow()
 		}
 	}
@@ -497,7 +497,7 @@ func TestSignIn_rotatedKeySignsOncePublished(t *testing.T) {
 
 	// (e) An instance E started now signs with the first key at once, which A and B publish,
 	// and with the rotated key a minute later on its own clock.
-	hostE := newHostOn(ctx, t, client, spannerstore.New(client))
+	hostE := newHostOn(ctx, t, client, spannerstore.New(client, secrets))
 	if hostE == nil {
 		t.FailNow()
 	}
@@ -528,12 +528,12 @@ func TestSignIn_firstKeyFromAFastClock(t *testing.T) {
 		t.Fatalf("uuid.NewV4() error = %v", err)
 	}
 	first := &persona.SigningKey{ID: id.String(), Key: key, CreatedAt: time.Now().Add(30 * time.Second)}
-	if err := spannerstore.New(client).AddFirstSigningKey(ctx, first); err != nil {
+	if err := spannerstore.New(client, secrets).AddFirstSigningKey(ctx, first); err != nil {
 		t.Fatalf("Store.AddFirstSigningKey() error = %v", err)
 	}
 
-	hostA := newHostOn(ctx, t, client, spannerstore.New(client))
-	hostC := newHostOn(ctx, t, client, spannerstore.New(client))
+	hostA := newHostOn(ctx, t, client, spannerstore.New(client, secrets))
+	hostC := newHostOn(ctx, t, client, spannerstore.New(client, secrets))
 	if hostA == nil || hostC == nil {
 		t.FailNow()
 	}
@@ -552,7 +552,7 @@ func TestSignIn_firstKeyFromAFastClock(t *testing.T) {
 		t.Errorf("after its rotation, A signs with a key C does not publish")
 	}
 
-	hostD := newHostOn(ctx, t, client, spannerstore.New(client))
+	hostD := newHostOn(ctx, t, client, spannerstore.New(client, secrets))
 	if hostD == nil {
 		t.FailNow()
 	}
@@ -576,8 +576,8 @@ func TestSignIn_rotationFromASlowClock(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	client := newDatabase(ctx, t)
-	hostA := newHostOn(ctx, t, client, spannerstore.New(client))
-	hostS := newHostOn(ctx, t, client, spannerstore.New(client))
+	hostA := newHostOn(ctx, t, client, spannerstore.New(client, secrets))
+	hostS := newHostOn(ctx, t, client, spannerstore.New(client, secrets))
 	if hostA == nil || hostS == nil {
 		t.FailNow()
 	}
@@ -627,7 +627,7 @@ func TestNew_storeThatReturnsNoKey(t *testing.T) {
 	client := newDatabase(ctx, t)
 	host := &fakeHost{apps: map[string]*persona.Application{}, deny: map[string]bool{}}
 	issuer := "http://127.0.0.1/persona"
-	_, err := persona.New(ctx, host, noKeyStore{spannerstore.New(client)}, &persona.Config{
+	_, err := persona.New(ctx, host, noKeyStore{spannerstore.New(client, secrets)}, &persona.Config{
 		Issuer: issuer, Actor: actorFromContext, LoginURL: "/login", Deployers: fakeDeployers{issuer: issuer}, AllowInsecureIssuer: true,
 	})
 	if err == nil || !strings.Contains(err.Error(), "returned no key") {

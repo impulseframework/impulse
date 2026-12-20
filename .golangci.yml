@@ -765,6 +765,12 @@ linters:
       - gosec
       path: persona/(.*/)?browser\.go
       text: G124
+    # The test makes an access token in the unauthenticated form the provider library made
+    # before (op.NewAESCrypto, deprecated for that reason) to prove persona refuses it.
+    - linters:
+      - staticcheck
+      path: persona/persona_test\.go
+      text: 'SA1019: github\.com/zitadel/oidc/v3/pkg/op\.NewAESCrypto'
     # The test sources each starting application's environment template with the shell and
     # prints the variable of the key it holds, named by the test's own table: no input
     # from outside the test reaches the command.

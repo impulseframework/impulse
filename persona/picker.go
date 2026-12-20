@@ -56,7 +56,7 @@ func (s *Service) pickerPage(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	if !startedHere(r, req) {
+	if !s.startedHere(r, req) {
 		s.refuse(ctx, w, startedElsewhere)
 
 		return
@@ -97,7 +97,7 @@ func (s *Service) pick(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	if !startedHere(r, req) {
+	if !s.startedHere(r, req) {
 		s.refuse(ctx, w, startedElsewhere)
 
 		return
