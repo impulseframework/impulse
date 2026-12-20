@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.7.3](https://github.com/impulseframework/impulse/compare/v0.7.2...v0.7.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* the tracer names its service with semconv v1.45.0, the schema OpenTelemetry 1.48.0's resource defaults use, so it starts on that release ([#69](https://github.com/impulseframework/impulse/issues/69)) ([b964baa](https://github.com/impulseframework/impulse/commit/b964baa3991ffd59fb8feaa6409e9d002966ac0c))
+
+
+### Code Upgrade
+
+* **deps:** a new application starts on the framework's new Go requirements ([#69](https://github.com/impulseframework/impulse/issues/69)) ([b964baa](https://github.com/impulseframework/impulse/commit/b964baa3991ffd59fb8feaa6409e9d002966ac0c))
+* **deps:** Angular 22.3.3, its CLI and builder 22.3.1, Angular Material and the CDK 22.3.3 in every web workspace; the browser packages ask for Angular 22.3.3 as their peer ([#69](https://github.com/impulseframework/impulse/issues/69)) ([b964baa](https://github.com/impulseframework/impulse/commit/b964baa3991ffd59fb8feaa6409e9d002966ac0c))
+* **deps:** OpenTelemetry 1.48.0, go-oidc 3.22.0, zitadel/oidc 3.53.2, gax-go 2.27.1 and x/sys 0.51.0 ([#69](https://github.com/impulseframework/impulse/issues/69)) ([b964baa](https://github.com/impulseframework/impulse/commit/b964baa3991ffd59fb8feaa6409e9d002966ac0c))
+* **deps:** prettier 3.10.2, Roboto 5.3.1, eslint-import-resolver-typescript 4.4.6 and eslint-plugin-import-x 4.19.0 in every web workspace ([#69](https://github.com/impulseframework/impulse/issues/69)) ([b964baa](https://github.com/impulseframework/impulse/commit/b964baa3991ffd59fb8feaa6409e9d002966ac0c))
+* **deps:** the CI a new application gets checks its pull request titles with action-semantic-pull-request 6.1.4 ([#69](https://github.com/impulseframework/impulse/issues/69)) ([b964baa](https://github.com/impulseframework/impulse/commit/b964baa3991ffd59fb8feaa6409e9d002966ac0c))
+* **deps:** the npm release job runs actions/setup-node 7.2.0 ([#69](https://github.com/impulseframework/impulse/issues/69)) ([b964baa](https://github.com/impulseframework/impulse/commit/b964baa3991ffd59fb8feaa6409e9d002966ac0c))
+
 ## [0.7.2](https://github.com/impulseframework/impulse/compare/v0.7.1...v0.7.2) (2026-12-11)
 
 
