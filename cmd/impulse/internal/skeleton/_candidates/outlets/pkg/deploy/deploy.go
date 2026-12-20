@@ -33,6 +33,7 @@ func Command() *deployment.Command[*config.DataConfiguration] {
 
 			return settings.Settings, nil
 		},
+		// Build each level the migrate command needs by calling its constructor in Open itself; bedrock does not look inside the functions you call.
 		Open:     config.NewDataConfiguration,
 		Close:    (*config.DataConfiguration).Close,
 		Resource: (*config.DataConfiguration).ResourceClient,

@@ -73,20 +73,7 @@ func TestDevelopmentCookieKeyIsMade(t *testing.T) {
 func holdsDevelopmentKey(t *testing.T, key *developmentKey) {
 	t.Helper()
 
-	candidates, err := Candidates()
-	if err != nil {
-		t.Fatalf("Candidates() error = %v", err)
-	}
-	applications := map[string]fs.FS{"lodestar": os.DirFS(filepath.Join(repositoryRoot(), "lodestar"))}
-	for _, candidate := range candidates {
-		sub, err := FS(candidate.Name)
-		if err != nil {
-			t.Fatalf("FS() error = %v", err)
-		}
-		applications[candidate.Name] = sub
-	}
-
-	for name, application := range applications {
+	for name, application := range startingApplications(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -152,4 +139,24 @@ func holdsDevelopmentKey(t *testing.T, key *developmentKey) {
 			}
 		})
 	}
+}
+
+// startingApplications is every candidate's files and Lodestar's, by name.
+func startingApplications(t *testing.T) map[string]fs.FS {
+	t.Helper()
+
+	candidates, err := Candidates()
+	if err != nil {
+		t.Fatalf("Candidates() error = %v", err)
+	}
+	applications := map[string]fs.FS{"lodestar": os.DirFS(filepath.Join(repositoryRoot(), "lodestar"))}
+	for _, candidate := range candidates {
+		sub, err := FS(candidate.Name)
+		if err != nil {
+			t.Fatalf("FS() error = %v", err)
+		}
+		applications[candidate.Name] = sub
+	}
+
+	return applications
 }
