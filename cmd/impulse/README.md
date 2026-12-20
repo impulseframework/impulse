@@ -1712,8 +1712,11 @@ Where the pages are taken out, the menu file's test (`app/app.menus.spec.ts`) lo
 test of a page the routes carry and no menu places, which expected them; a test of that
 name laid out otherwise is left, and the brief hands the agent taking it out. The migrate
 command's test is brought to a release that invites the new auth's first administrator
-where the test is as the command writes it: the cases that give the first
-auth a holder of the Super Administrator role give the new auth one too, and the test of
+where the test is as the command writes it: it names the new auth's first administrator
+as it names the first auth's (`t.Setenv(<auth>.AdministratorVariable, <auth>Address)`),
+with a case that proves a fresh invitation for it is refused while the environment has no
+mailbox, and the cases that give the first auth a holder of the Super Administrator role
+give the new auth one too; the test of
 a start whose directory gives every role says that a release stops for the new auth's
 first administrator and that `-reinvite-administrator` takes that auth's name alone.
 Checking its roles in the deploy, its development identities, and the stranger tests are

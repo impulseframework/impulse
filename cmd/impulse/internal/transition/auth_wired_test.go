@@ -443,15 +443,42 @@ func TestAuth_Apply_holdsTheMigrateTest(t *testing.T) {
 			"func withPartnersHolder(t *testing.T, db *initiator.SpannerDB) {\n",
 			`spanner.Insert("PartnersSessionUsers", `,
 			"manager := openData(t).Partners().Access().UserManager()\n",
+			// The added auth's first administrator is named as the first auth's is, so a
+			// release that reaches the auth finds its address.
+			"\tt.Setenv(staff.AdministratorVariable, administratorAddress)\n\tt.Setenv(partners.AdministratorVariable, partnersAddress)\n",
+			"const administratorAddress = \"ada@lakeside.example\"\n\n// The partners auth's first administrator: the address the foothold's setting names for\n// it, as a deployment supplies it, and the words the command names it by.\nconst (\n\tpartnersAddress    = \"partners-administrator@lakeside.example\"\n\tpartnersInvitation = \"the partners auth's first administrator (APP_PARTNERS_ADMINISTRATOR)\"\n)\n",
+			// And a case proves the auth's own invitation: refused, with nothing mailed, while
+			// the environment has no mailbox.
+			"\t\t{\n\t\t\tname:     \"a fresh invitation for the partners auth while the environment has no mailbox is refused, and the run says what to give\",\n\t\t\tprepare:  migrated,\n\t\t\targs:     []string{\"-reinvite-administrator\", partners.Name},\n\t\t\twantCode: exitFailed,\n\t\t\twantErr:  noMailbox,\n\t\t\twantAlso: []string{partnersInvitation, mailboxHandStep},\n\t\t\tafter:    nobodyInvited,\n\t\t},\n",
+			"\t\"example.com/acme/depot/pkg/auth/partners\"\n",
 		)
-		if unused := `"example.com/acme/depot/pkg/auth/partners"`; strings.Contains(read(t, a, migrateTest), unused) {
-			t.Errorf("%s imports %s, which none of its cases names: the test does not compile", migrateTest, unused)
-		}
 		wellFormed(t, a, migrateTest)
 		once(t, ch.Did, partnersTestHeld)
 		if got := left(ch); len(got) != 0 {
 			t.Errorf("the change leaves the migrate command's test to the author: %q", got)
 		}
+	})
+
+	t.Run("a third auth is named after the second, and its case follows the second's", func(t *testing.T) {
+		t.Parallel()
+
+		a, _ := partnersOutlet(t)
+		if _, err := (Outlet{Name: "members", Prefix: "members/api", Sessions: true, Auth: "staff"}).Apply(t.Context(), a, &fakeExec{}); err != nil {
+			t.Fatalf("Outlet.Apply() error = %v", err)
+		}
+		added(t, mustDiscover(t, a.Root), &Auth{Name: "members", Outlet: "members"})
+
+		text := read(t, a, migrateTest)
+		holds(t, migrateTest, text,
+			"\tt.Setenv(partners.AdministratorVariable, partnersAddress)\n\tt.Setenv(members.AdministratorVariable, membersAddress)\n",
+			"\tpartnersInvitation = \"the partners auth's first administrator (APP_PARTNERS_ADMINISTRATOR)\"\n)\n\n// The members auth's first administrator:",
+			"\t\t\tafter:    nobodyInvited,\n\t\t},\n\t\t{\n\t\t\tname:     \"a fresh invitation for the members auth while the environment has no mailbox is refused, and the run says what to give\",\n",
+			"\twithPartnersHolder(t, db)\n\twithMembersHolder(t, db)\n}\n",
+		)
+		if partners, members := strings.Index(text, "\"a fresh invitation for the partners auth"), strings.Index(text, "\"a fresh invitation for the members auth"); partners < 0 || members < partners {
+			t.Errorf("%s does not have the members auth's case after the partners auth's", migrateTest)
+		}
+		wellFormed(t, a, migrateTest)
 	})
 
 	t.Run("beside an auth whose directory gives every role, the case says what a release now does", func(t *testing.T) {
