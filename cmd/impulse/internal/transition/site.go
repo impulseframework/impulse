@@ -151,7 +151,16 @@ func siteNames(p app.Profile) string {
 
 // Apply makes the deterministic half: the promotion when the application is flat, then
 // the new site beside the first.
+// Last, the README's opening is told again for the application the change leaves
+// (retellingOpening).
 func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
+	return retellingOpening(a, func() (*Change, error) {
+		return s.apply(ctx, a, exec)
+	})
+}
+
+// apply is Apply before the README's opening is told again.
+func (s Site) apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := s.Validate(a); err != nil {
 		return nil, err
 	}
@@ -321,7 +330,8 @@ func (s Site) promote(a *app.App, site *app.Site, ch *Change) error {
 	s.promoteProcfile(a, base, webDir, ch)
 	s.promoteEnvTemplate(a, ch)
 
-	return nil
+	// The README's Layout section follows the tree.
+	return s.promoteReadmeLayout(a, site, base, ch)
 }
 
 func mainsNote(mains []string) string {

@@ -241,6 +241,10 @@ func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chan
 		}
 		o.Auth = name
 	}
+	opening, err := readOpening(a)
+	if err != nil {
+		return nil, err
+	}
 	ch := &Change{Command: o.Command()}
 
 	// The browser project is written from the tool's own rendering, made before anything
@@ -279,6 +283,9 @@ func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chan
 		return nil, err
 	}
 	if err := o.serve(a, site, auth, ch); err != nil {
+		return nil, err
+	}
+	if _, err := opening.retell(a, ch); err != nil {
 		return nil, err
 	}
 	// Nothing edits the application after this: the lines the move noted are named where

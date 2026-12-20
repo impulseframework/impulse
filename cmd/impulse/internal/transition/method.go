@@ -134,7 +134,16 @@ func (m *Method) target(a *app.App) (*app.AuthPackage, *app.Auth, error) {
 // Apply makes the deterministic half: the method's file, the Auth file's field,
 // registration and settings, the data level's variables, the outlets' declarations, and
 // the development environment for a directory method.
+// Last, the README's opening is told again for the application the change leaves
+// (retellingOpening).
 func (m *Method) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
+	return retellingOpening(a, func() (*Change, error) {
+		return m.apply(ctx, a, exec)
+	})
+}
+
+// apply is Apply before the README's opening is told again.
+func (m *Method) apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := m.Validate(a); err != nil {
 		return nil, err
 	}

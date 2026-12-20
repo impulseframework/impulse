@@ -142,6 +142,10 @@ func (tn Tenancy) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Ch
 	if err := tn.Validate(a); err != nil {
 		return nil, err
 	}
+	opening, err := readOpening(a)
+	if err != nil {
+		return nil, err
+	}
 	ch := &Change{Command: tn.Command()}
 	if err := tn.lay(a, ch); err != nil {
 		return nil, err
@@ -165,13 +169,20 @@ func (tn Tenancy) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Ch
 	if err := tn.giveRoles(ctx, a, exec, ch); err != nil {
 		return nil, err
 	}
+	told, err := opening.retell(a, ch)
+	if err != nil {
+		return nil, err
+	}
+	if told {
+		ch.skipf("%s describes the application as it was rendered beyond its opening: say what its %s hold and who its people are as the tenant-scoped resources arrive (the reference's README is the pattern)", readmeFile, tn.manyLower())
+	}
 
 	return ch, nil
 }
 
 // lay writes the transition's files before the regeneration: the generator program's
 // options, the tenant table's migration and seed, the records, the configuration, the
-// auths, the App, the browser, the suites and the README. Apply lays them and then
+// auths, the App, the browser and the suites. Apply lays them and then
 // regenerates; the reference rendering (reference.go) lays them alone, into the tool's
 // own copy of an application's shape.
 func (tn Tenancy) lay(a *app.App, ch *Change) error {
@@ -214,11 +225,8 @@ func (tn Tenancy) lay(a *app.App, ch *Change) error {
 	if err := tn.writeBrowser(a, site, ch); err != nil {
 		return err
 	}
-	if err := tn.writeSuites(a, ch); err != nil {
-		return err
-	}
 
-	return tn.retellReadme(a, ch)
+	return tn.writeSuites(a, ch)
 }
 
 // managementHandlers lists the generated handler files of each auth's management, by
@@ -284,39 +292,6 @@ func (tn Tenancy) giveRoles(ctx context.Context, a *app.App, exec check.Execer, 
 
 // integrationSuite is where the skeleton keeps the suites that run the served stack.
 const integrationSuite = "test/integration"
-
-// untenantedOpeningRE matches what the base's README says the application is, in its
-// opening paragraph: no tenancy and no resources. It stops being true with this change.
-var untenantedOpeningRE = regexp.MustCompile(`no tenancy, no resources yet — the generated API\s+carries only the session's permission digest, and the console shows who is signed in and\s+what they hold\.`)
-
-// retellReadme brings the README's opening up to the change where it is still the
-// base's: the sentence that says the application has no tenancy and no resources says
-// what it has now, in the record's own names. The rest of the README is the
-// application's to write as its tenant-scoped resources arrive, which the change says;
-// a README whose opening is the application's own words is left as it is.
-func (tn Tenancy) retellReadme(a *app.App, ch *Change) error {
-	if _, err := os.Stat(a.Abs(readmeFile)); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	src, mode, err := readFile(a, readmeFile)
-	if err != nil {
-		return err
-	}
-	opening := fmt.Sprintf("tenancy as data: the `%[1]s` record (`@tenant`) over the\n`%[2]s` table is the domain universe, a tenant's key is an id the server generates, and\ntenant-scoped routes live under `/api/%[3]s/{%[4]sID}/`.", tn.Record(), tn.Table, tn.Segment(), lowerFirst(tn.Record()))
-	if !untenantedOpeningRE.Match(src) {
-		ch.handf(readmeFile, opening, "its opening is not the skeleton's, so it was left as it is: where it still says the application has no tenancy, say what it holds now. The skeleton's words for it:")
-
-		return nil
-	}
-	edited := untenantedOpeningRE.ReplaceAllLiteral(src, []byte(opening))
-	if err := os.WriteFile(a.Abs(readmeFile), edited, mode); err != nil {
-		return errors.Wrap(err, "os.WriteFile()")
-	}
-	ch.didf("%s: the opening says the application has tenancy (the %s record over %s, its routes under /api/%s) where it said it had none", readmeFile, tn.Record(), tn.Table, tn.Segment())
-	ch.skipf("%s describes the application as it was rendered beyond that sentence: say what its %s hold and who its people are as the tenant-scoped resources arrive (the reference's README is the pattern)", readmeFile, tn.manyLower())
-
-	return nil
-}
 
 // editProgram adds WithConcealedDomains after GenerateRoutes; the tenant segment itself
 // derives from the record, so the program names none.

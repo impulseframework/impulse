@@ -401,7 +401,16 @@ const fileScheme = "file://"
 // Apply makes the deterministic half: the package, its migrations, its role file, its
 // construction on the data level, the invitation of its first administrator where it
 // invites one, and the development environment for its directory methods.
+// Last, the README's opening is told again for the application the change leaves
+// (retellingOpening).
 func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
+	return retellingOpening(a, func() (*Change, error) {
+		return au.apply(ctx, a, exec)
+	})
+}
+
+// apply is Apply before the README's opening is told again.
+func (au Auth) apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := au.Validate(a); err != nil {
 		return nil, err
 	}

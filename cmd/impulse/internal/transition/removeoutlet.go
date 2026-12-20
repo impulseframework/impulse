@@ -74,7 +74,16 @@ func (r RemoveOutlet) declaring(a *app.App) []app.Site {
 // the package scripts, and the Procfile; @outlet lists that name the outlet beside others
 // drop it; and go generate runs. What names the outlet in the router, the App, the
 // configuration, the tests, and the members that were only on it are the agent's.
+// Last, the README's opening is told again for the application the change leaves
+// (retellingOpening).
 func (r RemoveOutlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
+	return retellingOpening(a, func() (*Change, error) {
+		return r.apply(ctx, a, exec)
+	})
+}
+
+// apply is Apply before the README's opening is told again.
+func (r RemoveOutlet) apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := r.Validate(a); err != nil {
 		return nil, err
 	}

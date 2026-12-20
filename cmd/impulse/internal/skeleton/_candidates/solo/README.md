@@ -1,9 +1,7 @@
 # solo
 
-An application on the Impulse Framework: the smallest one a person can sign in to.
-One site, one browser application, no tenancy, no resources yet — the generated API
-carries only the session's permission digest, and the console shows who is signed in and
-what they hold.
+An application on the Impulse Framework.
+One site, one browser application, no tenancy.
 
 ## Layout
 

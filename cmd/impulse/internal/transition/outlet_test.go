@@ -663,6 +663,13 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 	moveHanded := []Handed{
 		{File: "app/assets.go", What: "no comment here says the console's bundle is served \"at /\" as the skeleton's does, so none was reworded: where one still says so, it is served under `/console` now."},
 		{File: "cmd/generate/resourcegenerator/main.go", What: "its comment does not say the default outlet's browser application is \"at /.\" as the skeleton's does, so it was not reworded: where it still says the application is at the root, it is at `/console` now. Change the comment and nothing else in the file."},
+		// The fixture's README opens in its own words, so the opening for two browser
+		// applications is handed over.
+		{
+			File: "README.md",
+			What: "its opening is not the paragraph impulse writes, so it was left as it is: where it no longer says what the application is, say it. The tool's paragraph for the application as it is now:",
+			Text: "An application on the Impulse Framework.\nOne site, two browser applications (`console` and `portal`), no tenancy.",
+		},
 	}
 
 	tests := []struct {

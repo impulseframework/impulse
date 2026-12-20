@@ -195,7 +195,16 @@ func validIssuer(issuer string) bool {
 // the generator program's declarations, the data level's settings, the development
 // environment and its logins, the regeneration, and the role file brought down to what
 // the auth's generated management still serves.
+// Last, the README's opening is told again for the application the change leaves
+// (retellingOpening).
 func (d *DirectoryStart) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
+	return retellingOpening(a, func() (*Change, error) {
+		return d.apply(ctx, a, exec)
+	})
+}
+
+// apply is Apply before the README's opening is told again.
+func (d *DirectoryStart) apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := d.Validate(a); err != nil {
 		return nil, err
 	}
