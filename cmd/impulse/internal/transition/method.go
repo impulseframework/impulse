@@ -174,7 +174,7 @@ func (m *Method) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Cha
 		if err := writeMethodEnv(a, m.Auth, spec, m.callback(a, pkg, spec), ch); err != nil {
 			return nil, err
 		}
-		slotHandoff(ch, servedElsewhere(a, servingSites(a, pkg.Path)), m.Auth, spec)
+		slotHandoff(ch, servedElsewhere(a, servingSites(a, pkg.Path)), m.Auth, spec, boundCallback(a, pkg.Path, spec.Name))
 		declarationHandoff(ch, a, spec)
 	}
 	if err := generate(ctx, a, exec, ch, "go generate ./... failed; fix the cause and run it:", "ran go generate ./..., so the router mounts the method's routes and the login page offers it"); err != nil {
@@ -634,7 +634,7 @@ func (m *Method) Meaning() string {
 		)
 	case spec.Directory():
 		items = append(items,
-			fmt.Sprintf("Register it with %s and fill in %s in the environment template, with the client ID in the placeholder's place and the redirect URL the browser-facing callback of the surface (`<base>/<outlet>/api/user/%s/callback`); drop the `skipAuth` tag to sign in through the directory for real. An environment with no client ID for the registration has no button for the method.", spec.Provider(), strings.Join(methodVariables(m.Auth, spec), ", "), spec.Name),
+			fmt.Sprintf("Register it with %s and fill in %s in the environment template, with the client ID in the placeholder's place and the redirect URL the browser-facing callback under the prefix of the outlet bound to the auth (`<base>/<the outlet's prefix>/user/%s/callback`); drop the `skipAuth` tag to sign in through the directory for real. An environment with no client ID for the registration has no button for the method.", spec.Provider(), strings.Join(methodVariables(m.Auth, spec), ", "), spec.Name),
 			fmt.Sprintf("Prove it under `-tags skipAuth` with the library's simulated sign-in (`sessiontest.Browser.SignInThroughDirectory`), naming the %s registration.", spec.Name),
 		)
 		if spec.Authority == AuthorityDirectory {
@@ -688,9 +688,19 @@ func signUpItem(auth string) string {
 }
 
 // mailItem is the brief's item for the mail an auth sends: the sender it shares with the
-// other auths and the login page its links open.
-func mailItem(auth, outlet string) string {
-	return fmt.Sprintf("Mail. The %[1]s auth mails its invitations and address verifications through the application's sender, which the data level hands every auth (`Settings.Mail`: the log in development, where nothing is sent and a developer follows the link from the log, and the Google Workspace relay where the deployment names a mailbox, `APP_MAIL_MAILBOX`, its app password `APP_MAIL_APP_PASSWORD` and, where the mail is from an alias of that account rather than the account itself, `APP_MAIL_FROM`), and every link opens the login page `Settings.MailLoginURL` names: the command sets it to the %[2]s outlet's login page, the application's public address (`APP_PUBLIC_URL`) and the outlet's login path, where the outlet serves a browser application (in an application of several sites the address is the outlet's site's own, `APP_PUBLIC_URL_<SITE>`, which the command declares on the data level and sets in the environment template, so the link opens that site whichever process mails it, and the auth the outlet declared before is given the address of a site that still signs it in), and where it serves none the first skipped line says to set it before the next release; grant the roles that invite Create on `%[3]sInvitations` in the role file (List, Read and Delete to see and revoke what stands).", auth, outlet, names.Pascal(auth))
+// other auths and the login page its links open, and, where the generated management
+// invites the auth's people (invites: its roles are the application's), the grants an
+// invitation is sent, seen and withdrawn by. An auth whose roles a directory writes has
+// no invite method and invites nobody: the item names its address verifications alone,
+// and no grant.
+func mailItem(auth, outlet string, invites bool) string {
+	mails, grants := "its address verifications", "."
+	if invites {
+		mails = "its invitations and address verifications"
+		grants = fmt.Sprintf("; grant the role that invites Execute on `Invite%[1]sUser` in the role file, List on `%[1]sListedMailLinks` to see the invitations that stand, and Execute on `Withdraw%[1]sInvitation` to withdraw one.", names.Pascal(auth))
+	}
+
+	return fmt.Sprintf("Mail. The %[1]s auth mails %[4]s through the application's sender, which the data level hands every auth (`Settings.Mail`: the log in development, where nothing is sent and a developer follows the link from the log, and the Google Workspace relay where the deployment names a mailbox, `APP_MAIL_MAILBOX`, its app password `APP_MAIL_APP_PASSWORD` and, where the mail is from an alias of that account rather than the account itself, `APP_MAIL_FROM`), and every link opens the login page `Settings.MailLoginURL` names: the command sets it to the %[2]s outlet's login page, the application's public address (`APP_PUBLIC_URL`) and the outlet's login path, where the outlet serves a browser application (in an application of several sites the address is the outlet's site's own, `APP_PUBLIC_URL_<SITE>`, which the command declares on the data level and sets in the environment template, so the link opens that site whichever process mails it, and the auth the outlet declared before is given the address of a site that still signs it in), and where it serves none the first skipped line says to set it before the next release%[3]s", auth, outlet, grants, mails)
 }
 
 func passwordFormNote(spec *authpkg.Method) string {
@@ -857,10 +867,34 @@ func outletCallback(a *app.App, site *app.Site, outlet *app.Outlet, method strin
 			continue
 		}
 
-		return &devCallback{URL: fmt.Sprintf("http://127.0.0.1:%d%s", p.DevPort, path.Join("/", outlet.Prefix, "user", method, "callback")), Project: p.Name}
+		return &devCallback{URL: fmt.Sprintf("http://127.0.0.1:%d%s", p.DevPort, callbackPath(outlet.Prefix, method)), Project: p.Name}
 	}
 
 	return nil
+}
+
+// callbackPath is the path of a directory method's callback, which the router of the
+// outlet bound to the auth serves under the outlet's prefix:
+// /<prefix>/user/<method>/callback.
+func callbackPath(prefix, method string) string {
+	return path.Join("/", prefix, "user", method, "callback")
+}
+
+// boundCallback is the callback path of the method on the first outlet bound to the
+// auth (authPath), in the order of the sites and of their outlets, or "" where no
+// outlet binds to the auth.
+func boundCallback(a *app.App, authPath, method string) string {
+	sites := a.Profile().Sites
+	for i := range sites {
+		outlets := sites[i].AllOutlets()
+		for j := range outlets {
+			if outlets[j].Auth != nil && outlets[j].Auth.ImportPath == authPath {
+				return callbackPath(outlets[j].Prefix, method)
+			}
+		}
+	}
+
+	return ""
 }
 
 // callback is the method's development callback on the first outlet bound to the auth
@@ -957,8 +991,11 @@ const placeholderTenant = "00000000-0000-0000-0000-000000000000"
 // synchronization validates nothing the harness does not already pass (signin.RoleSync
 // takes the user manager alone). In the sites layout the served harness builds the first
 // site's App: for an auth another site serves, the line names the migrate command's test
-// alone and says that no served harness opens the auth (servedElsewhere).
-func slotHandoff(ch *Change, elsewhere bool, auth string, spec *authpkg.Method) {
+// alone and says that no served harness opens the auth (servedElsewhere). The
+// registration's RedirectURL is the callback's path (callback, callbackPath) under the
+// address of the harness's test server, which the harness builds when it serves the
+// outlet; with no outlet bound to the auth the path is named by its parts.
+func slotHandoff(ch *Change, elsewhere bool, auth string, spec *authpkg.Method, callback string) {
 	switch spec.Kind {
 	case app.MethodAzure, app.MethodGoogle, app.MethodOIDC:
 	default:
@@ -995,7 +1032,10 @@ func slotHandoff(ch *Change, elsewhere bool, auth string, spec *authpkg.Method) 
 		literal += fmt.Sprintf(", %s: %q", slot.Name, devValue(spec, slot, auth))
 		variables = append(variables, fmt.Sprintf("%s=%s", spec.Variable(auth, slot), devValue(spec, slot, auth)))
 	}
-	literal += ", RedirectURL: <the served callback>"
+	if callback == "" {
+		callback = callbackPath("<the outlet's prefix>", spec.Name)
+	}
+	literal += fmt.Sprintf(", RedirectURL: <the URL of the harness's test server> + %q", callback)
 	if prefix != nil {
 		validated = "its organization slot and its role groups' prefix"
 		literal += fmt.Sprintf(", %s: %q", prefix.Name, devValue(spec, prefix, auth))

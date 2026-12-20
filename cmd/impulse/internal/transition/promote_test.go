@@ -65,6 +65,10 @@ func TestSiteDistBySyntax(t *testing.T) {
 func TestSitePromotionHandsNothingForTheComments(t *testing.T) {
 	t.Parallel()
 
+	// The suite's line claims nothing of the harness it did not read, credits the reference
+	// with serving both of its sites, and names what to prove in the words of the outlets.
+	const suiteSkipped = "test/integration: serve the portal site in the integration suite, over the same database as the sites it serves, as the reference's harness serves both of its sites, and prove that a session started on one site is accepted on the other only where both sites' outlets name the same auth"
+
 	a := newBase(t, "staff")
 	ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
 	if err != nil {
@@ -73,7 +77,7 @@ func TestSitePromotionHandsNothingForTheComments(t *testing.T) {
 	if len(ch.Handed) != 0 || len(ch.Left) != 0 {
 		t.Errorf("Handed = %+v, Left = %q, want none", ch.Handed, ch.Left)
 	}
-	if len(ch.Skipped) != 2 || !strings.HasPrefix(ch.Skipped[0], "test/integration serves the console site only") || !strings.HasPrefix(ch.Skipped[1], "deployment configuration outside the repository") {
+	if len(ch.Skipped) != 2 || ch.Skipped[0] != suiteSkipped || !strings.HasPrefix(ch.Skipped[1], "deployment configuration outside the repository") {
 		t.Errorf("Skipped = %q, want the two lines the promotion lists on such an application", ch.Skipped)
 	}
 	if got := read(t, a, "pkg/config/site.go"); strings.Contains(got, "ConsoleDist") || strings.Contains(got, "consoleDist") || !strings.Contains(got, "// Dist returns the directory the default outlet's built Angular bundle is served from.\n") {

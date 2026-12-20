@@ -259,7 +259,7 @@ func (d *DirectoryStart) Apply(ctx context.Context, a *app.App, exec check.Exece
 		// The tests were not written for the methods, so what each registration
 		// validates is still the author's to give them.
 		for i := range spec.Methods {
-			slotHandoff(ch, servedElsewhere(a, servingSites(a, pkg.Path)), d.Auth, &spec.Methods[i])
+			slotHandoff(ch, servedElsewhere(a, servingSites(a, pkg.Path)), d.Auth, &spec.Methods[i], boundCallback(a, pkg.Path, spec.Methods[i].Name))
 		}
 	}
 	d.noteBaseSuites(a, ch, settled)

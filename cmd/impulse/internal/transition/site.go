@@ -218,7 +218,7 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 		ch.skipf("%[1]s/%[2]s/pkg/resources: the %[2]s site declares no tenant record yet, and the application has one, %[3]s, which the %[4]s site declares (%[5]s:%[6]d); declare %[3]s there as the %[4]s site declares it and regenerate (go generate ./...): impulse check holds every site to the same tenant record (options), and impulse add auth refuses an outlet of the %[2]s site until it is declared",
 			sitesDir, s.Name, tenant.TenantRecord.Name, tenant.Name, tenant.TenantRecord.File, tenant.TenantRecord.Line)
 	}
-	ch.skipf("test/integration serves the %s site only; serve the %s site beside it over the same database, as the reference's harness does, and prove that a login on one site opens the other only where the auth is shared", first.Name, s.Name)
+	ch.skipf("test/integration: serve the %s site in the integration suite, over the same database as the sites it serves, as the reference's harness serves both of its sites, and prove that a session started on one site is accepted on the other only where both sites' outlets name the same auth", s.Name)
 	ch.skipf("deployment configuration outside the repository (Cloud Build path filters, Cloud Run source directories) now has %s/%s to build and a host for the %s site to serve", sitesDir, s.Name, s.Name)
 
 	return ch, nil
@@ -3222,7 +3222,7 @@ func (s Site) Meaning() string {
 	b.WriteString("Left to wire:\n\n")
 	items := []string{
 		fmt.Sprintf("Give the %s site its resources. Declare what it serves in `apps/%s/pkg/resources` (a resource another site serves too is declared identically in both; a type every site's pages spell the same way moves to `pkg/sharedresources`), and regenerate.", s.Name, s.Name),
-		fmt.Sprintf("Serve it in the integration suite: `test/integration` serves the first site only; serve the %s site beside it over the same database, as the reference's harness does, and prove that a login on one site opens the other only where the auth is shared.", s.Name),
+		fmt.Sprintf("Serve it in the integration suite: serve the %s site in `test/integration`, over the same database as the sites it serves, as the reference's harness serves both of its sites, and prove that a session started on one site is accepted on the other only where both sites' outlets name the same auth.", s.Name),
 		fmt.Sprintf("Make the %s site's browser application its own: it is the skeleton's, named for the application and the site (the application's name, then %s), in its titles and in the brand declaration it carries (`brand.json`). The command writes that brand into `pkg/brand` and hands it to the maintenance page in the site's main (`maintenance.Brands`); the lines above say what it wrote and handed. Give it the site's own logo and colors, and another name where it should have one, and run `impulse brand`, which writes them into the browser application and `pkg/brand` again.", s.Name, titleWords(s.Name)),
 		fmt.Sprintf("Register it outside the repository: the deployment's build (Cloud Build path filters, Cloud Run source directories) has `apps/%s` to build and a host for the %s site to serve%s. The CI workflow needs nothing: it is rendered from the code, and its `angular-%s` job builds, lints and tests the site's browser workspace.", s.Name, s.Name, s.deployNote(), s.Name),
 	}

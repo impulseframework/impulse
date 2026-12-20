@@ -29,7 +29,7 @@ type DirectorySettings struct {
 	ClientID string
 	// ClientSecret is the app registration's client secret.
 	ClientSecret string
-	// RedirectURL is the browser-facing callback the directory returns the browser to: <base>/<outlet>/api/user/directory/callback.
+	// RedirectURL is the browser-facing callback the directory returns the browser to: <base>/<the outlet's prefix>/user/directory/callback.
 	RedirectURL string
 }
 

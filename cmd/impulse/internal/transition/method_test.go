@@ -119,7 +119,7 @@ func TestMethodApply(t *testing.T) {
 			wantSkipped: []string{
 				"pkg/config/data.go: no environment struct (env := &T{}) to add the workspace method's variables to; read APP_STAFF_WORKSPACE_HOSTED_DOMAIN, APP_STAFF_WORKSPACE_ADMINISTERED_WORKSPACES, APP_STAFF_WORKSPACE_CLIENT_ID, APP_STAFF_WORKSPACE_CLIENT_SECRET, APP_STAFF_WORKSPACE_REDIRECT_URL and pass them in staff.Settings.Workspace",
 				"no environment template (.envrc.template, .env.template, .env.example) to add the workspace method's variables to (APP_STAFF_WORKSPACE_HOSTED_DOMAIN, APP_STAFF_WORKSPACE_ADMINISTERED_WORKSPACES, APP_STAFF_WORKSPACE_CLIENT_ID, APP_STAFF_WORKSPACE_CLIENT_SECRET, APP_STAFF_WORKSPACE_REDIRECT_URL)",
-				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the workspace registration is made only where its client ID is set, and then validates its organization slot whether or not the directory is simulated, so give the staff auth's construction in the harness Workspace: staff.WorkspaceSettings{ClientID: "staff-dev", HostedDomain: "example.com", RedirectURL: <the served callback>} and set APP_STAFF_WORKSPACE_CLIENT_ID=staff-dev and APP_STAFF_WORKSPACE_HOSTED_DOMAIN=example.com where the migrate run's environment is`,
+				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the workspace registration is made only where its client ID is set, and then validates its organization slot whether or not the directory is simulated, so give the staff auth's construction in the harness Workspace: staff.WorkspaceSettings{ClientID: "staff-dev", HostedDomain: "example.com", RedirectURL: <the URL of the harness's test server> + "/api/user/workspace/callback"} and set APP_STAFF_WORKSPACE_CLIENT_ID=staff-dev and APP_STAFF_WORKSPACE_HOSTED_DOMAIN=example.com where the migrate run's environment is`,
 			},
 			wantNotSkipped: []string{"GroupPrefix", "GROUP_PREFIX", "role groups' prefix"},
 			check: func(t *testing.T, a *app.App) {
@@ -212,7 +212,7 @@ func TestMethodApply(t *testing.T) {
 				"pkg/config/data.go: LoginURL is /login, the login page of the browser application the staff auth is served on",
 			},
 			wantSkipped: []string{
-				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the directory registration is made only where its client ID is set, and then validates its organization slot whether or not the directory is simulated, so give the staff auth's construction in the harness Directory: staff.DirectorySettings{ClientID: "staff-dev", TenantID: "00000000-0000-0000-0000-000000000000", RedirectURL: <the served callback>} and set APP_STAFF_DIRECTORY_CLIENT_ID=staff-dev and APP_STAFF_DIRECTORY_TENANT_ID=00000000-0000-0000-0000-000000000000 where the migrate run's environment is`,
+				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the directory registration is made only where its client ID is set, and then validates its organization slot whether or not the directory is simulated, so give the staff auth's construction in the harness Directory: staff.DirectorySettings{ClientID: "staff-dev", TenantID: "00000000-0000-0000-0000-000000000000", RedirectURL: <the URL of the harness's test server> + "/api/user/directory/callback"} and set APP_STAFF_DIRECTORY_CLIENT_ID=staff-dev and APP_STAFF_DIRECTORY_TENANT_ID=00000000-0000-0000-0000-000000000000 where the migrate run's environment is`,
 			},
 			wantNotSkipped: []string{"GroupPrefix", "GROUP_PREFIX", "role groups' prefix"},
 			check: func(t *testing.T, a *app.App) {
@@ -288,7 +288,7 @@ func TestMethodApply(t *testing.T) {
 				"pkg/config/data.go: LoginURL is /login, the login page of the browser application the staff auth is served on",
 			},
 			wantSkipped: []string{
-				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the okta registration is made only where its client ID is set, and then validates its issuer whether or not the directory is simulated, so give the staff auth's construction in the harness Okta: staff.OktaSettings{ClientID: "staff-dev", Issuer: "https://provider.example.com", RedirectURL: <the served callback>} and set APP_STAFF_OKTA_CLIENT_ID=staff-dev and APP_STAFF_OKTA_ISSUER=https://provider.example.com where the migrate run's environment is`,
+				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the okta registration is made only where its client ID is set, and then validates its issuer whether or not the directory is simulated, so give the staff auth's construction in the harness Okta: staff.OktaSettings{ClientID: "staff-dev", Issuer: "https://provider.example.com", RedirectURL: <the URL of the harness's test server> + "/api/user/okta/callback"} and set APP_STAFF_OKTA_CLIENT_ID=staff-dev and APP_STAFF_OKTA_ISSUER=https://provider.example.com where the migrate run's environment is`,
 			},
 			// Registered wherever it has a client: no cast, no placement block, nothing said of
 			// where the provider is configured, and no organization slot; and no tenant declares
@@ -671,7 +671,7 @@ func TestMethodApply_leavesThePackageComment(t *testing.T) {
 
 // googleAnyHandoff is the test wiring a Google method of any Google account needs: no
 // setting it validates, and a client ID, since a registration with none is not made.
-const googleAnyHandoff = `test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the google registration is made only where its client ID is set, so give the staff auth's construction in the harness Google: staff.GoogleSettings{ClientID: "staff-dev", RedirectURL: <the served callback>} and set APP_STAFF_GOOGLE_CLIENT_ID=staff-dev where the migrate run's environment is`
+const googleAnyHandoff = `test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the google registration is made only where its client ID is set, so give the staff auth's construction in the harness Google: staff.GoogleSettings{ClientID: "staff-dev", RedirectURL: <the URL of the harness's test server> + "/api/user/google/callback"} and set APP_STAFF_GOOGLE_CLIENT_ID=staff-dev where the migrate run's environment is`
 
 // personaEnvHeader is the persona method's block header in the development template, which
 // the client ID's placeholder does not change: the persona method is registered where its
@@ -754,7 +754,7 @@ func TestMethodMeaningIdentityProvider(t *testing.T) {
 				"Role membership stays the application's: the directory proves who someone is and the application decides what they may do. The method is registered only where its client ID is set (the session library registers nothing for an empty client ID, whatever the registration's other settings hold, and the method file holds no check of its own), so an environment whose deployment gives the registration no client has no button for it on the login page and no route, and nothing in the build differs between environments. The data level reads its settings",
 				"or `APP_USERNAME` when that is unset. The environment template sets a placeholder client ID, since the rule holds under the tag too. Every outlet bound to the auth",
 				"1. Look at the login page.",
-				"2. Register it with the identity provider and fill in APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL in the environment template, with the client ID in the placeholder's place and the redirect URL the browser-facing callback of the surface (`<base>/<outlet>/api/user/okta/callback`); drop the `skipAuth` tag to sign in through the directory for real. An environment with no client ID for the registration has no button for the method.\n",
+				"2. Register it with the identity provider and fill in APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL in the environment template, with the client ID in the placeholder's place and the redirect URL the browser-facing callback under the prefix of the outlet bound to the auth (`<base>/<the outlet's prefix>/user/okta/callback`); drop the `skipAuth` tag to sign in through the directory for real. An environment with no client ID for the registration has no button for the method.\n",
 				"Decide who may open a sign-in method to sign-up. Every method of the staff auth starts invite only",
 				"A newcomer needs an invitation until an administrator opens the method to sign-up",
 				// No words were given, so the brief says what people read and where the

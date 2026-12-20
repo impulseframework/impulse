@@ -1605,6 +1605,23 @@ func Test_withPublicURL(t *testing.T) {
 	}
 }
 
+// TestSiteMeaningServesTheSiteInTheSuite holds the brief's item for the integration suite to
+// what the reference shows and the command knows: the reference's harness serves both of
+// its sites, and what is to be proven is said in the words of the outlets.
+func TestSiteMeaningServesTheSiteInTheSuite(t *testing.T) {
+	t.Parallel()
+
+	meaning := Site{Name: "kiosk"}.Meaning()
+	if want := "2. Serve it in the integration suite: serve the kiosk site in `test/integration`, over the same database as the sites it serves, as the reference's harness serves both of its sites, and prove that a session started on one site is accepted on the other only where both sites' outlets name the same auth.\n"; !strings.Contains(meaning, want) {
+		t.Errorf("Meaning() lacks %q:\n%s", want, meaning)
+	}
+	for _, never := range []string{"serves the first site only", "as the reference's harness does", "a login on one site opens the other"} {
+		if strings.Contains(meaning, never) {
+			t.Errorf("Meaning() carries %q:\n%s", never, meaning)
+		}
+	}
+}
+
 // TestSiteApplyWritesTheSkeletonsBrandDeclaration holds the brief of a new site to the
 // brand: the site's browser workspace is the skeleton's, named for the application and the
 // site, so its brand declaration is the skeleton's whatever the first site's declares, and the

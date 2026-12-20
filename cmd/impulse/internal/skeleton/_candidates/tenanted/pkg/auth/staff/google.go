@@ -26,7 +26,7 @@ type GoogleSettings struct {
 	ClientID string
 	// ClientSecret is the OAuth client's secret.
 	ClientSecret string
-	// RedirectURL is the browser-facing callback Google returns the browser to: <base>/<outlet>/api/user/google/callback.
+	// RedirectURL is the browser-facing callback Google returns the browser to: <base>/<the outlet's prefix>/user/google/callback.
 	RedirectURL string
 }
 

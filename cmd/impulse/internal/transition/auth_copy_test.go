@@ -79,7 +79,7 @@ func TestAuthApplyWritesTheSkeletonsComment(t *testing.T) {
 	if len(ch.Handed) != 0 || len(ch.Left) != 0 || len(ch.ToRead) != 0 {
 		t.Errorf("Handed = %+v, Left = %q, ToRead = %q, want none", ch.Handed, ch.Left, ch.ToRead)
 	}
-	if len(ch.Skipped) != 2 || !strings.HasPrefix(ch.Skipped[0], "pkg/auth/partners/foothold.go: the first administrator the migrate command invites") || ch.Skipped[1] != "pkg/config/data.go: Close releases the staff auth only; release the partners auth too" {
+	if len(ch.Skipped) != 2 || !strings.HasPrefix(ch.Skipped[0], "pkg/auth/partners/foothold.go: the first administrator the migrate command invites") || ch.Skipped[1] != "pkg/config/data.go: Close releases the staff auth and not the partners auth; release it beside the staff auth (c.partners.Close())" {
 		t.Errorf("Skipped = %q, want the two lines the command lists on such an application", ch.Skipped)
 	}
 	data := read(t, a, baseDataLevel)
