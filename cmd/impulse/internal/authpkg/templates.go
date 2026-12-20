@@ -143,8 +143,8 @@ type Settings struct {
 	// reaches every instance's snapshot at once rather than at the engine's next
 	// heartbeat. Required, since every application wires a live service; New refuses nil.
 	Signals Signals
-	// CookieKey signs session cookies: a Base64-encoded string of at least 32 bytes of
-	// cryptographically secure random data.
+	// CookieKey encrypts and authenticates session cookies: a Base64-encoded string of at
+	// least 32 bytes of cryptographically secure random data.
 	CookieKey string
 	// SessionTimeout is the idle timeout of a browser session.
 	SessionTimeout time.Duration

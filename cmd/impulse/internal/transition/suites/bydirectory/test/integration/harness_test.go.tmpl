@@ -235,5 +235,5 @@ func serve(ctx context.Context, t *testing.T, persona bool) *served {
 	return &served{server: server, access: auth.Access(), db: db, auth: auth, adminID: session.SeedUserID(staff.Name, adminUser).String(), console: &sessiontest.Outlet{BaseURL: server.URL, API: "/api", SessionCookie: staff.Name, XSRFCookie: staff.XSRFCookie, Codes: sessiontest.NewCodes(sent)}}
 }
 
-// testCookieKey signs session cookies in the suites; any 32 bytes will do.
+// testCookieKey encrypts and authenticates session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="

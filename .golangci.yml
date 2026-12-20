@@ -758,6 +758,19 @@ linters:
       - gosec
       path: persona/(.*/)?picker\.go
       text: G710
+    # The test sources each starting application's environment template with the shell and
+    # prints the variable of the key it holds, named by the test's own table: no input
+    # from outside the test reaches the command.
+    - linters:
+      - gosec
+      path: cmd/impulse/internal/skeleton/secretkey_test\.go
+      text: G204
+    # The test replaces os.Stdout to see that New writes nothing there, which no other test
+    # of the package may share, so it runs alone.
+    - linters:
+      - paralleltest
+      path: session/cookie/key_test\.go
+      text: TestNew_theKey
     - linters:
       - revive
       path: persona/(.*/)?provider\.go

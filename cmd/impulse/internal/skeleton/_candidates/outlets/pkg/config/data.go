@@ -2,8 +2,6 @@ package config
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"log"
 	"os"
 	"time"
@@ -329,17 +327,6 @@ func (c *DataConfiguration) TenantDeclarations() resource.TenantDeclarations {
 	return c.tenants.Declarations
 }
 
-// ephemeralKey returns 32 bytes of cryptographically secure random data, Base64
-// encoded: a single-process secret nothing else knows.
-func ephemeralKey() (string, error) {
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return "", errors.Wrap(err, "rand.Read()")
-	}
-
-	return base64.StdEncoding.EncodeToString(key), nil
-}
-
 // dataConfig holds the environment every database-opening process reads.
 type dataConfig struct {
 	Database DatabaseSettings
@@ -348,9 +335,9 @@ type dataConfig struct {
 	// SessionTimeout is the idle timeout of a browser session.
 	SessionTimeout time.Duration `env:"APP_DEFAULT_SESSION_TIMEOUT,default=10m"`
 
-	// CookieKey signs session cookies: a Base64-encoded string of at least 32 bytes of
-	// cryptographically secure random data. Unset, an ephemeral key is generated at
-	// startup.
+	// CookieKey encrypts and authenticates session cookies: a Base64-encoded string of at
+	// least 32 bytes of cryptographically secure random data. The application refuses to
+	// start without it.
 	CookieKey string `env:"APP_COOKIE_KEY" secret:"generated"`
 
 	// SecretKey declares the application secret: 32 random bytes kept in versions, which

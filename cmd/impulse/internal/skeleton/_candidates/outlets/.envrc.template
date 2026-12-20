@@ -24,9 +24,14 @@ export GOOGLE_CLOUD_SPANNER_INSTANCE_ID=outlets
 export GOOGLE_CLOUD_SPANNER_DATABASE_NAME=outlets
 # APP_DEFAULT_SESSION_TIMEOUT is the idle timeout of a browser session (default 10m).
 # export APP_DEFAULT_SESSION_TIMEOUT=10m
-# APP_COOKIE_KEY signs session cookies: Base64 of 32+ random bytes. Unset, the process
-# generates an ephemeral key and sessions end when it restarts.
-# export APP_COOKIE_KEY=
+# APP_COOKIE_KEY encrypts and authenticates session cookies: Base64 of at least 32 random
+# bytes. The application refuses to start without it. A deployment generates it. Development
+# makes its own, once for a checkout: the first line below writes 32 random bytes to
+# .app-cookie-key.dev when the file is not there, and the second reads it, so sessions
+# survive a restart. .gitignore keeps the file out of git, and no key is written here.
+# Deleting .app-cookie-key.dev signs everyone out of the development run.
+[ -s .app-cookie-key.dev ] || (umask 077 && head -c 32 /dev/urandom | base64 > .app-cookie-key.dev)
+export APP_COOKIE_KEY="$(cat .app-cookie-key.dev)"
 # APP_SECRET_KEY_1 is version 1 of the application secret, which every stored secret field
 # (conditions:"secret") is encrypted with: Base64 of 32 random bytes. A deployment generates
 # the secret and hands the service every enabled version, each in a variable of its own

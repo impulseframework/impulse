@@ -2,6 +2,7 @@
 .overmind.sock
 .envrc
 .app-secret-key.dev
+.app-cookie-key.dev
 uploads/
 go.work
 go.work.sum

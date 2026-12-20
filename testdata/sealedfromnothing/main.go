@@ -120,14 +120,17 @@ func build[K any](func(sessionstorage.BaseStore, context.Context, K, *sessioninf
 	return &mine[K]{}
 }
 
+// cookieKey is a cookie key the session library accepts: 32 bytes in Base64.
+const cookieKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
 func main() {
 	// The key's type taken from the interface's own method, by inference, and the store
 	// handed to the session library as its storage. While the write was an exported
 	// method this compiled, and the library handed the store its key.
-	_, _ = session.NewPreauth[session.NoCustomData](build(sessionstorage.BaseStore.CreateImpersonatedSession), "")
+	_, _ = session.NewPreauth[session.NoCustomData](build(sessionstorage.BaseStore.CreateImpersonatedSession), cookieKey)
 	// The store handed to the session library with the type parameter given a type of
 	// the program's own: a store that exports every method the interface exports.
-	_, _ = session.NewPreauth[session.NoCustomData](&mine[struct{}]{}, "")
+	_, _ = session.NewPreauth[session.NoCustomData](&mine[struct{}]{}, cookieKey)
 	// The same, with the write declared under the name the library calls it by.
-	_, _ = session.NewPreauth[session.NoCustomData](&lookalike{}, "")
+	_, _ = session.NewPreauth[session.NoCustomData](&lookalike{}, cookieKey)
 }

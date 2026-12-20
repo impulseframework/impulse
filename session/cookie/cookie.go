@@ -16,9 +16,8 @@ type Client struct {
 	pasetoKey paseto.V4SymmetricKey
 }
 
-// New returns a new Client
-// keyBase64 must be a base64-encoded string of at least 32 random bytes,
-// used to derived the symmetric key.
+// New returns a new Client. keyBase64 must be standard Base64 of at least 32 random
+// bytes (CheckKey), from which the symmetric key is derived; any other key is refused.
 func New(keyBase64 string) (*Client, error) {
 	pasetoKey, err := createPasetoKey(keyBase64)
 	if err != nil {

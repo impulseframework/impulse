@@ -328,7 +328,7 @@ func newServed(ctx context.Context, t *testing.T) *served {
 	}
 }
 
-// testCookieKey signs session cookies in the suites; any 32 bytes will do.
+// testCookieKey encrypts and authenticates session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="
 
 // loginPortal signs the browser in on the portal as user through the simulated directory

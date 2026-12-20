@@ -208,7 +208,7 @@ func newTestSecretKeys(versions ...byte) *resource.SecretKeys {
 	return keys
 }
 
-// testCookieKey signs session cookies in the suites; any 32 bytes will do.
+// testCookieKey encrypts and authenticates session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="
 
 // grants is a static permission table: the set of resources granted for each permission.
