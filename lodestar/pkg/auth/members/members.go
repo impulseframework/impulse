@@ -138,9 +138,9 @@ type Settings struct {
 	// directories (app.NewSectorDeclarationReader), which the sign-in rule decides with.
 	// Required; New refuses nil.
 	TenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]
-	// Mail is how the auth sends its invitations and address verifications: the
-	// configuration's sender, and the portal's login page as an absolute URL, where
-	// every link leads. Required; New refuses a nil sender.
+	// Mail is how the auth sends its address verifications: the configuration's sender,
+	// and the portal's login page as an absolute URL, where every link leads. Required;
+	// New refuses a nil sender.
 	Mail auth.Mail
 }
 

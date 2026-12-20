@@ -19,11 +19,16 @@ const authTemplate = `// Package {{.Name}} is the {{.Name}} auth: {{.Doc}}, who 
 // package is named for the population, never for how it signs in: the {{.Name}} can gain
 // or lose a sign-in method without the package moving.
 //
+{{- if .RolesSynced}}
+// The auth mails: a signed-in person adds an address and proves it by following the link
+// sent to it.
+{{- else}}
 // The auth mails: an administrator invites a person by address, with the roles the
 // invitation seats, and the invitee follows the link to accept it; a signed-in person
 // adds an address and proves it by following the link sent to it{{if and .Password .SignUpChoice}}; and, while an
 // administrator has the password method open to sign-up, a stranger signs up from a link
 // mailed to the address they give{{end}}.
+{{- end}}
 // An address an administrator sets for a person is theirs once its mailbox confirms it,
 // by the link the auth mails there{{if .Password}}; and a person who forgot their password gets back
 // in by a link mailed to the address they confirmed, which an administrator sends or,
@@ -86,7 +91,7 @@ const (
 	// records, which schema/migrations creates.
 	TablePrefix = "{{.Pascal}}"
 	// Application is the application's name as the mail the auth sends says it: the
-	// subject and the first line of an invitation name it.
+	// subject and the first line of {{if .RolesSynced}}the message that confirms an address{{else}}an invitation{{end}} name it.
 	Application = {{printf "%q" .Application}}
 
 	// XSRFCookie is the cookie the auth issues its XSRF token in. It carries the auth's name
@@ -148,10 +153,14 @@ type Settings struct {
 	CookieKey string
 	// SessionTimeout is the idle timeout of a browser session.
 	SessionTimeout time.Duration
+{{- if .RolesSynced}}
+	// Mail sends the auth's mail: the link that verifies an address a person adds.
+{{- else}}
 	// Mail sends the auth's mail: the invitation an administrator sends to an address{{if .Password}},
 	// the link that verifies an address a person adds, the link a sign-up starts from, and
 	// the code a person who has no password chooses their first one with.{{else}}
 	// and the link that verifies an address a person adds.{{end}}
+{{- end}}
 	// The application's one sender, which the data level opens: the Workspace relay
 	// (session/mail/workspace) where the deployment names a mailbox, and the log (mail.Log)
 	// in development, where nothing is sent and a developer follows the link from the log.
@@ -360,7 +369,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		return nil, errors.New("{{.Name}}.Settings.Signals is nil: the permission engine signals policy changes through the application's live service, which every application wires")
 	}
 	if settings.Mail == nil {
-		return nil, errors.New("{{.Name}}.Settings.Mail is nil: the auth mails its invitations and address verifications{{if .Password}} and its sign-up links{{end}} through the application's sender (the Workspace relay deployed, the log in development), which the data level opens")
+		return nil, errors.New("{{.Name}}.Settings.Mail is nil: the auth mails {{if .RolesSynced}}its address verifications{{else}}its invitations and address verifications{{end}}{{if .Password}} and its sign-up links{{end}} through the application's sender (the Workspace relay deployed, the log in development), which the data level opens")
 	}
 {{- if .TenantPolicy}}
 	if settings.TenantDeclarations == nil {
