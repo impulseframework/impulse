@@ -34,12 +34,6 @@ type Result struct {
 	Withdrawn []Withdrawn
 }
 
-// Withdrawn is a brand the command took back from the maintenance page: the main it was
-// handed in, the mount path it was handed under, and the call that handed it.
-type Withdrawn struct {
-	Main, Mount, Call string
-}
-
 // AppResult is what the command did for one browser application.
 type AppResult struct {
 	// Dir is the browser application's directory, and Brand the brand it declares, as
@@ -64,6 +58,12 @@ func (r *Result) Incomplete() []string {
 	}
 
 	return dirs
+}
+
+// Withdrawn is a brand the command took back from the maintenance page: the main it was
+// handed in, the mount path it was handed under, and the call that handed it.
+type Withdrawn struct {
+	Main, Mount, Call string
 }
 
 // Apply writes the brand of every browser application that declares one, and what the

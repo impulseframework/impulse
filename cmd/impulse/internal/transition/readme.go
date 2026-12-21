@@ -75,44 +75,10 @@ func openingFactsOf(a *app.App) openingFacts {
 	return f
 }
 
-// siteBrowsers are the names of the application projects of the browser workspaces in
-// the site's directory, by workspace and then by name.
-func siteBrowsers(a *app.App, site *app.Site) []string {
-	projects := siteBrowserProjects(a, site)
-	browsers := make([]string, 0, len(projects))
-	for i := range projects {
-		browsers = append(browsers, projects[i].Name)
-	}
-
-	return browsers
-}
-
-// siteBrowserProjects are the application projects of the browser workspaces in the
-// site's directory, by workspace and then by name.
-func siteBrowserProjects(a *app.App, site *app.Site) []app.AngularProject {
-	var browsers []app.AngularProject
-	for _, w := range a.WebApps {
-		if site.Dir != "." && w.Dir != site.Dir && !strings.HasPrefix(w.Dir, site.Dir+"/") {
-			continue
-		}
-		projects, err := a.ReadAngular(w.Dir)
-		if err != nil {
-			continue
-		}
-		for i := range projects {
-			if projects[i].ProjectType != "library" {
-				browsers = append(browsers, projects[i])
-			}
-		}
-	}
-
-	return browsers
-}
-
 // paragraph is the opening the tool writes for the facts: the first sentence on a line of
 // its own, then the facts in one sentence wrapped at the README's width.
 func (f openingFacts) paragraph() string {
-	sentence := strings.Join([]string{f.sitesPart(), f.browsersPart(), f.tenancyPart(tenancyRoutes(f.prefix))}, ", ") + "."
+	sentence := strings.Join([]string{f.sitesPart(), f.browsersPart(), f.tenancyPart(f.tenancyRoutes())}, ", ") + "."
 
 	return openingLead + "\n" + wrapProse(strings.ToUpper(sentence[:1])+sentence[1:], readmeWidth)
 }
@@ -160,8 +126,8 @@ func (f openingFacts) tenancyPart(routes string) string {
 }
 
 // tenancyRoutes is where the routes under the API prefix begin: "/api/" for "api".
-func tenancyRoutes(prefix string) string {
-	return "/" + strings.Trim(prefix, "/") + "/"
+func (f openingFacts) tenancyRoutes() string {
+	return "/" + strings.Trim(f.prefix, "/") + "/"
 }
 
 // legacyTenancyOpening is the opening add tenancy wrote before the opening said only what
@@ -173,6 +139,40 @@ func (f openingFacts) legacyTenancyOpening() string {
 	}
 
 	return legacyLead + " One site, one browser application, " + f.tenancyPart("/api/") + "."
+}
+
+// siteBrowsers are the names of the application projects of the browser workspaces in
+// the site's directory, by workspace and then by name.
+func siteBrowsers(a *app.App, site *app.Site) []string {
+	projects := siteBrowserProjects(a, site)
+	browsers := make([]string, 0, len(projects))
+	for i := range projects {
+		browsers = append(browsers, projects[i].Name)
+	}
+
+	return browsers
+}
+
+// siteBrowserProjects are the application projects of the browser workspaces in the
+// site's directory, by workspace and then by name.
+func siteBrowserProjects(a *app.App, site *app.Site) []app.AngularProject {
+	var browsers []app.AngularProject
+	for _, w := range a.WebApps {
+		if site.Dir != "." && w.Dir != site.Dir && !strings.HasPrefix(w.Dir, site.Dir+"/") {
+			continue
+		}
+		projects, err := a.ReadAngular(w.Dir)
+		if err != nil {
+			continue
+		}
+		for i := range projects {
+			if projects[i].ProjectType != "library" {
+				browsers = append(browsers, projects[i])
+			}
+		}
+	}
+
+	return browsers
 }
 
 // counted says a count in words with the noun's form for it: "no site", "one site", "two
@@ -290,24 +290,6 @@ func readOpening(a *app.App) (*readmeOpening, error) {
 	return &readmeOpening{exists: true, found: openingOf(string(data)), was: openingFactsOf(a)}, nil
 }
 
-// retellingOpening runs a command's change between reading the README's opening and
-// telling it again for the application the change leaves (readmeOpening.retell).
-func retellingOpening(a *app.App, apply func() (*Change, error)) (*Change, error) {
-	opening, err := readOpening(a)
-	if err != nil {
-		return nil, err
-	}
-	ch, err := apply()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := opening.retell(a, ch); err != nil {
-		return nil, err
-	}
-
-	return ch, nil
-}
-
 // toolWrote reports whether the paragraph found is one the tool wrote: its paragraph for
 // the application before the change, the starting application's, or one an earlier
 // release wrote (impulse new's, and add tenancy's).
@@ -363,6 +345,24 @@ func (o *readmeOpening) retell(a *app.App, ch *Change) (bool, error) {
 	ch.didf("%s: the opening says what the application is now: %s", readmeFile, facts.summary())
 
 	return true, nil
+}
+
+// retellingOpening runs a command's change between reading the README's opening and
+// telling it again for the application the change leaves (readmeOpening.retell).
+func retellingOpening(a *app.App, apply func() (*Change, error)) (*Change, error) {
+	opening, err := readOpening(a)
+	if err != nil {
+		return nil, err
+	}
+	ch, err := apply()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := opening.retell(a, ch); err != nil {
+		return nil, err
+	}
+
+	return ch, nil
 }
 
 // sitesLayout is the Layout section of an application in the sites layout, as the

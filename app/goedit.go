@@ -453,106 +453,6 @@ func literalOf(root ast.Node, typeName string) *ast.CompositeLit {
 	return lit
 }
 
-// StringKeyValue is the source text of the value the first composite literal of the
-// named type in the file gives the string key: brand.Portal() for "/portal" in
-// maintenance.Brands{"/": brand.Console(), "/portal": brand.Portal()}. found is false
-// where the file builds no literal of the type, and the value is empty where the literal
-// gives the key none.
-func StringKeyValue(rel string, src []byte, typeName, key string) (value string, found bool, err error) {
-	p, err := parseSource(rel, src)
-	if err != nil {
-		return "", false, err
-	}
-	lit := literalOf(p.file, typeName)
-	if lit == nil {
-		return "", false, nil
-	}
-	if kv := stringKeyed(lit, key); kv != nil {
-		return string(p.src[p.offset(kv.Value.Pos()):p.offset(kv.Value.End())]), true, nil
-	}
-
-	return "", true, nil
-}
-
-// SetStringKey gives the string key the value in the first composite literal of the named
-// type in the file: the value is replaced where the literal gives the key one, and the
-// element is appended where it gives none, on the literal's line or on a line of its own
-// as the literal is written. A file that builds no literal of the type has no anchor.
-func SetStringKey(rel string, src []byte, typeName, key, value string) ([]byte, error) {
-	p, err := parseSource(rel, src)
-	if err != nil {
-		return nil, err
-	}
-	lit := literalOf(p.file, typeName)
-	if lit == nil {
-		return nil, errors.Wrapf(ErrNoAnchor, "%s builds no %s literal", rel, typeName)
-	}
-	if kv := stringKeyed(lit, key); kv != nil {
-		return p.splice(rel, p.offset(kv.Value.Pos()), p.offset(kv.Value.End()), value)
-	}
-
-	return p.appendElement(rel, lit, strconv.Quote(key)+": "+value)
-}
-
-// StringKeyed is an element of a literal whose key is a string: the key, and the source
-// text of its value.
-type StringKeyed struct {
-	Key, Value string
-}
-
-// StringKeys lists the elements of the first composite literal of the named type in the
-// file whose keys are strings, in the literal's order, each with its value's source text:
-// "/" and brand.Console() in maintenance.Brands{"/": brand.Console()}. found is false where
-// the file builds no literal of the type.
-func StringKeys(rel string, src []byte, typeName string) (elements []StringKeyed, found bool, err error) {
-	p, err := parseSource(rel, src)
-	if err != nil {
-		return nil, false, err
-	}
-	lit := literalOf(p.file, typeName)
-	if lit == nil {
-		return nil, false, nil
-	}
-	for _, elt := range lit.Elts {
-		kv, ok := elt.(*ast.KeyValueExpr)
-		if !ok {
-			continue
-		}
-		if key, ok := stringKey(kv); ok {
-			elements = append(elements, StringKeyed{Key: key, Value: string(p.src[p.offset(kv.Value.Pos()):p.offset(kv.Value.End())])})
-		}
-	}
-
-	return elements, true, nil
-}
-
-// RemoveStringKey takes the element the string key names out of the first composite
-// literal of the named type in the file. An element alone on its lines goes with them, a
-// comment on its line included; one that shares a line with another goes with the comma
-// that joins it to its neighbor; and a literal left with no element is written empty,
-// maintenance.Brands{}. A literal that gives the key no element is left as it is, and a
-// file that builds no literal of the type has no anchor.
-func RemoveStringKey(rel string, src []byte, typeName, key string) ([]byte, error) {
-	p, err := parseSource(rel, src)
-	if err != nil {
-		return nil, err
-	}
-	lit := literalOf(p.file, typeName)
-	if lit == nil {
-		return nil, errors.Wrapf(ErrNoAnchor, "%s builds no %s literal", rel, typeName)
-	}
-	kv := stringKeyed(lit, key)
-	if kv == nil {
-		return p.src, nil
-	}
-	if len(lit.Elts) == 1 {
-		return p.splice(rel, p.offset(lit.Lbrace)+1, p.offset(lit.Rbrace), "")
-	}
-	start, end := p.elementSpan(lit, slices.Index(lit.Elts, ast.Expr(kv)))
-
-	return p.splice(rel, start, end, "")
-}
-
 // elementSpan is the byte range that takes the literal's i-th element out and leaves the
 // others whole: the element's own lines, through the end of its last line, where no other
 // element and neither brace shares them; otherwise the element with the comma that joins it
@@ -585,32 +485,6 @@ func (p *parsed) elementSpan(lit *ast.CompositeLit, i int) (start, end int) {
 // line is the line a position is on.
 func (p *parsed) line(pos token.Pos) int {
 	return p.fset.Position(pos).Line
-}
-
-// stringKeyed is the literal's element whose key is the string, nil where it has none.
-func stringKeyed(lit *ast.CompositeLit, key string) *ast.KeyValueExpr {
-	for _, elt := range lit.Elts {
-		kv, ok := elt.(*ast.KeyValueExpr)
-		if !ok {
-			continue
-		}
-		if k, ok := stringKey(kv); ok && k == key {
-			return kv
-		}
-	}
-
-	return nil
-}
-
-// stringKey is the key of an element whose key is a string literal, unquoted.
-func stringKey(kv *ast.KeyValueExpr) (string, bool) {
-	k, ok := kv.Key.(*ast.BasicLit)
-	if !ok || k.Kind != token.STRING {
-		return "", false
-	}
-	unquoted, err := strconv.Unquote(k.Value)
-
-	return unquoted, err == nil
 }
 
 // WrapReturn rewrites the "return &Type{...}, nil" of the named function so the literal
@@ -1238,4 +1112,130 @@ func dottedName(expr ast.Expr) string {
 	}
 
 	return ""
+}
+
+// StringKeyValue is the source text of the value the first composite literal of the
+// named type in the file gives the string key: brand.Portal() for "/portal" in
+// maintenance.Brands{"/": brand.Console(), "/portal": brand.Portal()}. found is false
+// where the file builds no literal of the type, and the value is empty where the literal
+// gives the key none.
+func StringKeyValue(rel string, src []byte, typeName, key string) (value string, found bool, err error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return "", false, err
+	}
+	lit := literalOf(p.file, typeName)
+	if lit == nil {
+		return "", false, nil
+	}
+	if kv := stringKeyed(lit, key); kv != nil {
+		return string(p.src[p.offset(kv.Value.Pos()):p.offset(kv.Value.End())]), true, nil
+	}
+
+	return "", true, nil
+}
+
+// SetStringKey gives the string key the value in the first composite literal of the named
+// type in the file: the value is replaced where the literal gives the key one, and the
+// element is appended where it gives none, on the literal's line or on a line of its own
+// as the literal is written. A file that builds no literal of the type has no anchor.
+func SetStringKey(rel string, src []byte, typeName, key, value string) ([]byte, error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return nil, err
+	}
+	lit := literalOf(p.file, typeName)
+	if lit == nil {
+		return nil, errors.Wrapf(ErrNoAnchor, "%s builds no %s literal", rel, typeName)
+	}
+	if kv := stringKeyed(lit, key); kv != nil {
+		return p.splice(rel, p.offset(kv.Value.Pos()), p.offset(kv.Value.End()), value)
+	}
+
+	return p.appendElement(rel, lit, strconv.Quote(key)+": "+value)
+}
+
+// StringKeyed is an element of a literal whose key is a string: the key, and the source
+// text of its value.
+type StringKeyed struct {
+	Key, Value string
+}
+
+// StringKeys lists the elements of the first composite literal of the named type in the
+// file whose keys are strings, in the literal's order, each with its value's source text:
+// "/" and brand.Console() in maintenance.Brands{"/": brand.Console()}. found is false where
+// the file builds no literal of the type.
+func StringKeys(rel string, src []byte, typeName string) (elements []StringKeyed, found bool, err error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return nil, false, err
+	}
+	lit := literalOf(p.file, typeName)
+	if lit == nil {
+		return nil, false, nil
+	}
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if key, ok := stringKey(kv); ok {
+			elements = append(elements, StringKeyed{Key: key, Value: string(p.src[p.offset(kv.Value.Pos()):p.offset(kv.Value.End())])})
+		}
+	}
+
+	return elements, true, nil
+}
+
+// RemoveStringKey takes the element the string key names out of the first composite
+// literal of the named type in the file. An element alone on its lines goes with them, a
+// comment on its line included; one that shares a line with another goes with the comma
+// that joins it to its neighbor; and a literal left with no element is written empty,
+// maintenance.Brands{}. A literal that gives the key no element is left as it is, and a
+// file that builds no literal of the type has no anchor.
+func RemoveStringKey(rel string, src []byte, typeName, key string) ([]byte, error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return nil, err
+	}
+	lit := literalOf(p.file, typeName)
+	if lit == nil {
+		return nil, errors.Wrapf(ErrNoAnchor, "%s builds no %s literal", rel, typeName)
+	}
+	kv := stringKeyed(lit, key)
+	if kv == nil {
+		return p.src, nil
+	}
+	if len(lit.Elts) == 1 {
+		return p.splice(rel, p.offset(lit.Lbrace)+1, p.offset(lit.Rbrace), "")
+	}
+	start, end := p.elementSpan(lit, slices.Index(lit.Elts, ast.Expr(kv)))
+
+	return p.splice(rel, start, end, "")
+}
+
+// stringKeyed is the literal's element whose key is the string, nil where it has none.
+func stringKeyed(lit *ast.CompositeLit, key string) *ast.KeyValueExpr {
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if k, ok := stringKey(kv); ok && k == key {
+			return kv
+		}
+	}
+
+	return nil
+}
+
+// stringKey is the key of an element whose key is a string literal, unquoted.
+func stringKey(kv *ast.KeyValueExpr) (string, bool) {
+	k, ok := kv.Key.(*ast.BasicLit)
+	if !ok || k.Kind != token.STRING {
+		return "", false
+	}
+	unquoted, err := strconv.Unquote(k.Value)
+
+	return unquoted, err == nil
 }

@@ -35,6 +35,9 @@ const authoredModule = "example.com/ci"
 // vetFileRE reads a file the compiler stopped at from the go command's output.
 var vetFileRE = regexp.MustCompile(`(?m)^(?:vet: )?(\S+\.go):\d+:\d+: `)
 
+// roleTest is the application's test of every auth's role file against the resources.
+const roleTest = "pkg/deploy/deploy_test.go"
+
 // authoredApplication is an application made the way its author makes one, with the
 // commands and nothing else: where it is, and the briefs the commands left.
 type authoredApplication struct {
@@ -71,9 +74,6 @@ func (a *authoredApplication) run(t *testing.T, name string, args ...string) (st
 
 	return string(out), err
 }
-
-// roleTest is the application's test of every auth's role file against the resources.
-const roleTest = "pkg/deploy/deploy_test.go"
 
 // addsRoleRow adds the auth's row to the application's role test beside the staff auth's,
 // importing the auth's package beside the staff auth's, and commits it, as the author does

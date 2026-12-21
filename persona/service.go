@@ -272,22 +272,6 @@ func (s *Service) keyThatSigns(list []*SigningKey) *SigningKey {
 	return list[len(list)-1]
 }
 
-// tokenKey is the key the access tokens are encrypted under: derived with HKDF-SHA256 from
-// the first signing key's PKCS #8 bytes, under persona's own salt and label
-// (tokenKeySalt, tokenKeyLabel).
-func tokenKey(first *SigningKey) ([32]byte, error) {
-	der, err := x509.MarshalPKCS8PrivateKey(first.Key)
-	if err != nil {
-		return [32]byte{}, errors.Wrap(err, "x509.MarshalPKCS8PrivateKey()")
-	}
-	key, err := hkdf.Key(sha256.New, der, []byte(tokenKeySalt), tokenKeyLabel, 32)
-	if err != nil {
-		return [32]byte{}, errors.Wrap(err, "hkdf.Key()")
-	}
-
-	return [32]byte(key), nil
-}
-
 // generateKey makes a signing key.
 func (s *Service) generateKey() (*SigningKey, error) {
 	key, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
@@ -319,4 +303,20 @@ func (s *Service) RotateSigningKey(ctx context.Context) error {
 	s.keysMu.Unlock()
 
 	return nil
+}
+
+// tokenKey is the key the access tokens are encrypted under: derived with HKDF-SHA256 from
+// the first signing key's PKCS #8 bytes, under persona's own salt and label
+// (tokenKeySalt, tokenKeyLabel).
+func tokenKey(first *SigningKey) ([32]byte, error) {
+	der, err := x509.MarshalPKCS8PrivateKey(first.Key)
+	if err != nil {
+		return [32]byte{}, errors.Wrap(err, "x509.MarshalPKCS8PrivateKey()")
+	}
+	key, err := hkdf.Key(sha256.New, der, []byte(tokenKeySalt), tokenKeyLabel, 32)
+	if err != nil {
+		return [32]byte{}, errors.Wrap(err, "hkdf.Key()")
+	}
+
+	return [32]byte(key), nil
 }

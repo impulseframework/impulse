@@ -55,14 +55,6 @@ func New(client *spanner.Client, keys *resource.SecretKeys) *Store {
 	return &Store{client: client, resources: resource.NewSpannerClient(client, resource.WithSecretKeys(keys)), keys: keys}
 }
 
-// SecretHolders are the store's resources that hold a secret: the signing keys. The host
-// names them among its migrate command's SecretHolders, so a retirement of a version of
-// the application secret writes the keys again under the current version; a key sealed
-// under a version that was then disabled does not open.
-func SecretHolders() []resource.SecretHolder {
-	return personaresources.SecretHolders()
-}
-
 // registrationRow is a PersonaRegistrations row.
 type registrationRow struct {
 	ClientID            string    `spanner:"ClientId"`
@@ -427,17 +419,6 @@ func (s *Store) AddFirstSigningKey(ctx context.Context, key *persona.SigningKey)
 	return nil
 }
 
-// bufferKey buffers the insert of a signing key at a position through the generated create
-// patch, which seals the private key's PEM under the transaction's secret keys.
-func bufferKey(ctx context.Context, txn resource.ReadWriteTransaction, key *persona.SigningKey, encoded string, position int64) error {
-	patch := personaresources.NewPersonaKeyCreatePatch(key.ID).SetPrivateKey(encoded).SetCreatedAt(key.CreatedAt).SetPosition(position)
-	if err := patch.Buffer(ctx, txn); err != nil {
-		return errors.Wrap(err, "personaresources.PersonaKeyCreatePatch.Buffer()")
-	}
-
-	return nil
-}
-
 // signInRow is a PersonaSignIns row.
 type signInRow struct {
 	ID            string    `spanner:"Id"`
@@ -512,6 +493,25 @@ func (s *Store) deleteWhere(ctx context.Context, sql string, before time.Time) (
 	}
 
 	return count, nil
+}
+
+// SecretHolders are the store's resources that hold a secret: the signing keys. The host
+// names them among its migrate command's SecretHolders, so a retirement of a version of
+// the application secret writes the keys again under the current version; a key sealed
+// under a version that was then disabled does not open.
+func SecretHolders() []resource.SecretHolder {
+	return personaresources.SecretHolders()
+}
+
+// bufferKey buffers the insert of a signing key at a position through the generated create
+// patch, which seals the private key's PEM under the transaction's secret keys.
+func bufferKey(ctx context.Context, txn resource.ReadWriteTransaction, key *persona.SigningKey, encoded string, position int64) error {
+	patch := personaresources.NewPersonaKeyCreatePatch(key.ID).SetPrivateKey(encoded).SetCreatedAt(key.CreatedAt).SetPosition(position)
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return errors.Wrap(err, "personaresources.PersonaKeyCreatePatch.Buffer()")
+	}
+
+	return nil
 }
 
 // encodeKey writes a private key as PKCS #8 PEM.

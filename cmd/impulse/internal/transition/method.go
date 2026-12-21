@@ -239,7 +239,7 @@ func (m *Method) writeCast(a *app.App, pkg *app.AuthPackage, pkgSpec *authpkg.Sp
 	ch.skipf("%s/%s: name the personas (login, name, email, roles from roles.json); impulse check and bedrock check refuse an empty cast (persona-cast), since a persona sign-in with nobody to sign in as deploys nothing useful", pkg.Dir, cast.CastFile)
 	ch.skipf("pkg/deploy/deploy.go: seed the cast under -seed by setting Seeded on the command, a function that calls data.%s().SeedCast(ctx, out), so the environments that take the seed hold the personas' accounts for the sign-in to link, and one whose cast gives a persona the Super Administrator role invites no first administrator and needs no mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on out, and nothing is taken: a role that left the cast stays on the account", names.Pascal(m.Auth))
 	if exists(a, migrateTest) {
-		ch.skipf("%s: %s", migrateTest, seedCaseNote(m.Auth, "Seeded", "-seed", "the case for a database where somebody already holds the role"))
+		ch.skipf("%s: %s", migrateTest, m.seedCaseNote("Seeded", "-seed", "the case for a database where somebody already holds the role"))
 	}
 	ch.skipf("placement.json: name the persona provider under persona ({\"issuer\": the provider's URL, \"clientId\": the application's client ID root, both from the provider's registration of the application}), so bedrock sets %s in the first environment and its pull requests, derives %s and %s, and registers each deployment with the provider after traffic; without it the method is registered nowhere", methodVariables(m.Auth, &pkgSpec.Methods[0])[0], methodVariables(m.Auth, &pkgSpec.Methods[0])[1], methodVariables(m.Auth, &pkgSpec.Methods[0])[2])
 
@@ -249,8 +249,8 @@ func (m *Method) writeCast(a *app.App, pkg *app.AuthPackage, pkgSpec *authpkg.Sp
 // seedCaseNote says how the migrate command's -seed case follows the seed once Seeded
 // seeds the auth's cast. seeded and seedFlag are the command's field and flag as the
 // text names them, and holderCase the test's case whose output the run then ends with.
-func seedCaseNote(auth, seeded, seedFlag, holderCase string) string {
-	return fmt.Sprintf("once %s seeds the cast, the %s case expects what the run then does. Where the cast gives a persona the Super Administrator role, the %s auth invites nobody, so the run ends 0 (unless another auth still invites its first administrator) and prints the seed's lines, one for each role given, then the line %s expects: the case expects that output in place of the refusal for want of a mailbox. Where the cast gives the role to nobody, the case stands", seeded, seedFlag, auth, holderCase)
+func (m *Method) seedCaseNote(seeded, seedFlag, holderCase string) string {
+	return fmt.Sprintf("once %s seeds the cast, the %s case expects what the run then does. Where the cast gives a persona the Super Administrator role, the %s auth invites nobody, so the run ends 0 (unless another auth still invites its first administrator) and prints the seed's lines, one for each role given, then the line %s expects: the case expects that output in place of the refusal for want of a mailbox. Where the cast gives the role to nobody, the case stands", seeded, seedFlag, m.Auth, holderCase)
 }
 
 // emptyCast is the cast file as written: no persona yet.
@@ -449,32 +449,6 @@ func (m *Method) editConfig(a *app.App, pkg *app.AuthPackage, spec *authpkg.Meth
 	return nil
 }
 
-// servedLoginPage is the login page of the browser application the auth at authPath is
-// served on, as the login-pages check reads it (/login at the root, <mount>/login
-// elsewhere), and false where no browser outlet declares the auth or the ones that do
-// serve their applications under different mounts.
-func servedLoginPage(a *app.App, authPath string) (string, bool) {
-	var pages []string
-	sites := a.Profile().Sites
-	for i := range sites {
-		outlets := sites[i].AllOutlets()
-		for j := range outlets {
-			o := &outlets[j]
-			if o.Auth == nil || o.Auth.ImportPath != authPath {
-				continue
-			}
-			if page := outletLoginPage(o); page != "" && !slices.Contains(pages, page) {
-				pages = append(pages, page)
-			}
-		}
-	}
-	if len(pages) != 1 {
-		return "", false
-	}
-
-	return pages[0], true
-}
-
 // addMethodEnv adds the method's variables to the environment struct, each a field
 // named <Auth><Method><Field> under the registration's variable, and returns the
 // method's settings literal reading them (<Pascal>Settings{Field: env.<...>, ...}) and
@@ -650,7 +624,7 @@ func (m *Method) Meaning() string {
 		items = append(items,
 			fmt.Sprintf("Name the cast in `pkg/auth/%s/cast.json`: each persona's login, name, email and roles (roles the role file defines; a global role is held in the global partition, a domain role in every tenant domain). The deploy registers the cast with the provider, the picker shows it, and the migrate command seeds its accounts.", m.Auth),
 			fmt.Sprintf("Seed the cast in `pkg/deploy/deploy.go`: set `Seeded` on the command to a function that calls `data.%s().SeedCast(ctx, out)`. The migrate command runs it under `-seed`, once the data level is open and before it invites a first administrator, so the environments that take the seed hold the personas' accounts for the sign-in to link. The first administrator is invited while nobody of the auth holds the Super Administrator role, so an environment whose cast gives a persona that role invites nobody and needs no mailbox; one whose cast gives it to nobody invites, and needs the address and the mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on `out`, and nothing is taken: a role that left the cast stays on the account.", names.Pascal(m.Auth)),
-			"Bring the migrate command's test (`"+migrateTest+"`, where the application has one) up to the seed: "+seedCaseNote(m.Auth, "`Seeded`", "`-seed`", "its case for a database where somebody already holds the role")+".",
+			"Bring the migrate command's test (`"+migrateTest+"`, where the application has one) up to the seed: "+m.seedCaseNote("`Seeded`", "`-seed`", "its case for a database where somebody already holds the role")+".",
 			"Name the provider in `placement.json`: a `persona` block with `issuer` (the provider's URL) and `clientId` (the application's client ID root), both from the provider's registration of the application. bedrock sets the issuer in the first environment and its pull requests and derives the deployment's client ID and the callback; the method is registered nowhere without the block, and `bedrock check` says so.",
 			fmt.Sprintf("Prove it under `-tags skipAuth` with the library's simulated sign-in (`sessiontest.Browser.SignInThroughDirectory`), naming the %s registration and a persona's login; in a pull-request environment, open the login page, sign in through the provider as a persona, and read the persona's roles on the user page.", spec.Name),
 		)
@@ -895,6 +869,26 @@ func outletCallback(a *app.App, site *app.Site, outlet *app.Outlet, method strin
 	return nil
 }
 
+// callback is the method's development callback on the first outlet bound to the auth
+// with a browser project in development, the default outlet first, or nil when none has
+// one.
+func (m *Method) callback(a *app.App, pkg *app.AuthPackage, spec *authpkg.Method) *devCallback {
+	sites := a.Profile().Sites
+	for i := range sites {
+		outlets := sites[i].AllOutlets()
+		for j := range outlets {
+			if outlets[j].Auth == nil || outlets[j].Auth.ImportPath != pkg.Path {
+				continue
+			}
+			if cb := outletCallback(a, &sites[i], &outlets[j], spec.Name); cb != nil {
+				return cb
+			}
+		}
+	}
+
+	return nil
+}
+
 // callbackPath is the path of a directory method's callback, which the router of the
 // outlet bound to the auth serves under the outlet's prefix:
 // /<prefix>/user/<method>/callback.
@@ -919,24 +913,30 @@ func boundCallback(a *app.App, authPath, method string) string {
 	return ""
 }
 
-// callback is the method's development callback on the first outlet bound to the auth
-// with a browser project in development, the default outlet first, or nil when none has
-// one.
-func (m *Method) callback(a *app.App, pkg *app.AuthPackage, spec *authpkg.Method) *devCallback {
+// servedLoginPage is the login page of the browser application the auth at authPath is
+// served on, as the login-pages check reads it (/login at the root, <mount>/login
+// elsewhere), and false where no browser outlet declares the auth or the ones that do
+// serve their applications under different mounts.
+func servedLoginPage(a *app.App, authPath string) (string, bool) {
+	var pages []string
 	sites := a.Profile().Sites
 	for i := range sites {
 		outlets := sites[i].AllOutlets()
 		for j := range outlets {
-			if outlets[j].Auth == nil || outlets[j].Auth.ImportPath != pkg.Path {
+			o := &outlets[j]
+			if o.Auth == nil || o.Auth.ImportPath != authPath {
 				continue
 			}
-			if cb := outletCallback(a, &sites[i], &outlets[j], spec.Name); cb != nil {
-				return cb
+			if page := outletLoginPage(o); page != "" && !slices.Contains(pages, page) {
+				pages = append(pages, page)
 			}
 		}
 	}
+	if len(pages) != 1 {
+		return "", false
+	}
 
-	return nil
+	return pages[0], true
 }
 
 // writeMethodEnv adds a directory method's variables to the development environment

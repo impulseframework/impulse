@@ -24,6 +24,23 @@ const (
 	withHolderFunc = "withHolder"
 )
 
+// freshInvitationCase is the name of the base's case that proves a fresh invitation of
+// the first auth's first administrator is refused while the environment has no mailbox.
+const freshInvitationCase = "a fresh invitation while the environment has no mailbox is refused, and the run says what to give"
+
+// The name of the case impulse add auth writes for an auth it adds is these around the
+// auth's name (Auth.freshInvitationName).
+const (
+	freshInvitationPrefix = "a fresh invitation for the "
+	freshInvitationSuffix = " auth while the environment has no mailbox is refused, and the run says what to give"
+)
+
+// namedCase is a case of TestExecute's table and its name.
+type namedCase struct {
+	lit  *ast.CompositeLit
+	name string
+}
+
 // migrateSource is the migrate command's test parsed, for the edits impulse add auth
 // makes to it on its syntax tree.
 type migrateSource struct {
@@ -40,89 +57,6 @@ func (m *migrateSource) offset(pos token.Pos) int {
 // source is the text of a node as the file writes it.
 func (m *migrateSource) source(n ast.Node) string {
 	return string(m.src[m.offset(n.Pos()):m.offset(n.End())])
-}
-
-// holdMigrateTest brings the migrate command's test to a release that invites the added
-// auth's first administrator too, so the application the command leaves passes its own
-// tests. The test is the application's own file, changed on its syntax tree where it is
-// as the command writes it and nowhere else. The base's test, which declares roleHeld and
-// withHolder, names the first auth's first administrator and gives the auth a holder of
-// the Super Administrator role in the cases whose release goes to its end; it now names
-// the added auth's first administrator too, proves a fresh invitation for it, and gives
-// it a holder in those cases, which expect the line a release prints for each auth. The
-// test of a start whose directory gives every role proves that a release invites nobody;
-// a release now stops for the added auth's first administrator, so the case says that.
-// Either way the test names the added auth's package, which it then imports. It returns
-// what it did, or nothing where the test is neither.
-func (au Auth) holdMigrateTest(a *app.App, src *authSource) (did string, err error) {
-	data, mode, err := readFile(a, migrateTest)
-	if err != nil {
-		return "", err
-	}
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, migrateTest, data, parser.ParseComments)
-	if err != nil {
-		return "", errors.Wrapf(err, "parser.ParseFile(): %s", migrateTest)
-	}
-	m := &migrateSource{src: data, fset: fset, file: file}
-	var edits []treeEdit
-	if held, holder := m.roleHeld(), m.function(withHolderFunc); held != nil && holder != nil {
-		edits, did = au.holderCases(m, held, holder, src)
-	} else {
-		edits, did = au.directoryCases(m, src)
-	}
-	if did == "" {
-		return "", nil
-	}
-	written, err := applyEdits(migrateTest, data, edits)
-	if err != nil {
-		return "", err
-	}
-	written, err = app.AddImport(migrateTest, written, path.Join(modulePath(a), src.AuthDir, au.Name))
-	if err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(a.Abs(migrateTest), written, mode); err != nil {
-		return "", errors.Wrap(err, "os.WriteFile()")
-	}
-
-	return did, nil
-}
-
-// roleHeld is the value the file's top-level constant roleHeld is declared with, nil
-// where it declares none.
-func (m *migrateSource) roleHeld() ast.Expr {
-	for _, decl := range m.file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok != token.CONST {
-			continue
-		}
-		for _, spec := range gen.Specs {
-			value, ok := spec.(*ast.ValueSpec)
-			if !ok {
-				continue
-			}
-			for i, name := range value.Names {
-				if name.Name == roleHeldConst && i < len(value.Values) {
-					return value.Values[i]
-				}
-			}
-		}
-	}
-
-	return nil
-}
-
-// function is the file's top-level function of the name, with no receiver, nil where it
-// declares none.
-func (m *migrateSource) function(name string) *ast.FuncDecl {
-	for _, decl := range m.file.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == name && fn.Body != nil {
-			return fn
-		}
-	}
-
-	return nil
 }
 
 // cases is TestExecute's table of cases, each with its name; nil where the test has no
@@ -153,12 +87,6 @@ func (m *migrateSource) cases() []namedCase {
 	}
 
 	return cases
-}
-
-// namedCase is a case of TestExecute's table and its name.
-type namedCase struct {
-	lit  *ast.CompositeLit
-	name string
 }
 
 // caseNamed is the case of TestExecute's table whose name is the one given, nil where the
@@ -255,10 +183,87 @@ func (m *migrateSource) lastFreshInvitation() *ast.CompositeLit {
 	return last
 }
 
-// freshInvitationOf is the name of the case impulse add auth writes for the auth it adds:
-// its fresh invitation is refused while the environment has no mailbox.
-func freshInvitationOf(auth string) string {
-	return freshInvitationPrefix + auth + freshInvitationSuffix
+// holdMigrateTest brings the migrate command's test to a release that invites the added
+// auth's first administrator too, so the application the command leaves passes its own
+// tests. The test is the application's own file, changed on its syntax tree where it is
+// as the command writes it and nowhere else. The base's test, which declares roleHeld and
+// withHolder, names the first auth's first administrator and gives the auth a holder of
+// the Super Administrator role in the cases whose release goes to its end; it now names
+// the added auth's first administrator too, proves a fresh invitation for it, and gives
+// it a holder in those cases, which expect the line a release prints for each auth. The
+// test of a start whose directory gives every role proves that a release invites nobody;
+// a release now stops for the added auth's first administrator, so the case says that.
+// Either way the test names the added auth's package, which it then imports. It returns
+// what it did, or nothing where the test is neither.
+func (au Auth) holdMigrateTest(a *app.App, src *authSource) (did string, err error) {
+	data, mode, err := readFile(a, migrateTest)
+	if err != nil {
+		return "", err
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, migrateTest, data, parser.ParseComments)
+	if err != nil {
+		return "", errors.Wrapf(err, "parser.ParseFile(): %s", migrateTest)
+	}
+	m := &migrateSource{src: data, fset: fset, file: file}
+	var edits []treeEdit
+	if held, holder := m.roleHeld(), m.function(withHolderFunc); held != nil && holder != nil {
+		edits, did = au.holderCases(m, held, holder, src)
+	} else {
+		edits, did = au.directoryCases(m, src)
+	}
+	if did == "" {
+		return "", nil
+	}
+	written, err := applyEdits(migrateTest, data, edits)
+	if err != nil {
+		return "", err
+	}
+	written, err = app.AddImport(migrateTest, written, path.Join(modulePath(a), src.AuthDir, au.Name))
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(a.Abs(migrateTest), written, mode); err != nil {
+		return "", errors.Wrap(err, "os.WriteFile()")
+	}
+
+	return did, nil
+}
+
+// roleHeld is the value the file's top-level constant roleHeld is declared with, nil
+// where it declares none.
+func (m *migrateSource) roleHeld() ast.Expr {
+	for _, decl := range m.file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			value, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for i, name := range value.Names {
+				if name.Name == roleHeldConst && i < len(value.Values) {
+					return value.Values[i]
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+// function is the file's top-level function of the name, with no receiver, nil where it
+// declares none.
+func (m *migrateSource) function(name string) *ast.FuncDecl {
+	for _, decl := range m.file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == name && fn.Body != nil {
+			return fn
+		}
+	}
+
+	return nil
 }
 
 // isPreparation reports a function that takes the parameters a case's preparation takes,
@@ -304,17 +309,6 @@ func (m *migrateSource) preparationSource(fn *ast.FuncDecl) string {
 
 	return strings.Join(bodies, "\n")
 }
-
-// freshInvitationCase is the name of the base's case that proves a fresh invitation of
-// the first auth's first administrator is refused while the environment has no mailbox.
-const freshInvitationCase = "a fresh invitation while the environment has no mailbox is refused, and the run says what to give"
-
-// The name of the case impulse add auth writes for an auth it adds is these around the
-// auth's name (freshInvitationOf).
-const (
-	freshInvitationPrefix = "a fresh invitation for the "
-	freshInvitationSuffix = " auth while the environment has no mailbox is refused, and the run says what to give"
-)
 
 // holderCases names the added auth's first administrator where the base's test names the
 // first auth's, proves a fresh invitation for it, and gives the added auth a holder of the
@@ -387,7 +381,7 @@ const (
 			wantErr:  noMailbox,
 			wantAlso: []string{%[3]s, mailboxHandStep},
 			after:    nobodyInvited,
-		}`, freshInvitationOf(au.Name), au.Name, invitationName)),
+		}`, au.freshInvitationName(), au.Name, invitationName)),
 		added, call, inserted(len(m.src), fmt.Sprintf(`
 // %[1]s gives the %[2]s auth one user who holds the Super Administrator role, on the
 // database withHolder migrated: somebody administers that auth too, so a release invites
@@ -407,6 +401,12 @@ func %[1]s(t *testing.T, db *initiator.SpannerDB) {
 `, helper, au.Name, au.Pascal()+"SessionUsers", au.Pascal())))
 
 	return edits, fmt.Sprintf("%s: the test names the %s auth's first administrator (%s, %s) as it names the %s auth's, and a case proves that a fresh invitation for it is refused while the environment has no mailbox; the cases that give the %s auth a holder of the Super Administrator role give the %s auth one too (%s), and expect the line a release prints for each auth, since a release now invites the %s auth's first administrator and stops while nobody of the auth holds the role and %s names no address", migrateTest, au.Name, authpkg.AdministratorVariable(au.Name), addressName, src.Name, src.Name, au.Name, helper, au.Name, authpkg.AdministratorVariable(au.Name))
+}
+
+// freshInvitationName is the name of the case impulse add auth writes for the auth it
+// adds: its fresh invitation is refused while the environment has no mailbox.
+func (au Auth) freshInvitationName() string {
+	return freshInvitationPrefix + au.Name + freshInvitationSuffix
 }
 
 // directoryCases says the case of a start whose directory gives every role for an

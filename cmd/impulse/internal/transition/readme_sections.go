@@ -187,6 +187,20 @@ func webBullet(projects []string) string {
 	return "- " + strings.ReplaceAll(wrapProse(text, readmeWidth-2), "\n", "\n  ") + "\n"
 }
 
+// webBulletOf is the Layout section's web/ bullet, where the README has one.
+func webBulletOf(text string) (string, bool) {
+	start, end, ok := sectionSpan(text, layoutHeading)
+	if !ok {
+		return "", false
+	}
+	bStart, bEnd, ok := bulletSpan(text[start:end], webBulletLead)
+	if !ok {
+		return "", false
+	}
+
+	return text[start+bStart : start+bEnd], true
+}
+
 // startingLayout is the starting application's Layout section as impulse new renders it
 // for the auth named, its web/ bullet the tool's for the workspace's projects.
 func startingLayout(auth string, projects []string) (string, error) {
@@ -353,20 +367,6 @@ func readReadmeBrowsers(a *app.App) (*readmeBrowsers, error) {
 	}
 
 	return r, nil
-}
-
-// webBulletOf is the Layout section's web/ bullet, where the README has one.
-func webBulletOf(text string) (string, bool) {
-	start, end, ok := sectionSpan(text, layoutHeading)
-	if !ok {
-		return "", false
-	}
-	bStart, bEnd, ok := bulletSpan(text[start:end], webBulletLead)
-	if !ok {
-		return "", false
-	}
-
-	return text[start+bStart : start+bEnd], true
 }
 
 // retell writes the web/ bullet and the Browser apps section for the browser applications
