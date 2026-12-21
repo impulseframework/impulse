@@ -110,16 +110,18 @@ func baseSection(heading, auth string) (string, error) {
 	return names.Rename(string(data[start:end]), skeleton.PlaceholderAuth, auth), nil
 }
 
-// flatBrowsers is what the flat layout's README says of the workspace's browser
-// applications: the application projects by name, the one that holds the default outlet's
-// client, the default outlet's API prefix, which the Browser apps section of one project
-// names, and the path that application is served under, which the section's address for
-// it ends with.
+// flatBrowsers is what the flat layout's README and the comment at the head of its
+// Procfile say of the workspace's browser applications: the application projects by name,
+// the one that holds the default outlet's client, the default outlet's API prefix, which
+// the Browser apps section of one project names, the path that application is served
+// under, which the section's address for it ends with, and the path angular.json serves
+// each project under, which the comment's address for every other one ends with.
 type flatBrowsers struct {
 	projects []string
 	first    string
 	api      string
 	mount    string
+	paths    map[string]string
 }
 
 // flatBrowsersOf reads the browser applications of a flat application's site as the
@@ -129,8 +131,13 @@ type flatBrowsers struct {
 // several and the first is still at the root, the command that laid the second in moves
 // it under the path named for its project (moveConsole). A hand-written router leaves it
 // at the root.
-func flatBrowsersOf(a *app.App, site *app.Site) flatBrowsers {
-	b := flatBrowsers{projects: siteBrowsers(a, site), api: site.Default.Prefix, mount: consoleMount(site)}
+func flatBrowsersOf(a *app.App, site *app.Site) *flatBrowsers {
+	b := &flatBrowsers{api: site.Default.Prefix, mount: consoleMount(site), paths: map[string]string{}}
+	projects := siteBrowserProjects(a, site)
+	for i := range projects {
+		b.projects = append(b.projects, projects[i].Name)
+		b.paths[projects[i].Name] = projects[i].ServePath
+	}
 	if target := defaultTarget(site.Generator); target != nil {
 		if w, ok := a.WebAppFor(target.Dir); ok {
 			if projects, err := a.ReadAngular(w.Dir); err == nil {
@@ -150,19 +157,19 @@ func flatBrowsersOf(a *app.App, site *app.Site) flatBrowsers {
 	return b
 }
 
-// flatDevAddress is the address the starting application's README gives its browser
-// application's development server.
-const flatDevAddress = "http://127.0.0.1:4300"
-
 // devAddress is the address the first browser application answers at in development: the
 // starting application's, and under it the application's path where that is not the root.
-func (b flatBrowsers) devAddress() string {
+func (b *flatBrowsers) devAddress() string {
 	if mount := strings.Trim(b.mount, "/"); mount != "" {
 		return flatDevAddress + "/" + mount + "/"
 	}
 
 	return flatDevAddress
 }
+
+// flatDevAddress is the address the starting application's README gives its browser
+// application's development server.
+const flatDevAddress = "http://127.0.0.1:4300"
 
 // webBulletLead starts the Layout section's bullet on the browser workspace.
 const webBulletLead = "- `web/` "
@@ -207,7 +214,7 @@ var browserAppsTemplate = template.Must(template.New("browser apps").Parse(brows
 // workspace: the starting application's for one project, naming the application's address
 // and the default outlet's API where they are, and for several the section that speaks of
 // each of them.
-func browserAppsSection(auth string, b flatBrowsers) (string, error) {
+func browserAppsSection(auth string, b *flatBrowsers) (string, error) {
 	if len(b.projects) < 2 {
 		section, err := baseSection(browserAppsHeading, auth)
 		if err != nil {
@@ -278,7 +285,7 @@ func orList(parts []string) string {
 // startingRunning is the starting application's Running it section as impulse new renders
 // it for the auth named, its Browser apps section the tool's for the workspace's browser
 // applications.
-func startingRunning(auth string, b flatBrowsers) (string, error) {
+func startingRunning(auth string, b *flatBrowsers) (string, error) {
 	section, err := baseSection(runningHeading, auth)
 	if err != nil {
 		return "", err
@@ -302,7 +309,7 @@ func startingRunning(auth string, b flatBrowsers) (string, error) {
 // is in the sites layout, whose sections speak of each site's workspace by rule.
 type readmeBrowsers struct {
 	site *app.Site
-	was  flatBrowsers
+	was  *flatBrowsers
 	// auth is the auth the Browser apps section was the tool's for; the first of
 	// layoutAuths where it was not.
 	auth               string

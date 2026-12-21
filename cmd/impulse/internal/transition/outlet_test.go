@@ -661,6 +661,13 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 	// What the fixture's own comments leave to the agent: the App and the program say
 	// nothing of the console at the root in the skeleton's words, so none is reworded.
 	moveHanded := []Handed{
+		// The fixture's Procfile opens with a comment of its own, so the tool's comment
+		// for the two browser processes is handed over.
+		{
+			File: "Procfile",
+			What: "the comment at its head is not the one impulse writes for the browser applications the workspace had, so it was left as it is: where it no longer describes the browser processes as they are, say so. The tool's comment for them now:",
+			Text: strings.TrimSuffix(portalProcfileComment, "\n"),
+		},
 		{File: "app/assets.go", What: "no comment here says the console's bundle is served \"at /\" as the skeleton's does, so none was reworded: where one still says so, it is served under `/console` now."},
 		{File: "cmd/generate/resourcegenerator/main.go", What: "its comment does not say the default outlet's browser application is \"at /.\" as the skeleton's does, so it was not reworded: where it still says the application is at the root, it is at `/console` now. Change the comment and nothing else in the file."},
 		// The fixture's README opens in its own words, so the opening for two browser

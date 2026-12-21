@@ -787,7 +787,7 @@ func siteBrowserStart(procfile string, port int) string {
 // changes into the moved workspace. The comment at the head of the file follows where it
 // is still the one impulse new wrote (promoteProcfileHeader); flat is what the workspace
 // held before the promotion moved it.
-func (s Site) promoteProcfile(a *app.App, base, webDir string, flat flatBrowsers, ch *Change) {
+func (s Site) promoteProcfile(a *app.App, base, webDir string, flat *flatBrowsers, ch *Change) {
 	data, mode, err := readFile(a, "Procfile")
 	if err != nil {
 		ch.skipf("Procfile: not read (%v); run the %s site with go run ./%s and its PORT, APP_DIST, and APP_SERVICE_NAME", err, s.Existing, base)

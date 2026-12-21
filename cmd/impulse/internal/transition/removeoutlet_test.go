@@ -115,7 +115,11 @@ func TestRemoveOutletApply(t *testing.T) {
 		// wantNotAlone those it does not.
 		wantAlone    []string
 		wantNotAlone []string
-		check        func(t *testing.T, a *app.App)
+		// wantProcfileHanded is set where the browser processes change: the fixture's
+		// Procfile opens with a comment of its own, so the tool's comment for the console
+		// left, the starting application's, is handed over.
+		wantProcfileHanded bool
+		check              func(t *testing.T, a *app.App)
 	}{
 		{
 			name:  "a session outlet, back to the application before it",
@@ -127,13 +131,14 @@ func TestRemoveOutletApply(t *testing.T) {
 				"deleted the portal browser project, web/portal, with the portal outlet's generated client",
 				"web/angular.json: removed the portal project",
 				"web/package.json: removed the portal project's scripts and its part of build, lint, and test",
-				"Procfile: removed the portal process; the comments that describe it are still there",
+				"Procfile: removed the portal process",
 				"pkg/resources/announcements.go: Announcement stay on their other outlets; portal is out of their @outlet lists",
 				"ran go generate ./..., which regenerated without the portal outlet",
 			},
-			wantSkipped:  2, // Reading on the outlet alone, and the environment template's line
-			wantAlone:    []string{"pkg/resources/readings.go:5 Reading"},
-			wantNotAlone: []string{"Person"},
+			wantSkipped:        2, // Reading on the outlet alone, and the environment template's line
+			wantAlone:          []string{"pkg/resources/readings.go:5 Reading"},
+			wantNotAlone:       []string{"Person"},
+			wantProcfileHanded: true,
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				for rel, want := range map[string]string{"web/angular.json": beaconAngular, "web/package.json": beaconPackage, "Procfile": beaconProcfile} {
@@ -169,12 +174,13 @@ func TestRemoveOutletApply(t *testing.T) {
 				"deleted the portal browser project, web/portal, with the portal outlet's generated client",
 				"web/angular.json: removed the portal project",
 				"web/package.json: removed the portal project's scripts and its part of build, lint, and test",
-				"Procfile: removed the portal process; the comments that describe it are still there",
+				"Procfile: removed the portal process",
 				"pkg/resources/announcements.go: Announcement stay on their other outlets; portal is out of their @outlet lists",
 				"ran go generate ./..., which regenerated without the portal outlet",
 			},
-			wantSkipped:  1, // the environment template's line
-			wantNotAlone: []string{"Person", "outlet alone"},
+			wantSkipped:        1, // the environment template's line
+			wantNotAlone:       []string{"Person", "outlet alone"},
+			wantProcfileHanded: true,
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				if got := read(t, a, "pkg/identity/internal/staffresources/staff_people.go"); !strings.Contains(got, "// @outlet(portal)\n") {
@@ -217,6 +223,27 @@ func TestRemoveOutletApply(t *testing.T) {
 			}
 			if len(ch.Skipped) != tt.wantSkipped {
 				t.Errorf("Skipped = %q, want %d", ch.Skipped, tt.wantSkipped)
+			}
+			var wantProcfile []Handed
+			if tt.wantProcfileHanded {
+				starting, err := startingProcfileHeader()
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantProcfile = []Handed{{
+					File: "Procfile",
+					What: "the comment at its head is not the one impulse writes for the browser applications the workspace had, so it was left as it is: where it no longer describes the browser processes as they are, say so. The tool's comment for them now:",
+					Text: strings.TrimSuffix(starting, "\n"),
+				}}
+			}
+			var gotProcfile []Handed
+			for _, h := range ch.Handed {
+				if h.File == "Procfile" {
+					gotProcfile = append(gotProcfile, h)
+				}
+			}
+			if diff := cmp.Diff(wantProcfile, gotProcfile); diff != "" {
+				t.Errorf("the Procfile's hand-overs (-want +got):\n%s", diff)
 			}
 			skipped := strings.Join(ch.Skipped, "\n")
 			for _, want := range tt.wantAlone {

@@ -208,12 +208,12 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	// The rewrite of the old prefix is reported as one line that names every line it
 	// changed, for the author to read: the prose and the tests are in it.
 	renamed := slices.IndexFunc(ch.Did, func(d string) bool {
-		return strings.HasPrefix(d, "the console's API was under /api and is under /console/api, and the application's own Go, README, process files and environment template say so where they named the old path; they were rewritten as text, so read each line: Procfile:")
+		return strings.HasPrefix(d, "the console's API was under /api and is under /console/api, and the application's own Go, README, process files and environment template say so where they named the old path; they were rewritten as text, so read each line: README.md:")
 	})
 	if renamed < 0 {
 		t.Fatalf("Did reports no rewrite of the old prefix; it is:\n%s", strings.Join(ch.Did, "\n"))
 	}
-	for _, want := range []string{"; README.md:", "; cmd/generate/resourcegenerator/generator.go:", "; test/integration/harness_test.go:", "; test/integration/login_test.go:"} {
+	for _, want := range []string{"; cmd/generate/resourcegenerator/generator.go:", "; test/integration/harness_test.go:", "; test/integration/login_test.go:"} {
 		if !strings.Contains(ch.Did[renamed], want) {
 			t.Errorf("the rewrite's line lacks %q: %s", want, ch.Did[renamed])
 		}
@@ -254,7 +254,9 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	// The Browser apps section is the tool's, so it speaks of both browser applications now,
 	// the console at its new path.
 	wantHolds(t, a, "README.md", "`GET /console/api/features` lists what is on", "`console` at http://127.0.0.1:4300/console/.")
-	wantHolds(t, a, "Procfile", "then ng serve with /console/api proxied to it.")
+	// The Procfile's comment is the tool's, so it describes both browser processes, naming
+	// no API path, the console at its new address.
+	wantHolds(t, a, "Procfile", consoleComment+portalComment)
 	for _, rel := range []string{"test/integration/login_test.go", "test/integration/harness_test.go", "README.md", "Procfile"} {
 		if got := read(t, a, rel); strings.Contains(got, "\"/api/") || strings.Contains(got, " /api ") || strings.Contains(got, "`/api") {
 			t.Errorf("%s still names /api, the console's old prefix", rel)
@@ -318,7 +320,9 @@ func TestOutletApplyHandsTheConsolesRename(t *testing.T) {
 	// What names the old path stays as it was. The Browser apps section is the tool's, so it
 	// speaks of both browser applications now, naming no API path, the console at its new one.
 	wantHolds(t, a, "README.md", "`GET /api/features` lists what is on", "`console` at http://127.0.0.1:4300/console/.")
-	wantHolds(t, a, "Procfile", "then ng serve with /api proxied to it.")
+	// The Procfile's comment is the tool's too, so it describes both browser processes,
+	// naming no API path, the console at its new address.
+	wantHolds(t, a, "Procfile", consoleComment+portalComment)
 	wantHolds(t, a, harness, `API: "/api", SessionCookie: staff.Name`)
 	for _, rel := range []string{"README.md", "Procfile", ".envrc.template", harness, "test/integration/login_test.go", "cmd/generate/resourcegenerator/generator.go"} {
 		if got := read(t, a, rel); strings.Contains(got, "/console/api") {
@@ -367,7 +371,7 @@ func TestOutletApplyHandsTheConsolesRename(t *testing.T) {
 	}
 	wantLinesHold(t, a, strings.Join(places, "; "), "/api")
 	listed := strings.Join(places, "; ")
-	for _, want := range []string{"README.md:", "Procfile:", "cmd/generate/resourcegenerator/generator.go:", "test/integration/login_test.go:", fmt.Sprintf("%s:", harness)} {
+	for _, want := range []string{"README.md:", "cmd/generate/resourcegenerator/generator.go:", "test/integration/login_test.go:", fmt.Sprintf("%s:", harness)} {
 		if !strings.Contains(listed, want) {
 			t.Errorf("the rename's lines name no line of %s: %s", strings.TrimSuffix(want, ":"), listed)
 		}

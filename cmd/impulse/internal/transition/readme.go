@@ -75,10 +75,22 @@ func openingFactsOf(a *app.App) openingFacts {
 	return f
 }
 
-// siteBrowsers are the application projects of the browser workspaces in the site's
-// directory, by workspace and then by name.
+// siteBrowsers are the names of the application projects of the browser workspaces in
+// the site's directory, by workspace and then by name.
 func siteBrowsers(a *app.App, site *app.Site) []string {
-	var browsers []string
+	projects := siteBrowserProjects(a, site)
+	browsers := make([]string, 0, len(projects))
+	for i := range projects {
+		browsers = append(browsers, projects[i].Name)
+	}
+
+	return browsers
+}
+
+// siteBrowserProjects are the application projects of the browser workspaces in the
+// site's directory, by workspace and then by name.
+func siteBrowserProjects(a *app.App, site *app.Site) []app.AngularProject {
+	var browsers []app.AngularProject
 	for _, w := range a.WebApps {
 		if site.Dir != "." && w.Dir != site.Dir && !strings.HasPrefix(w.Dir, site.Dir+"/") {
 			continue
@@ -89,7 +101,7 @@ func siteBrowsers(a *app.App, site *app.Site) []string {
 		}
 		for i := range projects {
 			if projects[i].ProjectType != "library" {
-				browsers = append(browsers, projects[i].Name)
+				browsers = append(browsers, projects[i])
 			}
 		}
 	}
@@ -411,7 +423,7 @@ type promotedSection struct {
 // the Feature flags section the phrase that names the flat site's resources package names
 // a site's, where it still stands. flat is what the workspace held before the promotion
 // moved it.
-func (s Site) promoteReadme(a *app.App, site *app.Site, base string, flat flatBrowsers, ch *Change) error {
+func (s Site) promoteReadme(a *app.App, site *app.Site, base string, flat *flatBrowsers, ch *Change) error {
 	data, mode, err := readFile(a, readmeFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -507,7 +519,7 @@ func (s Site) promoteReadme(a *app.App, site *app.Site, base string, flat flatBr
 // orders them: the existing site's first browser application's, which the promotion names
 // <existing>-web, then the process of every other project the flat workspace held, which
 // keeps the name of its project, then the new site's, <new>-web.
-func (s Site) promotedDevServers(flat flatBrowsers) string {
+func (s Site) promotedDevServers(flat *flatBrowsers) string {
 	servers := []string{s.Existing + "-web"}
 	for _, project := range flat.projects {
 		if project != flat.first {

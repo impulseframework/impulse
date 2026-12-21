@@ -99,7 +99,7 @@ func TestProcfileEdits(t *testing.T) {
 			name:     "a removed outlet's process taken out, and not the process of an outlet whose name begins the same",
 			procfile: base + portal + "\n" + admin + "\n",
 			edit: func(ch *Change, a *app.App) {
-				RemoveOutlet{Name: "portal"}.unregisterProcess(a, "portal", ch)
+				RemoveOutlet{Name: "portal"}.unregisterProcess(a, "portal", false, ch)
 			},
 			want:    base + admin + "\n",
 			wantDid: []string{"Procfile: removed the portal process; the comments that describe it are still there"},
