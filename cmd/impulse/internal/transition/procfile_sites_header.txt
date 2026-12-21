@@ -1,0 +1,27 @@
+# Development process file for overmind (https://github.com/DarthSim/overmind):
+#
+#     cp .envrc.template .envrc && direnv allow && overmind start
+#
+# spanner:   a fresh Spanner emulator (--rm, so every start bootstraps from scratch).
+# firestore: a fresh Firestore emulator, the live service in development: the subscriptions
+#            the server registers, the change sets the browser listens to and the signals
+#            document its instances tell each other through, under the rules in
+#            schema/firestore. Firestore needs no schema, so nothing bootstraps it.
+# <site>:    a site's server, in the process named for the site. The first site's
+#            ({{.Existing}}) waits for both emulators, bootstraps the database (schema, roles,
+#            development logins), then serves its site. Bootstrap and serve share one
+#            process so no site races the bootstrap. Every other site's waits for the first
+#            site's server, so the bootstrap is done, then serves its site.
+# *-web:     a site's first browser application, in the process named <site>-web: it waits
+#            for the site's server, then ng serve with the site's API proxied to it. Any
+#            other browser application of a site is in the process named for its project.
+#
+# The browser processes need each site's web workspace installed once first (README,
+# "Browser apps"); until then start the Go side alone:
+# overmind start -l spanner,firestore,{{.Existing}},{{.New}}
+#
+# Each browser process is handed its site's port as API_PORT, which the proxy reads, and
+# runs without PORT: Angular's development server takes PORT for its own port.
+#
+# .envrc sets OVERMIND_NO_PORT, so overmind hands no process a PORT of its own (base,
+# base+100, ...): each site's process names the port its site serves on.

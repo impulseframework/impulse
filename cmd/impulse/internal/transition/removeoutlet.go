@@ -73,8 +73,10 @@ func (r RemoveOutlet) declaring(a *app.App) []app.Site {
 // client target; the outlet's browser project is deleted and taken out of the workspace,
 // the package scripts, and the Procfile; the project's brand leaves the server's package
 // and the brands the main hands the maintenance page (writeServerBrands); @outlet lists
-// that name the outlet beside others drop it; and go generate runs. What names the outlet in the router, the App, the
-// configuration, the tests, and the members that were only on it are the agent's.
+// that name the outlet beside others drop it; in the flat layout the README's Layout and
+// Browser apps sections speak of the projects left (readmeBrowsers); and go generate runs.
+// What names the outlet in the router, the App, the configuration, the tests, and the
+// members that were only on it are the agent's.
 // Last, the README's opening is told again for the application the change leaves
 // (retellingOpening).
 func (r RemoveOutlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
@@ -86,6 +88,10 @@ func (r RemoveOutlet) Apply(ctx context.Context, a *app.App, exec check.Execer) 
 // apply is Apply before the README's opening is told again.
 func (r RemoveOutlet) apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := r.Validate(a); err != nil {
+		return nil, err
+	}
+	browsers, err := readReadmeBrowsers(a)
+	if err != nil {
 		return nil, err
 	}
 	ch := &Change{Command: r.Command()}
@@ -107,6 +113,11 @@ func (r RemoveOutlet) apply(ctx context.Context, a *app.App, exec check.Execer) 
 				return nil, err
 			}
 		}
+	}
+	// In the flat layout the README's Layout section and Browser apps section speak of the
+	// projects left, where each is still the tool's.
+	if err := browsers.retell(a, ch); err != nil {
+		return nil, err
 	}
 	// The removed project's brand goes from the server with it: the server's package is
 	// written from the declarations left, and the main no longer hands it.

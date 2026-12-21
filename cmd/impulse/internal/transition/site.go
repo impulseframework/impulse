@@ -251,6 +251,9 @@ func (s Site) promote(a *app.App, site *app.Site, ch *Change) error {
 	g := site.Generator
 	base := path.Join(sitesDir, s.Existing)
 	modulePath := a.GoMod.Module.Mod.Path
+	// What the README says of the workspace's browser applications is read before the
+	// workspace moves.
+	flat := flatBrowsersOf(a, site)
 
 	// The site's packages, its main package, and its browser workspace move.
 	dirs := []string{g.ResourcePackageDir, g.HandlersDir(), g.RoutesDir()}
@@ -327,11 +330,11 @@ func (s Site) promote(a *app.App, site *app.Site, ch *Change) error {
 	// The site level's bundle variable becomes the per-site APP_DIST.
 	s.siteDist(a, ch)
 	// The development processes and the environment template follow.
-	s.promoteProcfile(a, base, webDir, ch)
+	s.promoteProcfile(a, base, webDir, flat, ch)
 	s.promoteEnvTemplate(a, ch)
 
-	// The README's Layout section follows the tree.
-	return s.promoteReadmeLayout(a, site, base, ch)
+	// The README's sections that say where things are follow the tree.
+	return s.promoteReadme(a, site, base, flat, ch)
 }
 
 func mainsNote(mains []string) string {
@@ -781,8 +784,10 @@ func siteBrowserStart(procfile string, port int) string {
 
 // promoteProcfile makes the flat serve process the first site's: it runs apps/<first>
 // with the site's PORT, APP_DIST, and APP_SERVICE_NAME inline, and the browser process
-// changes into the moved workspace. Returns the first site's port.
-func (s Site) promoteProcfile(a *app.App, base, webDir string, ch *Change) {
+// changes into the moved workspace. The comment at the head of the file follows where it
+// is still the one impulse new wrote (promoteProcfileHeader); flat is what the workspace
+// held before the promotion moved it.
+func (s Site) promoteProcfile(a *app.App, base, webDir string, flat flatBrowsers, ch *Change) {
 	data, mode, err := readFile(a, "Procfile")
 	if err != nil {
 		ch.skipf("Procfile: not read (%v); run the %s site with go run ./%s and its PORT, APP_DIST, and APP_SERVICE_NAME", err, s.Existing, base)
@@ -812,6 +817,12 @@ func (s Site) promoteProcfile(a *app.App, base, webDir string, ch *Change) {
 		edited = siteBrowserStart(edited, port)
 		edited = strings.ReplaceAll(edited, "/dev/tcp/127.0.0.1/${PORT})", fmt.Sprintf("/dev/tcp/127.0.0.1/%d)", port))
 	}
+	edited, header, headerWritten, err := s.promoteProcfileHeader(edited, flat)
+	if err != nil {
+		ch.skipf("Procfile: not written (%v)", err)
+
+		return
+	}
 	if edited != text {
 		if err := os.WriteFile(a.Abs("Procfile"), []byte(edited), mode); err != nil {
 			ch.skipf("Procfile: not written (%v)", err)
@@ -820,6 +831,12 @@ func (s Site) promoteProcfile(a *app.App, base, webDir string, ch *Change) {
 		}
 	}
 	s.reportPromotedProcfile(edited, base, webDir, dist, port, ch)
+	switch {
+	case headerWritten:
+		ch.didf("Procfile: the comment at its head describes the sites layout's processes: each site's server is the process named for the site, and its first browser application's dev server <site>-web")
+	case header != "":
+		ch.handf("Procfile", strings.TrimSuffix(header, "\n"), "the comment at its head is not the one impulse new writes, so it was left as it is: where it still describes the processes `server` and `console`, each site's server is the process named for the site now, and its first browser application's dev server `<site>-web`. The sites layout's comment, in the tool's words:")
+	}
 }
 
 // reportPromotedProcfile holds the Procfile, as promoteProcfile left it, to what the

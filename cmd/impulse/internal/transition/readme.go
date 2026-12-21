@@ -363,55 +363,55 @@ var sitesLayout string
 // sitesLayoutTemplate parses sitesLayout once.
 var sitesLayoutTemplate = template.Must(template.New("layout").Parse(sitesLayout))
 
-// layoutHeading starts the README's Layout section.
-const layoutHeading = "## Layout\n"
+// sitesRunning is the Running it section, with its Browser apps, of an application in the
+// sites layout, as the promotion writes it: a template over the two sites the promotion
+// leaves, which its overmind lines name, and the dev servers it leaves, which the line
+// restarting them names (promotedDevServers), with the placeholder auth's name standing for
+// the application's. Everything else in it is said of every site by rule, so a later site
+// makes none of it false.
+//
+//go:embed readme_sites_running.md
+var sitesRunning string
 
-// layoutSpan is where the README's Layout section is: from its heading to the next
-// second-level heading or the end. It reports false where the README has none.
-func layoutSpan(text string) (start, end int, ok bool) {
-	switch {
-	case strings.HasPrefix(text, layoutHeading):
-		start = 0
-	default:
-		at := strings.Index(text, "\n"+layoutHeading)
-		if at < 0 {
-			return 0, 0, false
-		}
-		start = at + 1
-	}
-	end = len(text)
-	if next := strings.Index(text[start+len(layoutHeading):], "\n## "); next >= 0 {
-		end = start + len(layoutHeading) + next + 1
-	}
+// sitesRunningTemplate parses sitesRunning once.
+var sitesRunningTemplate = template.Must(template.New("running").Parse(sitesRunning))
 
-	return start, end, true
+// sitesChecks is the Checks section of an application in the sites layout, as the
+// promotion writes it: the starting application's, its browser checks run over every
+// site's workspace.
+//
+//go:embed readme_sites_checks.md
+var sitesChecks string
+
+// The phrase of the Feature flags section that names the flat site's resources package,
+// and what the promotion makes of it.
+const (
+	flatFeaturePhrase  = "a `resource.Feature` constant in `pkg/resources`"
+	sitesFeaturePhrase = "a `resource.Feature` constant in a site's `pkg/resources`"
+)
+
+// promotedSection is a README section the promotion writes for the sites layout where it
+// is still the one impulse new wrote for the flat layout.
+type promotedSection struct {
+	heading string
+	// starting is the section impulse new wrote, for an auth; sites the promotion's, for an
+	// auth.
+	starting, sites func(auth string) (string, error)
+	// did says what the section says now, and handed what is changed where the author's
+	// section was left; handed takes the site's directory.
+	did, handed string
 }
 
-// startingLayout is the starting application's Layout section as impulse new renders it
-// for the auth named: the base skeleton's, its placeholder auth renamed.
-func startingLayout(auth string) (string, error) {
-	tree, err := skeleton.FS(skeleton.Base)
-	if err != nil {
-		return "", errors.Wrap(err, "skeleton.FS()")
-	}
-	data, err := fs.ReadFile(tree, readmeFile)
-	if err != nil {
-		return "", errors.Wrap(err, "fs.ReadFile()")
-	}
-	start, end, ok := layoutSpan(string(data))
-	if !ok {
-		return "", errors.Newf("the base skeleton's %s has no Layout section", readmeFile)
-	}
-
-	return names.Rename(string(data[start:end]), skeleton.PlaceholderAuth, auth), nil
-}
-
-// promoteReadmeLayout writes the sites layout's Layout section in the README where the
-// section is still the one impulse new wrote, which describes the flat layout: each site
+// promoteReadme writes the sites layout's sections in the README where each is still the
+// one impulse new wrote, which describes the flat layout: the Layout section (each site
 // under apps/<site>/, the shared packages at the root, and the identity tree where the
-// promotion moved it, under base. A section the author changed is left as it is and the
-// sites layout's is handed over.
-func (s Site) promoteReadmeLayout(a *app.App, site *app.Site, base string, ch *Change) error {
+// promotion moved it, under base), the Running it section with its Browser apps (each
+// site's processes and workspace), and the Checks section (every site's workspace). A
+// section the author changed is left as it is and the sites layout's is handed over. In
+// the Feature flags section the phrase that names the flat site's resources package names
+// a site's, where it still stands. flat is what the workspace held before the promotion
+// moved it.
+func (s Site) promoteReadme(a *app.App, site *app.Site, base string, flat flatBrowsers, ch *Change) error {
 	data, mode, err := readFile(a, readmeFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -419,50 +419,131 @@ func (s Site) promoteReadmeLayout(a *app.App, site *app.Site, base string, ch *C
 	if err != nil {
 		return err
 	}
-	text := string(data)
-	start, end, ok := layoutSpan(text)
-	if !ok {
-		return nil
-	}
-	auth, found := "", false
-	for _, name := range layoutAuths(a, site) {
-		starting, err := startingLayout(name)
-		if err != nil {
-			return err
-		}
-		if sameWords(text[start:end], starting) {
-			auth, found = name, true
-
-			break
-		}
-	}
-	if auth == "" {
-		auth = layoutAuths(a, site)[0]
-	}
 	identity := ""
 	if tree := site.Generator.IdentityDir(); tree != "" {
 		identity = path.Join(base, tree)
 	}
-	var b bytes.Buffer
-	if err := sitesLayoutTemplate.Execute(&b, struct{ Site, Identity string }{s.Existing, identity}); err != nil {
-		return errors.Wrap(err, "template.Template.Execute()")
-	}
-	section := names.Rename(b.String(), skeleton.PlaceholderAuth, auth)
-	if !found {
-		ch.handf(readmeFile, section, "its Layout section is not the one impulse new writes, so it was left as it is: where it still describes the one-site layout, the site's packages, main package and browser workspace are under %s now. The sites layout's section, in the tool's words:", path.Join(sitesDir, s.Existing))
+	management := ""
+	sections := []promotedSection{
+		{
+			heading: layoutHeading,
+			starting: func(auth string) (string, error) {
+				return startingLayout(auth, flat.projects)
+			},
+			sites: func(auth string) (string, error) {
+				if identity != "" {
+					management = fmt.Sprintf(", and the %s auth's management under %s", auth, identity)
+				}
 
+				return renderSites(sitesLayoutTemplate, struct{ Site, Identity string }{s.Existing, identity}, auth)
+			},
+			did:    "the Layout section describes the sites layout: each site under " + sitesDir + "/<site>/, the shared packages at the root",
+			handed: "its Layout section is not the one impulse new writes, so it was left as it is: where it still describes the one-site layout, the site's packages, main package and browser workspace are under %s now. The sites layout's section, in the tool's words:",
+		},
+		{
+			heading: runningHeading,
+			starting: func(auth string) (string, error) {
+				return startingRunning(auth, flat)
+			},
+			sites: func(auth string) (string, error) {
+				return renderSites(sitesRunningTemplate, struct{ Existing, New, Restart string }{s.Existing, s.Name, s.promotedDevServers(flat)}, auth)
+			},
+			did:    "the Running it section describes the sites layout: each site's server is the process named for the site, its first browser application's dev server <site>-web, and its workspace " + sitesDir + "/<site>/web",
+			handed: "its Running it section is not the one impulse new writes, so it was left as it is: where it still runs the one-site layout, each site's server is the process named for the site now, its first browser application's dev server <site>-web, and its workspace " + sitesDir + "/<site>/web, as for the site under %s. The sites layout's section, in the tool's words:",
+		},
+		{
+			heading: checksHeading,
+			starting: func(auth string) (string, error) {
+				return baseSection(checksHeading, auth)
+			},
+			sites: func(auth string) (string, error) {
+				return names.Rename(sitesChecks, skeleton.PlaceholderAuth, auth), nil
+			},
+			did:    "the Checks section checks each site's workspace, " + sitesDir + "/<site>/web",
+			handed: "its Checks section is not the one impulse new writes, so it was left as it is: where it still checks web/, each site's workspace is " + sitesDir + "/<site>/web now, as for the site under %s. The sites layout's section, in the tool's words:",
+		},
+	}
+	text := string(data)
+	for _, sec := range sections {
+		start, end, ok := sectionSpan(text, sec.heading)
+		if !ok {
+			continue
+		}
+		auth, found, err := toolSectionAuth(text[start:end], sec.starting, layoutAuths(a, site))
+		if err != nil {
+			return err
+		}
+		written, err := sec.sites(auth)
+		if err != nil {
+			return err
+		}
+		if !found {
+			ch.handf(readmeFile, written, sec.handed, base)
+
+			continue
+		}
+		text = text[:start] + written + text[end:]
+		did := sec.did
+		if sec.heading == layoutHeading {
+			did += management
+		}
+		ch.didf("%s: %s", readmeFile, did)
+	}
+	if start, end, ok := sectionSpan(text, featuresHeading); ok && strings.Contains(text[start:end], flatFeaturePhrase) {
+		text = text[:start] + strings.Replace(text[start:end], flatFeaturePhrase, sitesFeaturePhrase, 1) + text[end:]
+		ch.didf("%s: the Feature flags section says a flag's constant is in a site's pkg/resources", readmeFile)
+	}
+	if text == string(data) {
 		return nil
 	}
-	if err := os.WriteFile(a.Abs(readmeFile), []byte(text[:start]+section+text[end:]), mode); err != nil {
+	if err := os.WriteFile(a.Abs(readmeFile), []byte(text), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	management := ""
-	if identity != "" {
-		management = fmt.Sprintf(", and the %s auth's management under %s", auth, identity)
-	}
-	ch.didf("%s: the Layout section describes the sites layout: each site under %s/<site>/, the shared packages at the root%s", readmeFile, sitesDir, management)
 
 	return nil
+}
+
+// promotedDevServers are the dev server processes the promotion leaves, as the Procfile
+// orders them: the existing site's first browser application's, which the promotion names
+// <existing>-web, then the process of every other project the flat workspace held, which
+// keeps the name of its project, then the new site's, <new>-web.
+func (s Site) promotedDevServers(flat flatBrowsers) string {
+	servers := []string{s.Existing + "-web"}
+	for _, project := range flat.projects {
+		if project != flat.first {
+			servers = append(servers, project)
+		}
+	}
+	servers = append(servers, s.Name+"-web")
+
+	return strings.Join(servers, " ")
+}
+
+// toolSectionAuth reports the auth, of those given, for which the section is the one the
+// tool wrote, with found true, and the first of them where it is none's.
+func toolSectionAuth(section string, starting func(auth string) (string, error), auths []string) (auth string, found bool, err error) {
+	for _, candidate := range auths {
+		tool, err := starting(candidate)
+		if err != nil {
+			return "", false, err
+		}
+		if sameWords(section, tool) {
+			return candidate, true, nil
+		}
+	}
+
+	return auths[0], false, nil
+}
+
+// renderSites executes one of the sites layout's section templates and renames its
+// placeholder auth for the auth given.
+func renderSites(t *template.Template, data any, auth string) (string, error) {
+	var b bytes.Buffer
+	if err := t.Execute(&b, data); err != nil {
+		return "", errors.Wrap(err, "template.Template.Execute()")
+	}
+
+	return names.Rename(b.String(), skeleton.PlaceholderAuth, auth), nil
 }
 
 // layoutAuths are the names the starting application's Layout section may be rendered

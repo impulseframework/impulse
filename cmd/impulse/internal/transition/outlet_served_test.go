@@ -251,7 +251,9 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go",
 		"\t\t// the staff auth's password sessions under /console/api, with its browser application at /console.\n",
 	)
-	wantHolds(t, a, "README.md", "`GET /console/api/features` lists what is on", "proxying `/console/api` to the server.")
+	// The Browser apps section is the tool's, so it speaks of both browser applications now,
+	// the console at its new path.
+	wantHolds(t, a, "README.md", "`GET /console/api/features` lists what is on", "`console` at http://127.0.0.1:4300/console/.")
 	wantHolds(t, a, "Procfile", "then ng serve with /console/api proxied to it.")
 	for _, rel := range []string{"test/integration/login_test.go", "test/integration/harness_test.go", "README.md", "Procfile"} {
 		if got := read(t, a, rel); strings.Contains(got, "\"/api/") || strings.Contains(got, " /api ") || strings.Contains(got, "`/api") {
@@ -313,8 +315,9 @@ func TestOutletApplyHandsTheConsolesRename(t *testing.T) {
 			t.Errorf("%s changed; the rename is the agent's:\n%s", rel, got)
 		}
 	}
-	// What names the old path stays as it was.
-	wantHolds(t, a, "README.md", "`GET /api/features` lists what is on", "proxying `/api` to the server.")
+	// What names the old path stays as it was. The Browser apps section is the tool's, so it
+	// speaks of both browser applications now, naming no API path, the console at its new one.
+	wantHolds(t, a, "README.md", "`GET /api/features` lists what is on", "`console` at http://127.0.0.1:4300/console/.")
 	wantHolds(t, a, "Procfile", "then ng serve with /api proxied to it.")
 	wantHolds(t, a, harness, `API: "/api", SessionCookie: staff.Name`)
 	for _, rel := range []string{"README.md", "Procfile", ".envrc.template", harness, "test/integration/login_test.go", "cmd/generate/resourcegenerator/generator.go"} {

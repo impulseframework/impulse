@@ -222,8 +222,10 @@ func authNames(a *app.App) string {
 // and client; and, under the generated router, the App answers what the regenerated
 // Handlers asks of it for the outlet, so the application builds and passes its own checks
 // as the command leaves it. That last half is written after go generate, since it names
-// the types the regenerated router declares. The outlet's members and what the tests
-// prove of it are the agent's.
+// the types the regenerated router declares. In the flat layout the README's Layout
+// section lists the browser project and its Browser apps section speaks of it, where each
+// is still the tool's (readmeBrowsers). The outlet's members and what the tests prove of
+// it are the agent's.
 func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := o.Validate(a); err != nil {
 		return nil, err
@@ -242,6 +244,10 @@ func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chan
 		o.Auth = name
 	}
 	opening, err := readOpening(a)
+	if err != nil {
+		return nil, err
+	}
+	browsers, err := readReadmeBrowsers(a)
 	if err != nil {
 		return nil, err
 	}
@@ -266,6 +272,11 @@ func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chan
 	var moved *consoleLines
 	if o.Sessions {
 		if err := o.renderProject(a, g, source, auth, ch); err != nil {
+			return nil, err
+		}
+		// The README speaks of the workspace's browser applications as they are now, before
+		// the console's move notes the README's lines by number.
+		if err := browsers.retell(a, ch); err != nil {
 			return nil, err
 		}
 		var err error
