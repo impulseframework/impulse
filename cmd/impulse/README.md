@@ -2135,7 +2135,14 @@ cast gives a persona that role invites nobody and needs no mailbox, and one whos
 gives it to nobody invites and needs the address and the mailbox. A persona who holds no
 such role stops no invitation. A persona seeded earlier is given the roles its entry names
 that it does not hold, each said on a line of the migrate command's output, and nothing is
-taken: a role that left the cast stays on the account.
+taken: a role that left the cast stays on the account. Where the application has the migrate
+command's test (`cmd/deployment/migrate/main_test.go`), the hand-off names its `-seed` case,
+which the seed changes and the command does not edit, since what it must expect depends on
+the cast: where the cast gives a persona the Super Administrator role, the run ends 0 (unless
+another auth still invites its first administrator) with the seed's lines, one for each role
+given, and then the line the test's case for a database where somebody already holds the
+role expects, in place of the refusal for want of a mailbox; where the cast gives the role to
+nobody, the case stands.
 `impulse check` refuses a function that seeds a cast after it invites that cast's auth
 (`first-administrator`). The `persona-cast` check holds the cast to its shape and its roles to
 the role file. Under `skipAuth` the provider is simulated like a directory.

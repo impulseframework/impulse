@@ -221,7 +221,9 @@ func (m *Method) writeFile(a *app.App, pkg *app.AuthPackage, pkgSpec *authpkg.Sp
 
 // writeCast writes the persona method's cast: cast.json, empty until the agent fills it,
 // since a cast is the application's own and nothing stands in for it, and cast.go, which
-// embeds it, reads it and seeds it.
+// embeds it, reads it and seeds it. Where the application has the migrate command's test,
+// the hand-off names its -seed case, which the seed changes: what the case must expect
+// depends on the cast and on Seeded, which are the agent's to write, so it is not edited.
 func (m *Method) writeCast(a *app.App, pkg *app.AuthPackage, pkgSpec *authpkg.Spec, ch *Change) error {
 	castGo, err := authpkg.CastFile(pkgSpec, &pkgSpec.Methods[0])
 	if err != nil {
@@ -236,9 +238,19 @@ func (m *Method) writeCast(a *app.App, pkg *app.AuthPackage, pkgSpec *authpkg.Sp
 	ch.didf("%s/%s and %s/%s: the cast of the persona sign-in, empty, and the file that embeds it, reads it (Cast) and seeds its accounts (SeedCast)", pkg.Dir, cast.CastFile, pkg.Dir, authpkg.CastGoFile)
 	ch.skipf("%s/%s: name the personas (login, name, email, roles from roles.json); impulse check and bedrock check refuse an empty cast (persona-cast), since a persona sign-in with nobody to sign in as deploys nothing useful", pkg.Dir, cast.CastFile)
 	ch.skipf("pkg/deploy/deploy.go: seed the cast under -seed by setting Seeded on the command, a function that calls data.%s().SeedCast(ctx, out), so the environments that take the seed hold the personas' accounts for the sign-in to link, and one whose cast gives a persona the Super Administrator role invites no first administrator and needs no mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on out, and nothing is taken: a role that left the cast stays on the account", names.Pascal(m.Auth))
+	if exists(a, migrateTest) {
+		ch.skipf("%s: %s", migrateTest, seedCaseNote(m.Auth, "Seeded", "-seed", "the case for a database where somebody already holds the role"))
+	}
 	ch.skipf("placement.json: name the persona provider under persona ({\"issuer\": the provider's URL, \"clientId\": the application's client ID root, both from the provider's registration of the application}), so bedrock sets %s in the first environment and its pull requests, derives %s and %s, and registers each deployment with the provider after traffic; without it the method is registered nowhere", methodVariables(m.Auth, &pkgSpec.Methods[0])[0], methodVariables(m.Auth, &pkgSpec.Methods[0])[1], methodVariables(m.Auth, &pkgSpec.Methods[0])[2])
 
 	return nil
+}
+
+// seedCaseNote says how the migrate command's -seed case follows the seed once Seeded
+// seeds the auth's cast. seeded and seedFlag are the command's field and flag as the
+// text names them, and holderCase the test's case whose output the run then ends with.
+func seedCaseNote(auth, seeded, seedFlag, holderCase string) string {
+	return fmt.Sprintf("once %s seeds the cast, the %s case expects what the run then does. Where the cast gives a persona the Super Administrator role, the %s auth invites nobody, so the run ends 0 (unless another auth still invites its first administrator) and prints the seed's lines, one for each role given, then the line %s expects: the case expects that output in place of the refusal for want of a mailbox. Where the cast gives the role to nobody, the case stands", seeded, seedFlag, auth, holderCase)
 }
 
 // emptyCast is the cast file as written: no persona yet.
@@ -638,6 +650,7 @@ func (m *Method) Meaning() string {
 		items = append(items,
 			fmt.Sprintf("Name the cast in `pkg/auth/%s/cast.json`: each persona's login, name, email and roles (roles the role file defines; a global role is held in the global partition, a domain role in every tenant domain). The deploy registers the cast with the provider, the picker shows it, and the migrate command seeds its accounts.", m.Auth),
 			fmt.Sprintf("Seed the cast in `pkg/deploy/deploy.go`: set `Seeded` on the command to a function that calls `data.%s().SeedCast(ctx, out)`. The migrate command runs it under `-seed`, once the data level is open and before it invites a first administrator, so the environments that take the seed hold the personas' accounts for the sign-in to link. The first administrator is invited while nobody of the auth holds the Super Administrator role, so an environment whose cast gives a persona that role invites nobody and needs no mailbox; one whose cast gives it to nobody invites, and needs the address and the mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on `out`, and nothing is taken: a role that left the cast stays on the account.", names.Pascal(m.Auth)),
+			"Bring the migrate command's test (`"+migrateTest+"`, where the application has one) up to the seed: "+seedCaseNote(m.Auth, "`Seeded`", "`-seed`", "its case for a database where somebody already holds the role")+".",
 			"Name the provider in `placement.json`: a `persona` block with `issuer` (the provider's URL) and `clientId` (the application's client ID root), both from the provider's registration of the application. bedrock sets the issuer in the first environment and its pull requests and derives the deployment's client ID and the callback; the method is registered nowhere without the block, and `bedrock check` says so.",
 			fmt.Sprintf("Prove it under `-tags skipAuth` with the library's simulated sign-in (`sessiontest.Browser.SignInThroughDirectory`), naming the %s registration and a persona's login; in a pull-request environment, open the login page, sign in through the provider as a persona, and read the persona's roles on the user page.", spec.Name),
 		)

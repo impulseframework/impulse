@@ -363,7 +363,7 @@ func TestMethodApply(t *testing.T) {
 		{
 			name:   "a persona method, registered where the provider is configured, with its cast",
 			method: Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodPersona, Name: "persona"}},
-			extra:  map[string]string{".envrc.template": "export PORT=8090\n"},
+			extra:  map[string]string{".envrc.template": "export PORT=8090\n", migrateTest: "package main\n"},
 			wantDid: []string{
 				"pkg/auth/staff/persona.go: the persona method (persona, the persona provider, role membership the application's): its registration constant, its settings, and Settings.RegisterPersona, which registers it on the Auth",
 				"pkg/auth/staff/cast.json and pkg/auth/staff/cast.go: the cast of the persona sign-in, empty, and the file that embeds it, reads it (Cast) and seeds its accounts (SeedCast)",
@@ -374,6 +374,7 @@ func TestMethodApply(t *testing.T) {
 			wantSkipped: []string{
 				"pkg/auth/staff/cast.json: name the personas (login, name, email, roles from roles.json); impulse check and bedrock check refuse an empty cast (persona-cast), since a persona sign-in with nobody to sign in as deploys nothing useful",
 				"pkg/deploy/deploy.go: seed the cast under -seed by setting Seeded on the command, a function that calls data.Staff().SeedCast(ctx, out), so the environments that take the seed hold the personas' accounts for the sign-in to link, and one whose cast gives a persona the Super Administrator role invites no first administrator and needs no mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on out, and nothing is taken: a role that left the cast stays on the account",
+				"cmd/deployment/migrate/main_test.go: once Seeded seeds the cast, the -seed case expects what the run then does. Where the cast gives a persona the Super Administrator role, the staff auth invites nobody, so the run ends 0 (unless another auth still invites its first administrator) and prints the seed's lines, one for each role given, then the line the case for a database where somebody already holds the role expects: the case expects that output in place of the refusal for want of a mailbox. Where the cast gives the role to nobody, the case stands",
 				`placement.json: name the persona provider under persona ({"issuer": the provider's URL, "clientId": the application's client ID root, both from the provider's registration of the application}), so bedrock sets APP_STAFF_PERSONA_ISSUER in the first environment and its pull requests, derives APP_STAFF_PERSONA_CLIENT_ID and APP_STAFF_PERSONA_REDIRECT_URL, and registers each deployment with the provider after traffic; without it the method is registered nowhere`,
 				"pkg/config/data.go: no environment struct (env := &T{}) to add the persona method's variables to; read APP_STAFF_PERSONA_ISSUER, APP_STAFF_PERSONA_CLIENT_ID, APP_STAFF_PERSONA_REDIRECT_URL and pass them in staff.Settings.Persona",
 			},
@@ -413,6 +414,13 @@ func TestMethodApply(t *testing.T) {
 					t.Errorf("program = %s", program)
 				}
 			},
+		},
+		{
+			// The line on the migrate command's test is for a test the application has.
+			name:           "a persona method on an application with no migrate command's test names none",
+			method:         Method{Auth: "staff", Spec: authpkg.Method{Kind: app.MethodPersona, Name: "persona"}},
+			extra:          map[string]string{".envrc.template": "export PORT=8090\n"},
+			wantNotSkipped: []string{migrateTest},
 		},
 		{
 			// A role is held by the id of the account, so a rename moves nothing: the
@@ -773,6 +781,15 @@ func TestMethodMeaningIdentityProvider(t *testing.T) {
 				"The registration name (`company-sso`) stays the key in the routes, the variables and the stored links",
 			},
 			unwanted: []string{"Give the method the name its people know", "Company Sso"},
+		},
+		{
+			name: "a persona method",
+			spec: authpkg.Method{Kind: app.MethodPersona, Name: "persona"},
+			want: []string{
+				"3. Seed the cast in `pkg/deploy/deploy.go`",
+				"4. Bring the migrate command's test (`cmd/deployment/migrate/main_test.go`, where the application has one) up to the seed: once `Seeded` seeds the cast, the `-seed` case expects what the run then does. Where the cast gives a persona the Super Administrator role, the staff auth invites nobody, so the run ends 0 (unless another auth still invites its first administrator) and prints the seed's lines, one for each role given, then the line its case for a database where somebody already holds the role expects: the case expects that output in place of the refusal for want of a mailbox. Where the cast gives the role to nobody, the case stands.",
+				"5. Name the provider in `placement.json`",
+			},
 		},
 		{
 			name: "the provider's token names the roles",
