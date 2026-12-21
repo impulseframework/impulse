@@ -30,6 +30,9 @@ Object.keys(projects).forEach(function (name) {
   var serve = (projects[name].architect || {}).serve || {};
   var options = serve.options || {};
   var development = (serve.configurations || {}).development || {};
+  // The path is the workspace's own angular.json value, read to tell this file's own
+  // project from the others: nothing from a request reaches it.
+  // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   var own = options.proxyConfig && path.resolve(workspace, options.proxyConfig) === __filename;
   var mount = (options.servePath || '/').replace(/\/+$/, '');
   if (own || mount === '' || !development.port) {

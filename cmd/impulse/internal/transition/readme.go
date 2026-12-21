@@ -8,7 +8,9 @@ import (
 	"os"
 	"path"
 	"strings"
-	"text/template"
+
+	// The templates render README text, never HTML, so text/template is the right package.
+	"text/template" // nosemgrep: go.lang.security.audit.xss.import-text-template.import-text-template
 
 	"github.com/go-playground/errors/v5"
 

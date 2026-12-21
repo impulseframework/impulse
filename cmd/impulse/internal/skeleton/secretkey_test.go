@@ -110,6 +110,9 @@ func holdsDevelopmentKey(t *testing.T, key *developmentKey) {
 				if err := os.WriteFile(filepath.Join(dir, ".envrc.template"), []byte(template), 0o600); err != nil {
 					t.Fatalf("os.WriteFile() error = %v", err)
 				}
+				// The shell sources the template the test has just written, and the variable it
+				// prints is named by the test's own table: nothing from outside the test reaches it.
+				// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 				cmd := exec.CommandContext(t.Context(), "sh", "-c", `set -a; . ./.envrc.template; set +a; printf %s "$`+key.variable+`"`)
 				cmd.Dir = dir
 				out, err := cmd.Output()
