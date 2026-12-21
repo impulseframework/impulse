@@ -29,6 +29,15 @@ type Result struct {
 	// Unserved are the brands no main hands to the maintenance page yet and the command
 	// could not hand, each as the sentence that says what to add.
 	Unserved []string
+	// Withdrawn are the brands the command took back from the maintenance page, since their
+	// browser applications are gone: each element it took out of a main's brands.
+	Withdrawn []Withdrawn
+}
+
+// Withdrawn is a brand the command took back from the maintenance page: the main it was
+// handed in, the mount path it was handed under, and the call that handed it.
+type Withdrawn struct {
+	Main, Mount, Call string
 }
 
 // AppResult is what the command did for one browser application.
@@ -58,9 +67,11 @@ func (r *Result) Incomplete() []string {
 }
 
 // Apply writes the brand of every browser application that declares one, and what the
-// server says of them. Every declaration and logo is read and held to its shape before
-// anything is written, so a refusal leaves the tree as it was. exec runs the palette's
-// generator in the workspaces whose packages are installed.
+// server says of them: a brand the server's package declared and no browser application
+// declares any more, since its browser application is gone, is taken back (withdraw).
+// Every declaration and logo is read and held to its shape before anything is written, so
+// a refusal leaves the tree as it was. exec runs the palette's generator in the workspaces
+// whose packages are installed.
 func Apply(ctx context.Context, a *app.App, exec Execer) (*Result, error) {
 	roots, err := BrowserApps(a)
 	if err != nil {
@@ -106,7 +117,7 @@ func Apply(ctx context.Context, a *app.App, exec Execer) (*Result, error) {
 	}
 
 	w := &writer{a: a}
-	if err := w.server(brands); err != nil {
+	if result.Withdrawn, err = w.server(brands); err != nil {
 		return nil, err
 	}
 	if err := w.mailNames(brands); err != nil {
@@ -123,8 +134,9 @@ func Apply(ctx context.Context, a *app.App, exec Execer) (*Result, error) {
 // and hands each brand to the main that serves it, as Apply does, and nothing of the
 // browser applications' own (the icons, the pages, the palette) nor the names the auths'
 // mail says: what impulse add site and impulse add outlet run after they lay in a browser
-// application, so a transition never cuts the icons again or runs Angular's schematic. An
-// application whose browser applications declare no brand is left as it is.
+// application, and impulse remove outlet after it takes one out, so a transition never cuts
+// the icons again or runs Angular's schematic. An application whose browser applications
+// declare no brand is left as it is.
 func WriteServer(a *app.App) (*Result, error) {
 	roots, err := BrowserApps(a)
 	if err != nil {
@@ -148,7 +160,7 @@ func WriteServer(a *app.App) (*Result, error) {
 		return result, nil
 	}
 	w := &writer{a: a}
-	if err := w.server(brands); err != nil {
+	if result.Withdrawn, err = w.server(brands); err != nil {
 		return nil, err
 	}
 	if err := w.serve(result, brands); err != nil {

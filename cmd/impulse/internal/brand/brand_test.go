@@ -1008,3 +1008,98 @@ func TestApplyUnserved(t *testing.T) {
 		})
 	}
 }
+
+// TestApplyWithdrawsABrandWhoseBrowserApplicationIsGone runs the command over an application
+// whose server's package, as the command last wrote it, declares a brand whose browser
+// application is gone, the portal's, and whose main still hands it to the maintenance page:
+// the brand's accessor and logo leave the package, its element leaves the main's brands, and
+// the result says so. A brand a person declared in a file of their own stays, and so does
+// the main's element that hands it.
+func TestApplyWithdrawsABrandWhoseBrowserApplicationIsGone(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// kiosk is a brand a person declared in a file of the package the command does not
+		// write, which the main hands under /kiosk.
+		kiosk    bool
+		wantMain string
+	}{
+		{name: "the brand's element leaves the main", wantMain: `maintenance.Brands{"/": brand.Console()}`},
+		{name: "a brand of a person's own file stays", kiosk: true, wantMain: `maintenance.Brands{"/": brand.Console(), "/kiosk": brand.Kiosk()}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := rendered(t, "solo")
+			var earlier bytes.Buffer
+			err := serverSource.Execute(&earlier, []serverBrand{
+				{Ident: "Console", Var: "consoleLogo", Logo: "console.png", Name: `"Solo"`, Declaration: "web/console/brand.json"},
+				{Ident: "Portal", Var: "portalLogo", Logo: "portal.png", Name: `"Solo Portal"`, Declaration: "web/portal/brand.json"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			put(t, a, "pkg/brand/brand.go", earlier.Bytes())
+			put(t, a, "pkg/brand/portal.png", disc(t, 64, 64, color.NRGBA{R: 200, A: 255}))
+			handed := `"/": brand.Console(), "/portal": brand.Portal()`
+			if tt.kiosk {
+				handed += `, "/kiosk": brand.Kiosk()`
+				put(t, a, "pkg/brand/kiosk.go", []byte("package brand\n\nimport \"github.com/impulseframework/impulse/resource/maintenance\"\n\n// Kiosk is the kiosk's brand.\nfunc Kiosk() maintenance.Brand {\n\treturn maintenance.Brand{Name: \"Kiosk\"}\n}\n"))
+			}
+			main := read(t, a, "main.go")
+			if strings.Count(main, `maintenance.Brands{"/": brand.Console()}`) != 1 {
+				t.Fatalf("main.go does not hand the console's brand alone:\n%s", main)
+			}
+			put(t, a, "main.go", []byte(strings.Replace(main, `"/": brand.Console()`, handed, 1)))
+
+			result, err := Apply(context.Background(), discover(t, a.Root), &installedWorkspace{t: t, a: a})
+			if err != nil {
+				t.Fatalf("Apply() error = %v", err)
+			}
+			if got := read(t, a, "main.go"); !strings.Contains(got, tt.wantMain) {
+				t.Errorf("main.go does not hold %s:\n%s", tt.wantMain, got)
+			}
+			if got := read(t, a, "pkg/brand/brand.go"); strings.Contains(got, "Portal") {
+				t.Errorf("pkg/brand/brand.go still declares the portal's brand:\n%s", got)
+			}
+			if _, err := os.Stat(a.Abs("pkg/brand/portal.png")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("pkg/brand/portal.png is still there (%v), want it deleted with its brand", err)
+			}
+			want := []Withdrawn{{Main: "main.go", Mount: "/portal", Call: "brand.Portal()"}}
+			if diff := cmp.Diff(want, result.Withdrawn); diff != "" {
+				t.Errorf("Withdrawn mismatch (-want +got):\n%s", diff)
+			}
+			if tt.kiosk && !strings.Contains(read(t, a, "pkg/brand/kiosk.go"), "func Kiosk()") {
+				t.Error("pkg/brand/kiosk.go lost the person's brand")
+			}
+		})
+	}
+}
+
+// TestApplyWritesOverAServerFileThatDoesNotParse runs the command over an application whose
+// server's package file does not parse, as a merge can leave it: the file is the command's
+// own, so the command writes it again whole, as it did before it took brands back, and takes
+// nothing out of the main.
+func TestApplyWritesOverAServerFileThatDoesNotParse(t *testing.T) {
+	t.Parallel()
+
+	a := rendered(t, "solo")
+	put(t, a, "pkg/brand/brand.go", []byte("package brand\n\n<<<<<<< ours\nfunc Console() maintenance.Brand {\n"))
+	main := read(t, a, "main.go")
+
+	result, err := Apply(context.Background(), discover(t, a.Root), &installedWorkspace{t: t, a: a})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	if got := read(t, a, "pkg/brand/brand.go"); !strings.Contains(got, "func Console() maintenance.Brand {") || strings.Contains(got, "<<<<<<<") {
+		t.Errorf("pkg/brand/brand.go was not written again whole:\n%s", got)
+	}
+	if len(result.Withdrawn) != 0 {
+		t.Errorf("Withdrawn = %+v, want none", result.Withdrawn)
+	}
+	if got := read(t, a, "main.go"); got != main {
+		t.Errorf("main.go changed (-want +got):\n%s", cmp.Diff(main, got))
+	}
+}

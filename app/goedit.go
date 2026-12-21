@@ -494,6 +494,99 @@ func SetStringKey(rel string, src []byte, typeName, key, value string) ([]byte, 
 	return p.appendElement(rel, lit, strconv.Quote(key)+": "+value)
 }
 
+// StringKeyed is an element of a literal whose key is a string: the key, and the source
+// text of its value.
+type StringKeyed struct {
+	Key, Value string
+}
+
+// StringKeys lists the elements of the first composite literal of the named type in the
+// file whose keys are strings, in the literal's order, each with its value's source text:
+// "/" and brand.Console() in maintenance.Brands{"/": brand.Console()}. found is false where
+// the file builds no literal of the type.
+func StringKeys(rel string, src []byte, typeName string) (elements []StringKeyed, found bool, err error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return nil, false, err
+	}
+	lit := literalOf(p.file, typeName)
+	if lit == nil {
+		return nil, false, nil
+	}
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if key, ok := stringKey(kv); ok {
+			elements = append(elements, StringKeyed{Key: key, Value: string(p.src[p.offset(kv.Value.Pos()):p.offset(kv.Value.End())])})
+		}
+	}
+
+	return elements, true, nil
+}
+
+// RemoveStringKey takes the element the string key names out of the first composite
+// literal of the named type in the file. An element alone on its lines goes with them, a
+// comment on its line included; one that shares a line with another goes with the comma
+// that joins it to its neighbor; and a literal left with no element is written empty,
+// maintenance.Brands{}. A literal that gives the key no element is left as it is, and a
+// file that builds no literal of the type has no anchor.
+func RemoveStringKey(rel string, src []byte, typeName, key string) ([]byte, error) {
+	p, err := parseSource(rel, src)
+	if err != nil {
+		return nil, err
+	}
+	lit := literalOf(p.file, typeName)
+	if lit == nil {
+		return nil, errors.Wrapf(ErrNoAnchor, "%s builds no %s literal", rel, typeName)
+	}
+	kv := stringKeyed(lit, key)
+	if kv == nil {
+		return p.src, nil
+	}
+	if len(lit.Elts) == 1 {
+		return p.splice(rel, p.offset(lit.Lbrace)+1, p.offset(lit.Rbrace), "")
+	}
+	start, end := p.elementSpan(lit, slices.Index(lit.Elts, ast.Expr(kv)))
+
+	return p.splice(rel, start, end, "")
+}
+
+// elementSpan is the byte range that takes the literal's i-th element out and leaves the
+// others whole: the element's own lines, through the end of its last line, where no other
+// element and neither brace shares them; otherwise the element with the comma that joins it
+// to the next element, or to the one before where it is the last.
+func (p *parsed) elementSpan(lit *ast.CompositeLit, i int) (start, end int) {
+	elt := lit.Elts[i]
+	before, after := lit.Lbrace, lit.Rbrace
+	if i > 0 {
+		before = lit.Elts[i-1].End()
+	}
+	if i < len(lit.Elts)-1 {
+		after = lit.Elts[i+1].Pos()
+	}
+	if p.line(before) < p.line(elt.Pos()) && p.line(elt.End()) < p.line(after) {
+		start = bytes.LastIndexByte(p.src[:p.offset(elt.Pos())], '\n') + 1
+		end = p.offset(elt.End())
+		if nl := bytes.IndexByte(p.src[end:], '\n'); nl >= 0 {
+			return start, end + nl + 1
+		}
+
+		return start, len(p.src)
+	}
+	if i < len(lit.Elts)-1 {
+		return p.offset(elt.Pos()), p.offset(lit.Elts[i+1].Pos())
+	}
+
+	return p.offset(lit.Elts[i-1].End()), p.offset(elt.End())
+}
+
+// line is the line a position is on.
+func (p *parsed) line(pos token.Pos) int {
+	return p.fset.Position(pos).Line
+}
+
 // stringKeyed is the literal's element whose key is the string, nil where it has none.
 func stringKeyed(lit *ast.CompositeLit, key string) *ast.KeyValueExpr {
 	for _, elt := range lit.Elts {
@@ -501,14 +594,23 @@ func stringKeyed(lit *ast.CompositeLit, key string) *ast.KeyValueExpr {
 		if !ok {
 			continue
 		}
-		if k, ok := kv.Key.(*ast.BasicLit); ok && k.Kind == token.STRING {
-			if unquoted, err := strconv.Unquote(k.Value); err == nil && unquoted == key {
-				return kv
-			}
+		if k, ok := stringKey(kv); ok && k == key {
+			return kv
 		}
 	}
 
 	return nil
+}
+
+// stringKey is the key of an element whose key is a string literal, unquoted.
+func stringKey(kv *ast.KeyValueExpr) (string, bool) {
+	k, ok := kv.Key.(*ast.BasicLit)
+	if !ok || k.Kind != token.STRING {
+		return "", false
+	}
+	unquoted, err := strconv.Unquote(k.Value)
+
+	return unquoted, err == nil
 }
 
 // WrapReturn rewrites the "return &Type{...}, nil" of the named function so the literal

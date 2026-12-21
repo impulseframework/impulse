@@ -13,6 +13,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/impulseframework/impulse/app"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/jsonedit"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/skeleton"
@@ -72,6 +73,39 @@ func registrations(t *testing.T, a *app.App) []string {
 	}
 
 	return got
+}
+
+// TestRemoveOutletTakesTheBrandBack adds the portal outlet to the rendered application and
+// removes it again: the main hands the maintenance page the console's brand alone, the
+// server's package holds no brand of the portal and no logo of it, the change says so, and
+// impulse brand over the result changes neither the main nor the package.
+func TestRemoveOutletTakesTheBrandBack(t *testing.T) {
+	t.Parallel()
+
+	a, _ := addPortal(t, renderedApp(t, &beaconOptions, nil), portalOutlet)
+	ch, err := RemoveOutlet{Name: "portal"}.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+	if err != nil {
+		t.Fatalf("RemoveOutlet.Apply() error = %v", err)
+	}
+	wantHolds(t, a, "main.go", `maintenance.Brands{"/": brand.Console()}`)
+	if got := read(t, a, "pkg/brand/brand.go"); strings.Contains(got, "Portal") {
+		t.Errorf("pkg/brand/brand.go still declares the portal's brand:\n%s", got)
+	}
+	if exists(a, "pkg/brand/portal.png") {
+		t.Error("pkg/brand/portal.png is still there, the logo of a brand whose browser application is gone")
+	}
+	wantDid(t, ch, "main.go: no longer hands the maintenance page brand.Portal() under /portal, the brand of a browser application that is gone")
+
+	main, server := read(t, a, "main.go"), read(t, a, "pkg/brand/brand.go")
+	if _, err := brand.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{}); err != nil {
+		t.Fatalf("brand.Apply() error = %v", err)
+	}
+	if got := read(t, a, "main.go"); got != main {
+		t.Errorf("impulse brand changed main.go after the removal (-want +got):\n%s", cmp.Diff(main, got))
+	}
+	if got := read(t, a, "pkg/brand/brand.go"); got != server {
+		t.Errorf("impulse brand changed pkg/brand/brand.go after the removal (-want +got):\n%s", cmp.Diff(server, got))
+	}
 }
 
 // TestOutletRendersTheSkeletonsProject pins the browser project impulse add outlet writes:

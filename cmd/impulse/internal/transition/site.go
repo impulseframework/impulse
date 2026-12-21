@@ -2368,8 +2368,9 @@ func nameBoundary(src, dst *app.App, from, to string, ch *Change) {
 
 // writeServerBrands writes the server's brand package from every browser application's
 // declaration and hands each brand to the main that serves it (brand.WriteServer), after a
-// command laid in a browser application: its brand is then the server's too, and the main
-// that serves it shows it on the maintenance page. A brand that does not read stops
+// command laid in a browser application or took one out: a new one's brand is then the
+// server's too, and the main that serves it shows it on the maintenance page, and a gone
+// one's brand leaves the package and the mains' brands. A brand that does not read stops
 // nothing: the change says to fix it and run impulse brand, which does the same.
 func writeServerBrands(a *app.App, ch *Change) error {
 	fresh, err := rediscover(a)
@@ -2382,17 +2383,25 @@ func writeServerBrands(a *app.App, ch *Change) error {
 
 		return nil
 	}
-	var written []string
+	var written, removed []string
 	for _, w := range result.Server {
 		switch {
 		case w.State == brand.Written && strings.HasPrefix(w.File, brand.ServerPackage+"/"):
 			written = append(written, w.File)
+		case w.State == brand.Removed && strings.HasPrefix(w.File, brand.ServerPackage+"/"):
+			removed = append(removed, w.File)
 		case w.State == brand.Left:
 			ch.skipf("%s: %s", w.File, w.Note)
 		}
 	}
 	if len(written) > 0 {
 		ch.didf("%s: the server's brands, from every browser application's %s: %s", brand.ServerPackage, brand.DeclarationFile, joinAnd(written))
+	}
+	if len(removed) > 0 {
+		ch.didf("%s: deleted the logo of a brand whose browser application is gone: %s", brand.ServerPackage, joinAnd(removed))
+	}
+	for _, gone := range result.Withdrawn {
+		ch.didf("%s: no longer hands the maintenance page %s under %s, the brand of a browser application that is gone", gone.Main, gone.Call, gone.Mount)
 	}
 	for _, served := range result.Served {
 		ch.didf("%s: hands the maintenance page the brand of %s under %s (%s)", served.Main, served.Dir, served.Mount, served.Call)

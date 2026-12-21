@@ -61,9 +61,12 @@ application the auth's people sign in to. A brand no main hands to the maintenan
 yet is added to the brands of the main that serves its browser application, under the
 path the application is served at (maintenance.Brands{"/portal": brand.Portal()}, or "/"
 for an application at the root); where that main builds no such brands, or names another
-value there, the command says what to add. impulse add site, and impulse add outlet under
-the generated router, write the new application's brand and hand it over themselves; run
-brand again after changing a declaration.
+value there, the command says what to add. A brand pkg/brand declared and no browser
+application declares any more, since its browser application is gone, is taken back: its
+logo leaves pkg/brand, and its element leaves the brands each site's main hands the
+maintenance page. impulse add site, and impulse add outlet under the generated router,
+write the new application's brand and hand it over themselves, and impulse remove outlet
+takes the removed one's back; run brand again after changing a declaration.
 
 The palette's generator needs the workspace's packages installed. Where they are not,
 everything else is written, the palette is said to be missing, and the command exits
@@ -97,8 +100,9 @@ reminds, without failing, while a browser application still carries the skeleton
 
 // writeBrandReport says what of the command's work needs the person: each browser
 // application's brand as the command read it, with a file it could not write under it;
-// the server's heading only over a server file it could not write; then what is left for
-// a person to do. What it wrote is not listed: git status shows it.
+// the server's heading only over a server file it could not write; each brand it took back
+// from the maintenance page, since a main changed; then what is left for a person to do.
+// What it wrote is not listed: git status shows it.
 func writeBrandReport(w io.Writer, result *brand.Result) {
 	for i := range result.Apps {
 		r := &result.Apps[i]
@@ -108,6 +112,9 @@ func writeBrandReport(w io.Writer, result *brand.Result) {
 	if left := leftWrites(result.Server); len(left) > 0 {
 		fmt.Fprintln(w, "The server (the mail the auths send and the maintenance page):")
 		writeBrandLines(w, left)
+	}
+	for _, gone := range result.Withdrawn {
+		fmt.Fprintf(w, "%s: no longer hands the maintenance page %s under %s, the brand of a browser application that is gone.\n", gone.Main, gone.Call, gone.Mount)
 	}
 	for _, dir := range result.Undeclared {
 		fmt.Fprintf(w, "%s declares no brand (no %s there), so nothing was written for it.\n", dir, brand.DeclarationFile)

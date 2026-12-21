@@ -1032,9 +1032,14 @@ the brands of the main that serves its browser application, under the path the
 application is served at (`maintenance.Brands{"/portal": brand.Portal()}` in the main of
 an outlet's site, `"/"` in a site's own main); where that main builds no such brands, or
 names another value under that path, the run ends naming the file, the path and what to
-add. `impulse add site`, and `impulse add outlet` under the generated router, write the
-brand of the browser application they add and hand it over themselves, so `brand` runs
-again only once a declaration changes.
+add. A brand `pkg/brand` declared and no browser application declares any more, since its
+browser application is gone, is taken back: its accessor and its logo leave `pkg/brand`,
+and its element leaves the brands each site's main hands the maintenance page (only what
+the command wrote: a brand a person declared in a file of their own in the package, and
+any other value, stay as they are), and the run says each element it took out. `impulse
+add site`, and `impulse add outlet` under the generated router, write the brand of the
+browser application they add and hand it over themselves, and `impulse remove outlet`
+takes the removed one's back, so `brand` runs again only once a declaration changes.
 
 The palette's generator needs the workspace's packages installed. Where they are not,
 everything else is written, the palette file is said to be missing with what to do, the
@@ -2385,7 +2390,9 @@ generator program loses `WithRouterOutlet` (with the comment lines that introduc
 for a session outlet, the `GenerateTypescript` target for the outlet; the outlet's browser
 project is deleted and taken out of `angular.json`, the package scripts (`start:<name>`,
 `build:<name>`, `lint:<name>`, `test:<name>`, and its part of `build`, `lint`, and `test`),
-and the Procfile; and
+and the Procfile; the project's brand leaves the server as `impulse brand` takes back a
+brand whose browser application is gone (its accessor and logo leave `pkg/brand`, and the
+main no longer hands it to the maintenance page); and
 an `@outlet` list that names the outlet beside others drops it, so those structs keep
 their other outlets. A struct on the outlet alone keeps its annotation, which fails
 generation, because whether it moves to the default outlet (the console's people reach it
