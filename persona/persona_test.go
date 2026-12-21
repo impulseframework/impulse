@@ -1026,6 +1026,39 @@ func TestSignIn_accessTokenForm(t *testing.T) {
 	}
 }
 
+// TestSigningKeys_size proves the service makes its signing keys at RSA 3072 bits: the first
+// key, made when the service starts on a store that holds none, and the key a rotation adds.
+func TestSigningKeys_size(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	th := newTestHost(ctx, t)
+	store := spannerstore.New(th.db, secrets)
+
+	for _, step := range []struct {
+		when   string
+		rotate bool
+		keys   int
+	}{
+		{when: "once the service started", keys: 1},
+		{when: "after a rotation", rotate: true, keys: 2},
+	} {
+		if step.rotate {
+			if err := th.svc.RotateSigningKey(ctx); err != nil {
+				t.Fatalf("Service.RotateSigningKey() error = %v", err)
+			}
+		}
+		keys, err := store.SigningKeys(ctx)
+		if err != nil || len(keys) != step.keys {
+			t.Fatalf("%s: SigningKeys() = %d keys, %v; want %d", step.when, len(keys), err, step.keys)
+		}
+		for _, k := range keys {
+			if bits := k.Key.N.BitLen(); bits != 3072 {
+				t.Errorf("%s: the signing key %s is %d bits, want 3072", step.when, k.ID, bits)
+			}
+		}
+	}
+}
+
 // TestRegistration_rules proves who may register what: the deploy identity's token for
 // the issuer, an identity the application's record allows, the deployment's own client
 // ID, and a well-formed body.

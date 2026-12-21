@@ -28,7 +28,7 @@ const (
 	// asked again, so a rotation reaches every instance within it.
 	keyCacheTTL = time.Minute
 	// rsaKeyBits is the size of a signing key the service generates.
-	rsaKeyBits = 2048
+	rsaKeyBits = 3072
 	// secureScheme is the scheme of an issuer whose addresses and cookies are secure; an
 	// http issuer is admitted only under AllowInsecureIssuer.
 	secureScheme = "https"

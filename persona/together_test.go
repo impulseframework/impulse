@@ -519,7 +519,7 @@ func TestSignIn_firstKeyFromAFastClock(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	client := newDatabase(ctx, t)
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := rsa.GenerateKey(rand.Reader, 3072)
 	if err != nil {
 		t.Fatalf("rsa.GenerateKey() error = %v", err)
 	}
