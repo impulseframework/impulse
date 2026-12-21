@@ -249,15 +249,20 @@ func inTestFile(file string) bool {
 // The settings of an auth that name a page of the browser application that binds to it:
 // the login page a refused sign-in returns to, the login page a mailed link opens, and
 // the device page.
-var pageSettings = []string{loginURLKey, mailLoginURLKey, "DevicePage"}
+var pageSettings = []string{loginURLKey, mailLoginURLKey, devicePageKey}
+
+// The settings of pageSettings that move in the application's own tests: all but the login
+// page a refused sign-in returns to, which the suites expect where it was.
+var testPageSettings = []string{mailLoginURLKey, devicePageKey}
 
 // moveLoginPages moves the pages the default outlet's auth is told under the console's
 // mount path, in every construction of the auth's settings outside the tests: the login
 // page a refused sign-in returns to, the one a mailed link opens, and the device page. In
-// the application's own tests it moves the page a mailed link opens alone, in the test's
-// own address as in a path, so a suite that follows a mailed link reaches the login page
-// where it is now; the login page a refused sign-in returns to stays as the suites expect
-// it, and so does the device page (nameDevicePage names it where a machine outlet asks).
+// the application's own tests it moves the page a mailed link opens, in the test's own
+// address as in a path, so a suite that follows a mailed link reaches the login page where
+// it is now, and the device page (nameDevicePage names it where a machine outlet asks), so
+// the tests name it where the console serves it; the login page a refused sign-in returns
+// to stays as the suites expect it.
 func moveLoginPages(a *app.App, site *app.Site, mount string, ch *Change) error {
 	if site.Default.Auth == nil {
 		return nil
@@ -284,12 +289,13 @@ func moveLoginPages(a *app.App, site *app.Site, mount string, ch *Change) error 
 		ch.didf("%s: the %s auth is told the console's pages where they are now, under %s: %s", rel, pkg.Name, mount, joinAnd(moved))
 	}
 
-	return moveMailPagesInTests(a, pkg, mount, ch)
+	return moveMailAndDevicePagesInTests(a, pkg, mount, ch)
 }
 
-// moveMailPagesInTests moves the page a mailed link opens under the mount path in every
-// construction of the auth's settings in the application's own tests (mailPagesUnder).
-func moveMailPagesInTests(a *app.App, pkg *app.AuthPackage, mount string, ch *Change) error {
+// moveMailAndDevicePagesInTests moves the page a mailed link opens and the device page
+// under the mount path in every construction of the auth's settings in the application's
+// own tests (mailAndDevicePagesUnder).
+func moveMailAndDevicePagesInTests(a *app.App, pkg *app.AuthPackage, mount string, ch *Change) error {
 	return walkOwnSources(a, func(root *os.Root, rel string, mode fs.FileMode, isGo, _ bool) error {
 		if !isGo || !inTestFile(rel) {
 			return nil
@@ -299,14 +305,14 @@ func moveMailPagesInTests(a *app.App, pkg *app.AuthPackage, mount string, ch *Ch
 		if err != nil {
 			return errors.Wrap(err, "os.Root.ReadFile()")
 		}
-		out, moved, err := mailPagesUnder(rel, src, pkg.Path, mount)
+		out, moved, err := mailAndDevicePagesUnder(rel, src, pkg.Path, mount)
 		if err != nil || len(moved) == 0 {
 			return err
 		}
 		if err := root.WriteFile(local, out, mode); err != nil {
 			return errors.Wrap(err, "os.Root.WriteFile()")
 		}
-		ch.didf("%s: the %s auth's links in the tests' mail open the console's login page where it is now, under %s: %s", rel, pkg.Name, mount, joinAnd(moved))
+		ch.didf("%s: in the tests the %s auth is told the console's pages where they are now, under %s: %s", rel, pkg.Name, mount, joinAnd(moved))
 
 		return nil
 	})
@@ -323,14 +329,14 @@ func pagesUnder(rel string, src []byte, authPath, mount string) (out []byte, mov
 	})
 }
 
-// mailPagesUnder rewrites the page a mailed link opens, MailLoginURL, in every literal of
-// the auth's settings a test builds, to the same page under the mount path: the string
-// that ends the setting's value, a path as pagesUnder reads one, or a whole address of the
-// test's own, whose scheme and host stay (http://solo.test/login becomes
-// http://solo.test/console/login). A page under the mount path already, and an address
-// with no path, are left alone.
-func mailPagesUnder(rel string, src []byte, authPath, mount string) (out []byte, moved []string, err error) {
-	return settingsPagesUnder(rel, src, authPath, []string{mailLoginURLKey}, func(named string) (string, bool) {
+// mailAndDevicePagesUnder rewrites the page a mailed link opens, MailLoginURL, and the
+// device page, DevicePage, in every literal of the auth's settings a test builds, to the
+// same page under the mount path: the string that ends the setting's value, a path as
+// pagesUnder reads one, or a whole address of the test's own, whose scheme and host stay
+// (http://solo.test/login becomes http://solo.test/console/login). A page under the mount
+// path already, and an address with no path, are left alone.
+func mailAndDevicePagesUnder(rel string, src []byte, authPath, mount string) (out []byte, moved []string, err error) {
+	return settingsPagesUnder(rel, src, authPath, testPageSettings, func(named string) (string, bool) {
 		u, err := url.Parse(named)
 		if err != nil || u.Scheme == "" || u.Host == "" {
 			return pathUnder(named, mount)
@@ -357,7 +363,7 @@ func pathUnder(page, mount string) (string, bool) {
 
 // settingsPagesUnder rewrites the string that ends each of the keys' values in every
 // literal of the auth's settings the file builds to what under says, where it says one:
-// the rewrite pagesUnder and mailPagesUnder make. moved names each value written.
+// the rewrite pagesUnder and mailAndDevicePagesUnder make. moved names each value written.
 func settingsPagesUnder(rel string, src []byte, authPath string, keys []string, under func(named string) (string, bool)) (out []byte, moved []string, err error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, rel, src, parser.ParseComments|parser.SkipObjectResolution)

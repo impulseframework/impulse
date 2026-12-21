@@ -247,7 +247,7 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 		"MailLoginURL: \"http://solo.test/console/login\"",
 		`API: "/console/api", SessionCookie: staff.Name`,
 	)
-	wantDid(t, ch, `test/integration/harness_test.go: the staff auth's links in the tests' mail open the console's login page where it is now, under /console: MailLoginURL "http://solo.test/console/login"`)
+	wantDid(t, ch, `test/integration/harness_test.go: in the tests the staff auth is told the console's pages where they are now, under /console: MailLoginURL "http://solo.test/console/login"`)
 	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go",
 		"\t\t// the staff auth's password sessions under /console/api, with its browser application at /console.\n",
 	)
@@ -526,6 +526,29 @@ func TestOutletApplyBothKinds(t *testing.T) {
 	if exists(a, "web/portal/src/"+deviceDir+"device.component.ts") {
 		t.Error("the portal carries the device page, which is the console's")
 	}
+}
+
+// TestOutletApplyMovesTheTestsDevicePage pins the other order: a machine outlet first,
+// which names the device page in every construction of the auth's settings, the tests'
+// among them, then a session outlet, which moves the console under its own path. The
+// tests name the device page where the console serves it now, as the server's settings
+// do, and the login page a refused sign-in returns to stays as the suites expect it.
+func TestOutletApplyMovesTheTestsDevicePage(t *testing.T) {
+	t.Parallel()
+
+	a, _ := applied(t, newBase(t, "staff"), Outlet{Name: "devices", Prefix: "devices/api"})
+	a, ch := applied(t, a, Outlet{Name: "portal", Prefix: "portal/api", Sessions: true})
+
+	wantDid(t, ch,
+		`pkg/config/data.go: the staff auth is told the console's pages where they are now, under /console: MailLoginURL "/console/login" and DevicePage "/console/device"`,
+		`test/integration/harness_test.go: in the tests the staff auth is told the console's pages where they are now, under /console: MailLoginURL "http://solo.test/console/login" and DevicePage "/console/device"`,
+	)
+	wantHolds(t, a, "pkg/config/data.go", "\t\tMailLoginURL:   env.PublicURL + \"/console/login\",\n\t\tDevicePage:     \"/console/device\",\n\t}\n")
+	wantHolds(t, a, "test/integration/harness_test.go", "MailLoginURL: \"http://solo.test/console/login\", DevicePage: \"/console/device\"})")
+	if got := read(t, a, "test/integration/harness_test.go"); strings.Contains(got, `DevicePage: "/device"`) {
+		t.Error(`test/integration/harness_test.go still names DevicePage "/device", where the console no longer serves it`)
+	}
+	wantGoAsGofmtWritesIt(t, a)
 }
 
 // TestOutletApplyKeepsWhatIsThere pins that the Go half writes over nothing: an outlet
@@ -815,9 +838,10 @@ func settings(public string) (*staff.Settings, *members.Settings, *staff.Setting
 		t.Errorf("moved mismatch (-want +got):\n%s", diff)
 	}
 
-	// In a test only the page a mailed link opens moves, in an address of the test's own
-	// as in a path: a refused sign-in in the suites returns where LoginURL names, which
-	// they expect, and an address under the mount already is left.
+	// In a test the page a mailed link opens moves, in an address of the test's own as in
+	// a path, and so does the device page; LoginURL stays, since a refused sign-in in the
+	// suites returns where it names, which they expect, and an address under the mount
+	// already is left.
 	const harness = `package integration
 
 import "example.com/acme/depot/pkg/auth/staff"
@@ -837,22 +861,22 @@ import "example.com/acme/depot/pkg/auth/staff"
 
 func settings(public string) []*staff.Settings {
 	return []*staff.Settings{
-		&staff.Settings{LoginURL: "/login", MailLoginURL: "http://solo.test/console/login", DevicePage: "/device"},
+		&staff.Settings{LoginURL: "/login", MailLoginURL: "http://solo.test/console/login", DevicePage: "/console/device"},
 		&staff.Settings{MailLoginURL: public + "/console/login"},
 		&staff.Settings{MailLoginURL: "http://solo.test/console/login"},
 		&staff.Settings{MailLoginURL: "http://solo.test"},
 	}
 }
 `
-	got, moved, err = mailPagesUnder("test/integration/harness_test.go", []byte(harness), "example.com/acme/depot/pkg/auth/staff", "/console")
+	got, moved, err = mailAndDevicePagesUnder("test/integration/harness_test.go", []byte(harness), "example.com/acme/depot/pkg/auth/staff", "/console")
 	if err != nil {
-		t.Fatalf("mailPagesUnder() error = %v", err)
+		t.Fatalf("mailAndDevicePagesUnder() error = %v", err)
 	}
 	if diff := cmp.Diff(harnessWant, string(got)); diff != "" {
-		t.Errorf("mailPagesUnder() mismatch (-want +got):\n%s", diff)
+		t.Errorf("mailAndDevicePagesUnder() mismatch (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]string{`MailLoginURL "http://solo.test/console/login"`, `MailLoginURL "/console/login"`}, moved); diff != "" {
-		t.Errorf("mailPagesUnder() moved mismatch (-want +got):\n%s", diff)
+	if diff := cmp.Diff([]string{`MailLoginURL "http://solo.test/console/login"`, `DevicePage "/console/device"`, `MailLoginURL "/console/login"`}, moved); diff != "" {
+		t.Errorf("mailAndDevicePagesUnder() moved mismatch (-want +got):\n%s", diff)
 	}
 
 	// A file that does not import the auth builds none of its settings.
