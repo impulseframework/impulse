@@ -1,3 +1,8 @@
+//go:build !skipAuth
+
+// These tests use the test host of persona_test.go, which builds only without the
+// skipAuth tag (see there).
+
 package persona_test
 
 // Requests that arrive at the same moment: two exchanges of one code, two instances that

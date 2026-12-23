@@ -57,7 +57,7 @@ jobs:
       actions: read
     uses: impulseframework/workflows/.github/workflows/golang-ci.yml@e4f839b157cf6886a9d07aae09388e81a385e18f # v0.1.2
     with:
-      build-tags: '["", "dev"]'
+      build-tags: '["", "dev", "skipAuth"]'
       golangci-lint-version: 'v2.14.0'
       # The lint runs on the standard runner, where a run that finds no cache takes longer
       # than the default five minutes allow.
@@ -453,13 +453,13 @@ jobs:
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
   lodestar-go-lint:
     # Lodestar's Go is linted as the framework's is: the golangci-lint golang-ci installs,
-    # over the whole of Lodestar's module, once under each of three tag sets. Two are the
-    # tag sets golang-ci's lint uses, none and dev. The third is skipAuth, the tag
-    # lodestar-go-integration builds the suite with: the files that build only with it, the
-    # served suites, are read under neither of the other two, and code CI builds and tests
-    # is code CI lints. It runs from lodestar/, where the configuration it reads is
-    # Lodestar's own (lodestar/.golangci.yml). golang-ci's lint does not reach Lodestar, for
-    # the reason its tests do not (see lodestar-go-integration).
+    # over the whole of Lodestar's module, once under each of the three tag sets golang-ci's
+    # lint uses, none, dev and skipAuth. skipAuth is also the tag lodestar-go-integration
+    # builds the suite with: the files that build only with it, the served suites, are read
+    # under neither of the other two, and code CI builds and tests is code CI lints. It
+    # runs from lodestar/, where the configuration it reads is Lodestar's own
+    # (lodestar/.golangci.yml). golang-ci's lint does not reach Lodestar, for the reason its
+    # tests do not (see lodestar-go-integration).
     #
     # The lint is a static check: it runs on a draft as on a ready pull request, on the
     # standard runner, and on master's push, which saves the caches a pull request reads.
@@ -472,8 +472,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The tag sets of golang-ci's build-tags above, and the tag the integration suite
-        # is built with.
+        # The tag sets of golang-ci's build-tags above; skipAuth is also the tag the
+        # integration suite is built with.
         build-tag: ['', dev, skipAuth]
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
     runs-on: ubuntu-latest

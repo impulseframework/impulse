@@ -1,3 +1,10 @@
+//go:build !skipAuth
+
+// The host application in these tests signs in through persona with the session
+// library's real OpenID Connect verifier (oidc.NewVerifier). A skipAuth build replaces
+// that verifier with its simulation, which never asks persona, so the tests run in the
+// builds without the tag.
+
 package persona_test
 
 import (
