@@ -1,22 +1,33 @@
-import { ResourceMeta } from '@impulseframework/resource';
 import {
-  ColumnFilter,
   ColumnFilterability,
   ColumnFilterChoices,
   ColumnFilterInputs,
   ColumnSearches,
-  FILTER_OPERATORS,
-  FilterOperatorOption,
   filterInputFor,
   fitsInput,
   indexedFilterActive,
   listValues,
-  MATCH_OPERATORS,
   operatorsFor,
   withoutOrphanedCompanions,
 } from '@impulseframework/resource-angular/grid';
+import {
+  addressOperators,
+  ColumnFilter,
+  entryFiltersState,
+  filterPart,
+} from '@impulseframework/resource-angular/types';
 
-import { piiFieldNames } from '../search-box/search-fields';
+// What a link to a filtered list needs (filterLink, and how a filter is written into an
+// address) lives in the types entry point, which draws nothing, since an application's
+// configuration writes such links and is loaded at start; the resource entry point exports
+// each of them again.
+export {
+  entryFiltersState,
+  filterLink,
+  withFragmentFilters,
+  writeAddressFilter,
+} from '@impulseframework/resource-angular/types';
+export type { FilterLink } from '@impulseframework/resource-angular/types';
 
 // A list page's column filters in its address: the list a page is built on writes each
 // filter the person commits into the address's fragment, one `filter=` part a filter, and
@@ -37,35 +48,8 @@ import { piiFieldNames } from '../search-box/search-fields';
  */
 export const addressWrittenState = 'impulseListWroteAddress';
 
-/**
- * The key of the navigation state a list keeps its filters on fields the metadata marks
- * PII under, in the page's history entry and never in its address: the filters as
- * writeAddressFilter writes them, in order. The router hands an entry's state to the
- * navigation that brings the page back (a reload, Back, Forward), and a copied link, a
- * bookmark and a link opened in a new tab carry none.
- */
-export const entryFiltersState = 'impulseListFilters';
-
-/** The start of each part of a fragment that carries one filter. */
-const filterPart = 'filter=';
-
-/** The operators a filter in an address may name: the comparisons and the text matches the grid offers. */
-const addressOperators: readonly FilterOperatorOption[] = [...FILTER_OPERATORS, ...MATCH_OPERATORS];
-
 /** A field as the server's grammar names one: a letter or an underscore, then letters, digits and underscores. */
 const fieldName = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-/**
- * One column filter as an address carries it: `field:operator` for an operator that takes
- * no value (the null tests), and `field:operator:value` for every other.
- */
-export function writeAddressFilter(filter: ColumnFilter): string {
-  const option = addressOperators.find((candidate) => candidate.value === filter.operator);
-  if (option !== undefined && !option.takesValue) {
-    return `${filter.field}:${filter.operator}`;
-  }
-  return `${filter.field}:${filter.operator}:${filter.value}`;
-}
 
 /**
  * One column filter read from an address's `filter` value, or undefined where the text is
@@ -118,21 +102,6 @@ export function fragmentFilters(fragment: string | null | undefined): string[] {
 }
 
 /**
- * The fragment with its filters replaced by these texts: its other parts first, in the
- * order they came, then one `filter=` part a text, with each `%` in it written `%25` and
- * each `&` written `%26`, all joined by `&`. Null where no part is left, so the address
- * has no fragment.
- */
-export function withFragmentFilters(fragment: string | null | undefined, texts: readonly string[]): string | null {
-  const others = (fragment ?? '').split('&').filter((part) => part !== '' && !part.startsWith(filterPart));
-  const filters = texts.map(
-    (text) => `${filterPart}${text.replace(/[%&]/g, (character) => (character === '%' ? '%25' : '%26'))}`,
-  );
-  const parts = [...others, ...filters];
-  return parts.length === 0 ? null : parts.join('&');
-}
-
-/**
  * The filters a navigation's state carries under entryFiltersState, in order: the texts
  * of the array it holds there, anything else in that array skipped; none where the state
  * holds no array there.
@@ -143,40 +112,6 @@ export function entryFilters(state: unknown): string[] {
   }
   const filters = (state as Record<string, unknown>)[entryFiltersState];
   return Array.isArray(filters) ? filters.filter((text): text is string => typeof text === 'string') : [];
-}
-
-/**
- * What a link hands the router to open a list page filtered (filterLink): the address's
- * fragment, and the navigation state, each absent where it says nothing.
- */
-export interface FilterLink {
-  fragment?: string;
-  state?: Record<string, unknown>;
-}
-
-/**
- * What a link to a list page hands the router to open the list with these column filters,
- * told apart by the metadata of the resource the page lists: the fragment holds each
- * filter on a field the metadata does not mark PII, and the navigation state
- * (entryFiltersState) each on a field or a name field it marks, so that filter's value is
- * in no address. Each is left out where it holds no filter, so no filter gives nothing. A
- * page binds the two to the link's `fragment` and `state`.
- */
-export function filterLink(filters: readonly ColumnFilter[], meta: ResourceMeta | undefined): FilterLink {
-  const pii = piiFieldNames(meta);
-  const link: FilterLink = {};
-  const fragment = withFragmentFilters(
-    null,
-    filters.filter((filter) => !pii.has(filter.field)).map(writeAddressFilter),
-  );
-  if (fragment !== null) {
-    link.fragment = fragment;
-  }
-  const kept = filters.filter((filter) => pii.has(filter.field)).map(writeAddressFilter);
-  if (kept.length > 0) {
-    link.state = { [entryFiltersState]: kept };
-  }
-  return link;
 }
 
 /** Whether two lists of column filters are the same filters in the same order: field, operator and value, place by place. */

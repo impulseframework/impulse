@@ -6,7 +6,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { ApiDescriptor } from '@impulseframework/resource';
 import { inSentence, TenantService } from '@impulseframework/resource-angular/auth-frame';
 import { API_URL } from '@impulseframework/resource-angular/types';
-import { openCreateTenantDialog } from './create-tenant-dialog.component';
+import { openCreateTenantDialog } from './create-tenant';
 
 /**
  * The offer of a tenant of one's own, for an application's first page: a session holding
@@ -44,6 +44,17 @@ export class CreateTenantOfferComponent {
    */
   readonly offered = signal(false);
 
+  /**
+   * True while the dialog is on its way: its code is loaded when it is first opened, and
+   * the button is held until it is open, so a second click opens no second dialog. It is
+   * held as Material's `disabledInteractive` holds a button, reading as disabled without
+   * the `disabled` attribute: Chrome (seen in 158) takes keyboard focus off a focused
+   * button that is given that attribute, and the dialog, which gives focus back to what
+   * held it when it opened, would then leave a person who dismisses it at the top of the
+   * page.
+   */
+  readonly opening = signal(false);
+
   constructor() {
     // A session that holds a tenant is never asked for: the server would say no. The
     // question is asked again when what the session holds changes.
@@ -63,9 +74,19 @@ export class CreateTenantOfferComponent {
 
   /**
    * Opens the library's dialog a person creates their own tenant through: they name it and
-   * become its administrator, and the dialog opens the new tenant.
+   * become its administrator, and the dialog opens the new tenant. The button is held
+   * until the dialog is open: a click on the held button, which still takes clicks, does
+   * nothing.
    */
-  create(): void {
-    openCreateTenantDialog(this.dialog, this.api());
+  async create(): Promise<void> {
+    if (this.opening()) {
+      return;
+    }
+    this.opening.set(true);
+    try {
+      await openCreateTenantDialog(this.dialog, this.api());
+    } finally {
+      this.opening.set(false);
+    }
   }
 }

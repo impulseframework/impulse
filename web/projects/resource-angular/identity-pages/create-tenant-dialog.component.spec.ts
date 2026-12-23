@@ -18,7 +18,8 @@ import { provideResourceTesting } from '@impulseframework/resource-angular/testi
 import { API_URL, RESOURCE_META } from '@impulseframework/resource-angular/types';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { CreateTenantDialogComponent, openCreateTenantDialog } from './create-tenant-dialog.component';
+import { openCreateTenantDialog } from './create-tenant';
+import { CreateTenantDialogComponent } from './create-tenant-dialog.component';
 
 // The dialog a person who signed up and holds no tenant creates their own through. It is
 // drawn from the description alone: the create-your-tenant route (`tenantCreation`) names
@@ -367,11 +368,11 @@ describe('CreateTenantDialogComponent, where the creation may take a directory',
 });
 
 describe('openCreateTenantDialog', () => {
-  it('opens the dialog with the description, as wide as the dialog it replaces', () => {
+  it('opens the dialog with the description, as wide as the dialog it replaces, once its code is loaded', async () => {
     const opened = {};
     const dialog = { open: vi.fn(() => opened) };
     const descriptor = descriptorOf([{ name: 'name', required: true }]);
-    expect(openCreateTenantDialog(dialog as unknown as MatDialog, descriptor)).toBe(opened);
+    expect(await openCreateTenantDialog(dialog as unknown as MatDialog, descriptor)).toBe(opened);
     expect(dialog.open).toHaveBeenCalledWith(CreateTenantDialogComponent, {
       width: '480px',
       maxWidth: 'calc(100vw - 32px)',
@@ -379,7 +380,7 @@ describe('openCreateTenantDialog', () => {
     });
   });
 
-  it('is refused where the description carries no create-your-tenant route', () => {
+  it('is refused at once where the description carries no create-your-tenant route', () => {
     const dialog = { open: vi.fn() };
     expect(() => openCreateTenantDialog(dialog as unknown as MatDialog, descriptorOf(undefined))).toThrow(
       "openCreateTenantDialog: the API description carries no create-your-tenant route (tenantCreation): this outlet does not serve it, or the application's tenants are not made by the people who sign up",
