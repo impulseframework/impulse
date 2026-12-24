@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/internal/httpsonly"
 )
 
 // The flow's grant types, error codes and timing (RFC 8628, RFC 6749).
@@ -63,7 +64,8 @@ const (
 // its tokens.
 type Config struct {
 	// Server is the application's base URL as a browser reaches it, such as
-	// https://app.example.com; a trailing slash is ignored. Required.
+	// https://app.example.com; a trailing slash is ignored. Required, and https unless it
+	// is this machine's (http://localhost, a loopback IP), since the tokens travel to it.
 	Server string
 	// Outlet is the machine outlet's name, such as "machines". Required.
 	Outlet string
@@ -196,6 +198,9 @@ func (cfg *Config) resolve() (*client, error) {
 	parsed, err := url.Parse(server)
 	if err != nil || server == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return nil, errors.Newf("Server must be the application's base URL, such as https://app.example.com, not %q", cfg.Server)
+	}
+	if err := httpsonly.Check(parsed); err != nil {
+		return nil, errors.Wrap(err, "httpsonly.Check()")
 	}
 	if cfg.Outlet == "" {
 		return nil, errors.New("Outlet must name the machine outlet the program calls")

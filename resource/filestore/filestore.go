@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/internal/cloudrun"
 	"github.com/impulseframework/impulse/resource"
 )
 
@@ -39,10 +40,6 @@ const (
 
 // The environment the package reads beside the URL.
 const (
-	// cloudRunService and cloudRunJob are set by Cloud Run in a service and a job; the
-	// package recognizes Cloud Run by either and refuses what has no place there.
-	cloudRunService = "K_SERVICE"
-	cloudRunJob     = "CLOUD_RUN_JOB"
 	// emulatorHost is the Cloud Storage client's emulator override: every request goes
 	// unauthenticated over plain HTTP to the host it names, which is right for the
 	// development fake and never for Cloud Run.
@@ -163,9 +160,10 @@ func parseURL(rawURL string) (location, error) {
 	}
 }
 
-// onCloudRun reports whether the process runs on Cloud Run: in a service or a job.
+// onCloudRun reports whether the process runs on Cloud Run: in a service or a job
+// (K_SERVICE or CLOUD_RUN_JOB, read by the one detector the library shares).
 func onCloudRun() bool {
-	return os.Getenv(cloudRunService) != "" || os.Getenv(cloudRunJob) != ""
+	return cloudrun.On()
 }
 
 // refuseOnCloudRun refuses, on Cloud Run, a store that is not a bucket and an

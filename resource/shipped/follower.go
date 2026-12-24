@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/internal/httpsonly"
 	"golang.org/x/mod/semver"
 )
 
@@ -162,10 +163,18 @@ func (f *Follower) ownRelease() string {
 // running process keeps the old file open and runs on: Upgrade returns the release and
 // never exits the process, so the caller logs the release and exits 0 for its service
 // manager to start the new one. A copy that has seen no newer release is refused, as is
-// a copy on Windows, where a running program cannot be renamed over.
+// a copy on Windows, where a running program cannot be renamed over, and an outlet over
+// plain http that is not this machine's, since the fetch carries the program's token.
 func (f *Follower) Upgrade(ctx context.Context) (release string, err error) {
 	if runtime.GOOS == "windows" {
 		return "", errors.New("a running program cannot be replaced on windows: install the new release by hand")
+	}
+	outlet, err := url.Parse(f.Outlet)
+	if err != nil {
+		return "", errors.Wrapf(err, "the outlet %q is not a URL", f.Outlet)
+	}
+	if err := httpsonly.Check(outlet); err != nil {
+		return "", errors.Wrap(err, "httpsonly.Check()")
 	}
 	release, ok := f.Newer()
 	if !ok {

@@ -151,7 +151,16 @@ func siteNames(p app.Profile) string {
 
 // Apply makes the deterministic half: the promotion when the application is flat, then
 // the new site beside the first.
+// Last, the README's opening is told again for the application the change leaves
+// (retellingOpening).
 func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
+	return retellingOpening(a, func() (*Change, error) {
+		return s.apply(ctx, a, exec)
+	})
+}
+
+// apply is Apply before the README's opening is told again.
+func (s Site) apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := s.Validate(a); err != nil {
 		return nil, err
 	}
@@ -201,6 +210,9 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 	if err != nil {
 		return nil, err
 	}
+	if err := writeServerBrands(a, ch); err != nil {
+		return nil, err
+	}
 	if err := s.install(ctx, a, exec, webDir, ch); err != nil {
 		return nil, err
 	}
@@ -215,7 +227,7 @@ func (s Site) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change
 		ch.skipf("%[1]s/%[2]s/pkg/resources: the %[2]s site declares no tenant record yet, and the application has one, %[3]s, which the %[4]s site declares (%[5]s:%[6]d); declare %[3]s there as the %[4]s site declares it and regenerate (go generate ./...): impulse check holds every site to the same tenant record (options), and impulse add auth refuses an outlet of the %[2]s site until it is declared",
 			sitesDir, s.Name, tenant.TenantRecord.Name, tenant.Name, tenant.TenantRecord.File, tenant.TenantRecord.Line)
 	}
-	ch.skipf("test/integration serves the %s site only; serve the %s site beside it over the same database, as the reference's harness does, and prove that a login on one site opens the other only where the auth is shared", first.Name, s.Name)
+	ch.skipf("test/integration: serve the %s site in the integration suite, over the same database as the sites it serves, as the reference's harness serves both of its sites, and prove that a session started on one site is accepted on the other only where both sites' outlets name the same auth", s.Name)
 	ch.skipf("deployment configuration outside the repository (Cloud Build path filters, Cloud Run source directories) now has %s/%s to build and a host for the %s site to serve", sitesDir, s.Name, s.Name)
 
 	return ch, nil
@@ -239,6 +251,9 @@ func (s Site) promote(a *app.App, site *app.Site, ch *Change) error {
 	g := site.Generator
 	base := path.Join(sitesDir, s.Existing)
 	modulePath := a.GoMod.Module.Mod.Path
+	// What the README says of the workspace's browser applications is read before the
+	// workspace moves.
+	flat := flatBrowsersOf(a, site)
 
 	// The site's packages, its main package, and its browser workspace move.
 	dirs := []string{g.ResourcePackageDir, g.HandlersDir(), g.RoutesDir()}
@@ -315,10 +330,11 @@ func (s Site) promote(a *app.App, site *app.Site, ch *Change) error {
 	// The site level's bundle variable becomes the per-site APP_DIST.
 	s.siteDist(a, ch)
 	// The development processes and the environment template follow.
-	s.promoteProcfile(a, base, webDir, ch)
+	s.promoteProcfile(a, base, webDir, flat, ch)
 	s.promoteEnvTemplate(a, ch)
 
-	return nil
+	// The README's sections that say where things are follow the tree.
+	return s.promoteReadme(a, site, base, flat, ch)
 }
 
 func mainsNote(mains []string) string {
@@ -768,8 +784,10 @@ func siteBrowserStart(procfile string, port int) string {
 
 // promoteProcfile makes the flat serve process the first site's: it runs apps/<first>
 // with the site's PORT, APP_DIST, and APP_SERVICE_NAME inline, and the browser process
-// changes into the moved workspace. Returns the first site's port.
-func (s Site) promoteProcfile(a *app.App, base, webDir string, ch *Change) {
+// changes into the moved workspace. The comment at the head of the file follows where it
+// is still the one impulse new wrote (promoteProcfileHeader); flat is what the workspace
+// held before the promotion moved it.
+func (s Site) promoteProcfile(a *app.App, base, webDir string, flat *flatBrowsers, ch *Change) {
 	data, mode, err := readFile(a, "Procfile")
 	if err != nil {
 		ch.skipf("Procfile: not read (%v); run the %s site with go run ./%s and its PORT, APP_DIST, and APP_SERVICE_NAME", err, s.Existing, base)
@@ -799,6 +817,12 @@ func (s Site) promoteProcfile(a *app.App, base, webDir string, ch *Change) {
 		edited = siteBrowserStart(edited, port)
 		edited = strings.ReplaceAll(edited, "/dev/tcp/127.0.0.1/${PORT})", fmt.Sprintf("/dev/tcp/127.0.0.1/%d)", port))
 	}
+	edited, header, headerWritten, err := s.promoteProcfileHeader(edited, flat)
+	if err != nil {
+		ch.skipf("Procfile: not written (%v)", err)
+
+		return
+	}
 	if edited != text {
 		if err := os.WriteFile(a.Abs("Procfile"), []byte(edited), mode); err != nil {
 			ch.skipf("Procfile: not written (%v)", err)
@@ -807,6 +831,12 @@ func (s Site) promoteProcfile(a *app.App, base, webDir string, ch *Change) {
 		}
 	}
 	s.reportPromotedProcfile(edited, base, webDir, dist, port, ch)
+	switch {
+	case headerWritten:
+		ch.didf("Procfile: the comment at its head describes the sites layout's processes: each site's server is the process named for the site, and its first browser application's dev server <site>-web")
+	case header != "":
+		ch.handf("Procfile", strings.TrimSuffix(header, "\n"), "the comment at its head is not the one impulse new writes, so it was left as it is: where it still describes the processes `server` and `console`, each site's server is the process named for the site now, and its first browser application's dev server `<site>-web`. The sites layout's comment, in the tool's words:")
+	}
 }
 
 // reportPromotedProcfile holds the Procfile, as promoteProcfile left it, to what the
@@ -973,8 +1003,10 @@ const resourceImport = "github.com/impulseframework/impulse/resource"
 // union makes the collection the auths hand to the permission engine the union of every
 // named site's router collection: the aliased import, Collection() over
 // access.UnionCollection, and the construction reading Collection() before it hands the
-// collection on. The construction is looked for outside the sites: a site's App reads its
-// own router's collection for its session masks, and that use is the site's.
+// collection on; the tests outside the sites that read the router's collection read
+// Collection() too (unionTests). The construction is looked for outside the sites: a
+// site's App reads its own router's collection for its session masks, and that use is the
+// site's.
 func (s Site) union(a *app.App, modulePath, first string, ch *Change) error {
 	routerPath := modulePath + "/" + path.Join(sitesDir, first, "pkg/router")
 	rel, data, mode, err := goFileWhere(a, sitesDir, func(rel string, data []byte) (bool, error) {
@@ -1040,6 +1072,70 @@ func Collection() (access.PermissionCollection, error) {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
 	ch.didf("%s: the auths take Collection(), access.UnionCollection over every site's router collection (the %s site's to start)", rel, first)
+
+	return s.unionTests(a, modulePath, first, rel, ch)
+}
+
+// unionTests has the tests outside the sites that read the first site's router collection
+// read Collection(), the union the auths take, as the two-site starting application's own
+// tests do: the role test validates each auth's role file against it, and the served
+// suite's harness constructs the auth over it, so an auth whose grants name another
+// site's resources validates in the tests as it does at start. The statement that holds
+// the first call is preceded by the read, its error failing the test, and every call from
+// there to the end of the function becomes the read's result; the union's package
+// (unionRel's) is imported, and the router's import goes where nothing else names it. A
+// test that reads the collection in more than one function, outside a test's function, or
+// beside a name collection of its own is left as it is, and a skipped line names the call
+// to change.
+func (Site) unionTests(a *app.App, modulePath, first, unionRel string, ch *Change) error {
+	routerPath := modulePath + "/" + path.Join(sitesDir, first, "pkg/router")
+	unionPath := modulePath + "/" + path.Dir(unionRel)
+	var tests []string
+	err := walkOwnSources(a, func(_ *os.Root, rel string, _ fs.FileMode, isGo, _ bool) error {
+		if isGo && strings.HasSuffix(rel, "_test.go") && !strings.HasPrefix(rel, sitesDir+"/") {
+			tests = append(tests, rel)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, rel := range tests {
+		data, mode, err := readFile(a, rel)
+		if err != nil {
+			return err
+		}
+		found := routerCollectionCalls(rel, data, routerPath)
+		if len(found.calls) == 0 {
+			continue
+		}
+		local := path.Base(routerPath)
+		if found.spec.Name != nil {
+			local = found.spec.Name.Name
+		}
+		call := local + "." + collectionFunc + "()"
+		qualifier := unionQualifier(found.file, rel, unionRel, unionPath)
+		text, why := readUnionInTest(data, found, local, qualifier, unionPath)
+		if why != "" {
+			ch.skipf("%s: %s the %s site's router collection (%s), so the test was left as it is; read Collection() of %s there, the union of every site's router collection the auths take, with its error handled", rel, why, first, call, unionPath)
+
+			continue
+		}
+		if qualifier != "" {
+			if text, err = app.AddImport(rel, text, unionPath); err != nil {
+				return err
+			}
+		}
+		formatted, err := format.Source(text)
+		if err != nil {
+			return errors.Wrapf(err, "format.Source(): %s after the edit", rel)
+		}
+		if err := os.WriteFile(a.Abs(rel), formatted, mode); err != nil {
+			return errors.Wrap(err, "os.WriteFile()")
+		}
+		ch.didf("%s: reads Collection(), the union of every site's router collection the auths take, in place of the %s site's router collection", rel, first)
+	}
 
 	return nil
 }
@@ -2089,18 +2185,6 @@ func nameBoundary(src, dst *app.App, from, to string, ch *Change) {
 	}
 }
 
-// declaresBrand reports whether a browser workspace carries a brand declaration: in the
-// workspace's own directory, where its one project sits at its root, or in the directory
-// of a project of it.
-func declaresBrand(a *app.App, webDir string) bool {
-	if exists(a, path.Join(webDir, brand.DeclarationFile)) {
-		return true
-	}
-	inProjects, err := filepath.Glob(filepath.Join(a.Abs(webDir), "*", brand.DeclarationFile))
-
-	return err == nil && len(inProjects) > 0
-}
-
 // dropIdentityPages takes the pages of the auths' generated management out of the new site's
 // workspace's routes and menu file: the new site's program generates none, so its API
 // description names no such page. A project they were taken out of loses the test of its
@@ -2929,8 +3013,8 @@ func (s Site) Meaning() string {
 	b.WriteString("Left to wire:\n\n")
 	items := []string{
 		fmt.Sprintf("Give the %s site its resources. Declare what it serves in `apps/%s/pkg/resources` (a resource another site serves too is declared identically in both; a type every site's pages spell the same way moves to `pkg/sharedresources`), and regenerate.", s.Name, s.Name),
-		fmt.Sprintf("Serve it in the integration suite: `test/integration` serves the first site only; serve the %s site beside it over the same database, as the reference's harness does, and prove that a login on one site opens the other only where the auth is shared.", s.Name),
-		fmt.Sprintf("Make the %s site's browser application its own: it is the skeleton's, named for the application and the site (the application's name, then %s), in its titles and in the brand declaration it carries (`brand.json`). Give it the site's own logo and colors, and another name where it should have one, and run `impulse brand`, which writes them into `pkg/brand` and names the line that hands the site's brand to the maintenance page in its main (`maintenance.Brands`).", s.Name, titleWords(s.Name)),
+		fmt.Sprintf("Serve it in the integration suite: serve the %s site in `test/integration`, over the same database as the sites it serves, as the reference's harness serves both of its sites, and prove that a session started on one site is accepted on the other only where both sites' outlets name the same auth.", s.Name),
+		fmt.Sprintf("Make the %s site's browser application its own: it is the skeleton's, named for the application and the site (the application's name, then %s), in its titles and in the brand declaration it carries (`brand.json`). The command writes that brand into `pkg/brand` and hands it to the maintenance page in the site's main (`maintenance.Brands`); the lines above say what it wrote and handed. Give it the site's own logo and colors, and another name where it should have one, and run `impulse brand`, which writes them into the browser application and `pkg/brand` again.", s.Name, titleWords(s.Name)),
 		fmt.Sprintf("Register it outside the repository: the deployment's build (Cloud Build path filters, Cloud Run source directories) has `apps/%s` to build and a host for the %s site to serve%s. The CI workflow needs nothing: it is rendered from the code, and its `angular-%s` job builds, lints and tests the site's browser workspace.", s.Name, s.Name, s.deployNote(), s.Name),
 	}
 	for i, item := range items {
@@ -2947,6 +3031,251 @@ func (s Site) deployNote() string {
 	}
 
 	return fmt.Sprintf(", and what built the root now builds `apps/%s`", s.Existing)
+}
+
+// unionQualifier is the name a test reaches Collection() by: none in a test of the
+// union's own package, the local name of the union's import where the test has one, and
+// the package's name otherwise, which the test then imports.
+func unionQualifier(file *ast.File, rel, unionRel, unionPath string) string {
+	if path.Dir(rel) == path.Dir(unionRel) && !strings.HasSuffix(file.Name.Name, "_test") {
+		return ""
+	}
+	if name := importedAs(file, unionPath); name != "" {
+		return name
+	}
+
+	return path.Base(unionPath)
+}
+
+// readUnionInTest rewrites a test that reads the router's collection (found, the router
+// imported as local) to read Collection() through the qualifier (none in the union's own
+// package) before the statement that holds the first call, above any comment over it, in
+// a paragraph of its own: the read and a check that fails the test with its error. Every
+// call becomes the read's result, and the router's import is dropped where nothing else
+// in the file names it. why says what kept the test as it is: the calls are in more than
+// one function or before that statement, the function is not a test's (no t *testing.T),
+// it names collection already, or the qualifier is another import's name.
+func readUnionInTest(src []byte, found collectionCalls, local, qualifier, unionPath string) (edited []byte, why string) {
+	fset := found.fset
+	off := func(pos token.Pos) int {
+		return fset.Position(pos).Offset
+	}
+	fn := innermostFunc(found.file, found.calls[0].Pos())
+	_, stmt := enclosingStatement(found.file, found.calls[0].Pos())
+	switch {
+	case found.functions > 1:
+		return src, "more than one function reads"
+	case fn == nil || stmt == nil || !takesTestingT(fn.Type.Params):
+		return src, "a function that is not a test's (it takes no t *testing.T) reads"
+	case namesIdent(fn.Body, "collection"):
+		return src, "the function that reads it names collection already, and it reads"
+	case qualifier != "" && importedAs(found.file, unionPath) == "" && importsName(found.file, qualifier):
+		return src, fmt.Sprintf("the test imports another package as %s, and it reads", qualifier)
+	}
+	for _, call := range found.calls {
+		if call.Pos() < stmt.Pos() || call.End() > fn.Body.End() {
+			return src, "more than one place reads"
+		}
+	}
+	text := string(src)
+	at := aboveComments(text, strings.LastIndex(text[:off(stmt.Pos())], "\n")+1)
+	line := text[at:]
+	indent := line[:len(line)-len(strings.TrimLeft(line, "\t "))]
+	union := collectionFunc + "()"
+	if qualifier != "" {
+		union = qualifier + "." + union
+	}
+	read := indent + "// The sites share one policy store, so the auths take the union of every site's\n" +
+		indent + "// collection, as the data level hands it to them.\n" +
+		indent + "collection, err := " + union + "\n" +
+		indent + "if err != nil {\n" +
+		indent + "\tt.Fatalf(\"" + union + " error = %v\", err)\n" +
+		indent + "}\n\n"
+	// The read is a paragraph of its own: a blank line ends the code above it.
+	if before := text[:at]; !strings.HasSuffix(before, "\n\n") && !strings.HasSuffix(strings.TrimRight(before, "\n"), "{") {
+		read = "\n" + read
+	}
+	edits := []treeEdit{inserted(at, read)}
+	for _, call := range found.calls {
+		edits = append(edits, treeEdit{start: off(call.Pos()), end: off(call.End()), text: "collection"})
+	}
+	if selectorsOf(found.file, local) == len(found.calls) {
+		start, end := importSpan(text, found, off)
+		edits = append(edits, treeEdit{start: start, end: end})
+	}
+	slices.SortFunc(edits, func(x, y treeEdit) int {
+		return y.start - x.start
+	})
+	out := text
+	for _, e := range edits {
+		out = out[:e.start] + e.text + out[e.end:]
+	}
+
+	return []byte(out), ""
+}
+
+// aboveComments is the start of the comment lines directly above the line that starts at
+// lineStart, or lineStart where none is.
+func aboveComments(text string, lineStart int) int {
+	for lineStart > 0 {
+		prev := strings.LastIndex(text[:lineStart-1], "\n") + 1
+		if !strings.HasPrefix(strings.TrimLeft(text[prev:lineStart], "\t "), "//") {
+			break
+		}
+		lineStart = prev
+	}
+
+	return lineStart
+}
+
+// innermostFunc is the innermost function, declared or literal, whose body holds the
+// position: its type and body; nil where no function holds it.
+func innermostFunc(f *ast.File, pos token.Pos) *ast.FuncLit {
+	var fn *ast.FuncLit
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			if n.Body != nil && pos >= n.Body.Pos() && pos < n.Body.End() {
+				fn = &ast.FuncLit{Type: n.Type, Body: n.Body}
+			}
+		case *ast.FuncLit:
+			if pos >= n.Body.Pos() && pos < n.Body.End() {
+				fn = n
+			}
+		}
+
+		return true
+	})
+
+	return fn
+}
+
+// takesTestingT reports a parameter list that holds t *testing.T.
+func takesTestingT(params *ast.FieldList) bool {
+	for _, field := range params.List {
+		star, ok := field.Type.(*ast.StarExpr)
+		if !ok || !isSelector(star.X, "testing", "T") {
+			continue
+		}
+		for _, name := range field.Names {
+			if name.Name == "t" {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// namesIdent reports whether the name is an identifier anywhere in the node.
+func namesIdent(n ast.Node, name string) bool {
+	named := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && id.Name == name {
+			named = true
+		}
+
+		return !named
+	})
+
+	return named
+}
+
+// importsName reports whether the file imports a package under the name, its own or an
+// alias.
+func importsName(f *ast.File, name string) bool {
+	for _, spec := range f.Imports {
+		if p, err := strconv.Unquote(spec.Path.Value); err == nil && importName(spec, p) == name {
+			return true
+		}
+	}
+
+	return false
+}
+
+// selectorsOf counts the file's selector expressions on the name: its uses of the
+// package imported under it.
+func selectorsOf(f *ast.File, name string) int {
+	uses := 0
+	ast.Inspect(f, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == name {
+				uses++
+			}
+		}
+
+		return true
+	})
+
+	return uses
+}
+
+// importSpan is the text the found import takes up: its line in an import block, or the
+// whole declaration where it is imported on its own.
+func importSpan(text string, found collectionCalls, off func(token.Pos) int) (start, end int) {
+	for _, decl := range found.file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.IMPORT || !slices.Contains(gen.Specs, ast.Spec(found.spec)) {
+			continue
+		}
+		if !gen.Lparen.IsValid() {
+			return off(gen.Pos()), off(gen.End())
+		}
+	}
+	start = strings.LastIndex(text[:off(found.spec.Pos())], "\n") + 1
+	end = off(found.spec.End())
+	if next := strings.Index(text[end:], "\n"); next >= 0 {
+		end += next + 1
+	}
+
+	return start, end
+}
+
+// writeServerBrands writes the server's brand package from every browser application's
+// declaration and hands each brand to the main that serves it (brand.WriteServer), after a
+// command laid in a browser application or took one out: a new one's brand is then the
+// server's too, and the main that serves it shows it on the maintenance page, and a gone
+// one's brand leaves the package and the mains' brands. A brand that does not read stops
+// nothing: the change says to fix it and run impulse brand, which does the same.
+func writeServerBrands(a *app.App, ch *Change) error {
+	fresh, err := rediscover(a)
+	if err != nil {
+		return err
+	}
+	result, err := brand.WriteServer(fresh)
+	if err != nil {
+		ch.skipf("%s: the brands were not written for the server, since a brand does not read (%v); fix it and run impulse brand, which writes the server's brands and hands each to the main that serves it", brand.ServerPackage, errors.Cause(err))
+
+		return nil
+	}
+	var written, removed []string
+	for _, w := range result.Server {
+		switch {
+		case w.State == brand.Written && strings.HasPrefix(w.File, brand.ServerPackage+"/"):
+			written = append(written, w.File)
+		case w.State == brand.Removed && strings.HasPrefix(w.File, brand.ServerPackage+"/"):
+			removed = append(removed, w.File)
+		case w.State == brand.Left:
+			ch.skipf("%s: %s", w.File, w.Note)
+		}
+	}
+	if len(written) > 0 {
+		ch.didf("%s: the server's brands, from every browser application's %s: %s", brand.ServerPackage, brand.DeclarationFile, joinAnd(written))
+	}
+	if len(removed) > 0 {
+		ch.didf("%s: deleted the logo of a brand whose browser application is gone: %s", brand.ServerPackage, joinAnd(removed))
+	}
+	for _, gone := range result.Withdrawn {
+		ch.didf("%s: no longer hands the maintenance page %s under %s, the brand of a browser application that is gone", gone.Main, gone.Call, gone.Mount)
+	}
+	for _, served := range result.Served {
+		ch.didf("%s: hands the maintenance page the brand of %s under %s (%s)", served.Main, served.Dir, served.Mount, served.Call)
+	}
+	for _, sentence := range result.Unserved {
+		ch.skipf("%s", sentence)
+	}
+
+	return nil
 }
 
 // runnerProgram is the generate program in the skeletons' shape, with the program's

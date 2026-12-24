@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse/internal/httpsonly"
 )
 
 // refreshAhead is how long before the access token's expiry a request refreshes
@@ -25,8 +26,9 @@ var refreshes sync.Mutex
 // error="invalid_token" is sent once more with a refreshed token when its body can be
 // sent again (no body, or GetBody set); otherwise the refusal is the answer. A request
 // fails with ErrSignedOut when no pair is stored or the application refuses the
-// refresh; the program calls Login again. The transport, cookie jar, redirect policy
-// and timeout of cfg.HTTPClient are kept.
+// refresh; the program calls Login again. A request to an address over plain http that
+// is not this machine's (localhost, a loopback IP) is refused before the token is read.
+// The transport, cookie jar, redirect policy and timeout of cfg.HTTPClient are kept.
 func Client(cfg *Config) (*http.Client, error) {
 	c, err := cfg.resolve()
 	if err != nil {
@@ -51,6 +53,13 @@ type transport struct {
 // RoundTrip sends req with the access token, refreshing it first when it is about to
 // expire and once more when the outlet refuses it.
 func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// The client is handed to the program, which can point it anywhere: a request to an
+	// address over plain http that is not this machine's is refused before a token is read.
+	if err := httpsonly.Check(req.URL); err != nil {
+		closeBody(req)
+
+		return nil, errors.Wrap(err, "httpsonly.Check()")
+	}
 	ctx := req.Context()
 	access, err := t.c.accessToken(ctx, "")
 	if err != nil {

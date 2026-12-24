@@ -1,9 +1,7 @@
 # solo
 
-An application on the Impulse Framework: the smallest one a person can sign in to.
-One site, one browser application, no tenancy, no resources yet — the generated API
-carries only the session's permission digest, and the console shows who is signed in and
-what they hold.
+An application on the Impulse Framework.
+One site, one browser application, no tenancy.
 
 ## Layout
 
@@ -224,7 +222,12 @@ local yalc store, links them, and runs `bun install`; `weblib.sh restore` puts t
 
 `weblib.sh` expects the framework checkout beside this application as `impulse`; set
 `IMPULSE` to point elsewhere. Then `overmind start` runs everything, with `ng serve` for the console at
-http://127.0.0.1:4300 proxying `/api` to the server.
+http://127.0.0.1:4300 proxying `/api` to the server. Every other browser application of the
+workspace that serves under a path of its own (an outlet's, `impulse add outlet`) is
+forwarded there to its own development server, as `angular.json` declares it when the dev
+server starts, so a link the application mails for it opens at that address too; live
+reload works through the forwarding and hot replacement does not, which is why every start
+script runs `ng serve` with `--no-hmr`.
 
 The browser files are held to the prettier the workspace pins (`.prettierrc`): `impulse
 check` names a file prettier would change, and `impulse check --only prettier --fix` formats
@@ -349,9 +352,9 @@ listed tenant-scoped resource wants, a tenant resolved through a join path, an e
 table too large to bake), and `warnings_test.go` pins the accepted set as typed values, none
 to start: a new warning fails `go test` until the schema is fixed or the warning's value is
 added to the test, which records the acceptance in code. The two tests that regenerate
-(`cmd/generate`'s and each program's) take the module's generation lock first
-(`cmd/generate/internal/regen`): `go test` runs packages in parallel processes, and one
-module is regenerated once at a time. Run with `-audit`, the program also
+(`cmd/generate`'s and each program's) take the module's generation lock first (the
+framework's `generationtest.Exclusive`): `go test` runs packages in parallel processes,
+and one module is regenerated once at a time. Run with `-audit`, the program also
 prints the audit pass's findings (`Audit:` lines, advisory and never printed by a plain
 generation); `impulse audit` runs every program that way, and `impulse check` lists the
 warning lines under its regen result.

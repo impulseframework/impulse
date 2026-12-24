@@ -41,6 +41,18 @@ func TestAuth_Apply_leavesAMigrateTestNotAsWritten(t *testing.T) {
 			new:  "func withHolder(t testing.TB, db *initiator.SpannerDB) {\n",
 		},
 		{
+			name: "the base's test that names the first administrator's address some other way",
+			app:  staffBase,
+			old:  "\tt.Setenv(staff.AdministratorVariable, administratorAddress)\n",
+			new:  "\tt.Setenv(staff.AdministratorVariable, \"ada@lakeside.example\")\n",
+		},
+		{
+			name: "the base's test whose case of a fresh invitation without a mailbox is renamed",
+			app:  staffBase,
+			old:  "\t\t\tname:     \"a fresh invitation while the environment has no mailbox is refused, and the run says what to give\",\n",
+			new:  "\t\t\tname:     \"a fresh invitation with no mailbox is refused\",\n",
+		},
+		{
 			name: "a directory start's test whose case is renamed",
 			app:  directoryRoles,
 			old:  "apply every schema and data migration and invite nobody: the staff auth's directory gives every role",

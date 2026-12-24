@@ -7,8 +7,9 @@
 #
 # Run it against a FRESHLY bootstrapped stack (overmind start, or the Procfile's spanner +
 # server commands, both under -tags skipAuth) with the .envrc variables exported here
-# too (APP_DROIDS_API_KEY opens the droid channel; APP_USERNAME=client and APP_ROLES name
-# the simulated directory's answer). Single-shot: several checks move workflow state, so
+# too (APP_DROIDS_API_KEY opens the droid channel). Each simulated directory's sign-in
+# names its person, and the client's roles, in the login route's address, as a script
+# does in a development build. Single-shot: several checks move workflow state, so
 # a rerun needs a fresh bootstrap: a new emulator, or `go run -tags skipAuth
 # ./cmd/bootstrap -reset` against a database that already carries the schema (the real
 # instance case; README, "Running against a real Spanner instance"), run with the server
@@ -132,9 +133,10 @@ second_factor() { # second_factor <persona> <api> <address> <log>: the sign-in c
 login_through() { # login_through <persona> <login url> <session url>: a redirect sign-in, simulated under skipAuth
   local p=$1 login=$2 session=$3
   rm -f "$S/$p.jar"
-  # The login route sends the browser to the directory, which returns it to the registered
-  # callback (the dev proxy's host in .envrc); the walkthrough talks to the server directly,
-  # so it follows the callback on the server's own host.
+  # The login URL names the person (as=), so the login route sends the browser to the
+  # directory, which returns it to the registered callback (the dev proxy's host in .envrc);
+  # the walkthrough talks to the server directly, so it follows the callback on the server's
+  # own host.
   local location
   location=$(curl -s -D - -o /dev/null -c "$S/$p.jar" -b "$S/$p.jar" "$login" | awk 'tolower($1)=="location:" {print $2}' | tr -d '\r')
   location="$B/${location#*://*/}"
@@ -142,16 +144,16 @@ login_through() { # login_through <persona> <login url> <session url>: a redirec
   curl -s -L -c "$S/$p.jar" -b "$S/$p.jar" -o /dev/null "$session"
 }
 
-login_portal() { # login_portal <persona>: the members auth's directory, whose simulated person is APP_USERNAME on the server
-  login_through "$1" "$PORTAL/user/directory/login?returnUrl=/portal/tracker" "$PORTAL/user/session"
+login_portal() { # login_portal <persona>: the members auth's directory, the address naming the person and the groups the directory gives Client Cleo
+  login_through "$1" "$PORTAL/user/directory/login?as=$1&roles=ClientPortal,ClientAccount&returnUrl=/portal/tracker" "$PORTAL/user/session"
 }
 
-login_google() { # login_google <persona>: the crew auth's Google method, whose simulated person is APP_GOOGLE_USERNAME on the server
-  login_through "$1" "$API/user/google/login?returnUrl=/console/dashboard" "$API/user/session"
+login_google() { # login_google <persona>: the crew auth's Google method, the address naming the person
+  login_through "$1" "$API/user/google/login?as=$1&returnUrl=/console/dashboard" "$API/user/session"
 }
 
-login_sign_up() { # login_sign_up <persona>: the crew auth's sign-up registration (any Google account, which the governor opens to sign-up before the pioneer comes), whose simulated person is APP_SIGN_UP_USERNAME on the server
-  login_through "$1" "$API/user/sign-up/login?returnUrl=/console/dashboard" "$API/user/session"
+login_sign_up() { # login_sign_up <persona>: the crew auth's sign-up registration (any Google account, which the governor opens to sign-up before the pioneer comes), the address naming the person
+  login_through "$1" "$API/user/sign-up/login?as=$1&returnUrl=/console/dashboard" "$API/user/session"
   # Any Google account is a directory nobody here administers, so nothing attests for her
   # and the sign-in waits for the code like a password's.
   second_factor "$1" "$API" "$1@fleet.example" "$LOG"
@@ -633,8 +635,8 @@ HERON_BEFORE=$(body "$r" | py "print(rows['lastRefitAt'])")   # the seeded stamp
 cache_header "the live read is cacheable the same way" "$S/live-row.h" "private, max-age=300"
 r=$(req harbormaster GET "$ANVIL/ships" "" -D "$S/plain-list.h"); check "the same list asked plainly" 200 "$r"
 cache_header "a request without _v stays uncached" "$S/plain-list.h" "no-cache, no-store, must-revalidate"
-# A subscription's record names the sectors it is held over (domains): the one sector of a sector's list, the empty one alone for a row.
-assert_fs "two subscriptions are on record for her tab: the Heron's row and the Anvil list" subscriptions "sorted((d['resource'],d['key'],[x['stringValue'] for x in d['domains']['values']]) for d in rows if d['principal']=='$(uid harbormaster)' and d['tab']=='$TAB')==[('Ships','',['$ANVIL_ID']),('Ships','$HERON',[''])]"
+# A subscription's record names the sectors it is held over (domains): the one sector of a sector's list, the empty one alone for a row and for the list of a resource that belongs to no sector. A request is also put on record for the list of each resource its names are read from: a ship shows its hangar's name and its class's, so both requests register Anvil's hangars and the ship classes.
+assert_fs "four subscriptions are on record for her tab: the Heron's row, the Anvil list, and the two lists their names are read from, Anvil's hangars and the ship classes" subscriptions "sorted((d['resource'],d['key'],[x['stringValue'] for x in d['domains']['values']]) for d in rows if d['principal']=='$(uid harbormaster)' and d['tab']=='$TAB')==[('Hangars','',['$ANVIL_ID']),('ShipClasses','',['']),('Ships','',['$ANVIL_ID']),('Ships','$HERON',[''])]"
 r=$(req hazards GET "$API/sectors/$CINDER_ID/ships?_v=$SEED" "" -H "X-Subscribe: $TAB-hazards"); check "the hazard analyst's fleet board at Cinder, live" 200 "$r"
 assert_fs "the hazard analyst's Cinder list is on record" subscriptions "any(d['principal']=='$(uid hazards)' and d['tab']=='$TAB-hazards' and d['resource']=='Ships' and [x['stringValue'] for x in d['domains']['values']]==['$CINDER_ID'] for d in rows)"
 r=$(req cadet GET "$ANVIL/ships"); check "the cadet holds no List on Ships" 403 "$r"
@@ -1077,7 +1079,7 @@ r=$(req rigger POST "$MAKE_ONLY" '{}'); check "and so is the method" 403 "$r"
 # The rookie is a persona of the cast: his session came through the persona provider,
 # Bastion's directory. Made a marshal of Bastion, he holds the sector's method and is
 # signed in through its directory.
-login_through rookie "$API/user/persona/login?returnUrl=/console/dashboard" "$API/user/session"
+login_through rookie "$API/user/persona/login?as=rookie&returnUrl=/console/dashboard" "$API/user/session"
 r=$(req rookie GET "$API/user/session"); assert_py "the rookie is signed in through the persona provider, an organization's directory to the sign-in rule" "$r" "rows['authenticated'] and rows['username']=='rookie' and rows['directory']=={'method':'oidc','connection':'persona'}"
 r=$(req governor GET "$API/crew-session-users?limit=200"); ROOKIE_ID=$(body "$r" | py "print([u['id'] for u in rows if u['username']=='rookie'][0])")
 r=$(warning rookie "$MAKE_ONLY" '{}'); check "a cadet holds no grant on the sector's method: refused by his grants, though he is signed in through its directory" 403 "$r"

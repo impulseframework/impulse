@@ -888,7 +888,8 @@ func TestApplyWritesTheMailNameToAFileTheGoToolReads(t *testing.T) {
 
 // TestApplyUnservedReadsNoScratchFile holds the search for a main that hands the
 // maintenance page a brand to the Go files the Go tool reads: a scratch copy of the main
-// that still names the brand hands the page nothing, so the brand is reported as before.
+// that still names the brand hands the page nothing, so the brand is handed in the main
+// itself and the scratch copies are left as they are.
 func TestApplyUnservedReadsNoScratchFile(t *testing.T) {
 	t.Parallel()
 
@@ -902,27 +903,203 @@ func TestApplyUnservedReadsNoScratchFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply() error = %v", err)
 	}
-	want := []string{`no main hands the maintenance page the brand of web/portal: add it to the brands the main serving it gives maintenance.Serve, under its mount path (maintenance.Brands{"/portal": brand.Portal()}, or "/" for an application at the root)`}
-	if diff := cmp.Diff(want, result.Unserved); diff != "" {
-		t.Errorf("Unserved mismatch (-want +got):\n%s", diff)
+	if len(result.Unserved) != 0 {
+		t.Errorf("Unserved = %q, want none: the brand is handed in main.go", result.Unserved)
+	}
+	if got := read(t, a, "main.go"); got != main {
+		t.Errorf("main.go does not hand the portal's brand under /portal again (-want +got):\n%s", cmp.Diff(main, got))
+	}
+	for _, name := range scratchNames {
+		if got := read(t, a, name); got != main {
+			t.Errorf("the scratch file %s was written to; it is no file of the application", name)
+		}
 	}
 }
 
-// TestApplyUnserved holds the command to saying which brand no main hands to the
-// maintenance page: the brand of a browser application an option added, until the main
-// that serves it names it.
+// TestApplyUnserved holds the command to handing the maintenance page each brand no main
+// hands it yet, in the main that serves the brand's browser application and under its
+// mount path, and to saying what to change where it cannot: a brand of a browser
+// application an option added, a main copied from another site's that hands that site's
+// brand, a main that builds no Brands literal, and one that hands the mount something
+// that is no brand of the server's package.
 func TestApplyUnserved(t *testing.T) {
 	t.Parallel()
 
-	a := rendered(t, "outlets")
+	tests := []struct {
+		name      string
+		candidate string
+		// rel is the main the case changes, from old to new.
+		rel, old, new string
+		// wantMain is what the main holds after the run; empty leaves it as the case
+		// changed it.
+		wantMain     string
+		wantServed   []Served
+		wantUnserved []string
+	}{
+		{
+			name:       "a brand an option added is handed under its outlet's mount",
+			candidate:  "outlets",
+			rel:        "main.go",
+			old:        `, "/portal": brand.Portal()`,
+			wantMain:   `maintenance.Brands{"/": brand.Console(), "/portal": brand.Portal()}`,
+			wantServed: []Served{{Main: "main.go", Mount: "/portal", Call: "brand.Portal()", Dir: "web/portal"}},
+		},
+		{
+			name:       "a site's main copied from the first site's hands the site's own brand",
+			candidate:  "sites",
+			rel:        "apps/portal/main.go",
+			old:        `maintenance.Brands{"/": brand.Portal()}`,
+			new:        `maintenance.Brands{"/": brand.Console()}`,
+			wantMain:   `maintenance.Brands{"/": brand.Portal()}`,
+			wantServed: []Served{{Main: "apps/portal/main.go", Mount: "/", Call: "brand.Portal()", Dir: "apps/portal/web"}},
+		},
+		{
+			name:      "a main that builds no Brands literal is left, and the brand listed",
+			candidate: "outlets",
+			rel:       "main.go",
+			old:       `maintenance.Brands{"/": brand.Console(), "/portal": brand.Portal()}`,
+			new:       `nil`,
+			wantUnserved: []string{
+				`main.go builds no maintenance.Brands literal, so the brand of web/console was not handed to the maintenance page: add it to the brands that main gives maintenance.Serve, under / (maintenance.Brands{"/": brand.Console()})`,
+				`main.go builds no maintenance.Brands literal, so the brand of web/portal was not handed to the maintenance page: add it to the brands that main gives maintenance.Serve, under /portal (maintenance.Brands{"/portal": brand.Portal()})`,
+			},
+		},
+		{
+			name:         "a mount that holds something else is left, and the brand listed",
+			candidate:    "outlets",
+			rel:          "main.go",
+			old:          `"/portal": brand.Portal()}`,
+			new:          `"/portal": maintenance.Brand{Name: "Elsewhere"}}`,
+			wantUnserved: []string{`main.go hands the maintenance page maintenance.Brand{Name: "Elsewhere"} under /portal, which is no brand of pkg/brand, so the brand of web/portal was not handed there: hand it brand.Portal() under /portal`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := rendered(t, tt.candidate)
+			main := read(t, a, tt.rel)
+			if strings.Count(main, tt.old) != 1 {
+				t.Fatalf("%s holds %q %d times, want once", tt.rel, tt.old, strings.Count(main, tt.old))
+			}
+			changed := strings.Replace(main, tt.old, tt.new, 1)
+			put(t, a, tt.rel, []byte(changed))
+			result, err := Apply(context.Background(), a, &installedWorkspace{t: t, a: a})
+			if err != nil {
+				t.Fatalf("Apply() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.wantServed, result.Served); diff != "" {
+				t.Errorf("Served mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantUnserved, result.Unserved); diff != "" {
+				t.Errorf("Unserved mismatch (-want +got):\n%s", diff)
+			}
+			got := read(t, a, tt.rel)
+			if tt.wantMain == "" {
+				if got != changed {
+					t.Errorf("%s was written, and the command could not hand the brand there (-want +got):\n%s", tt.rel, cmp.Diff(changed, got))
+				}
+
+				return
+			}
+			if !strings.Contains(got, tt.wantMain) {
+				t.Errorf("%s does not hold %s:\n%s", tt.rel, tt.wantMain, got)
+			}
+		})
+	}
+}
+
+// TestApplyWithdrawsABrandWhoseBrowserApplicationIsGone runs the command over an application
+// whose server's package, as the command last wrote it, declares a brand whose browser
+// application is gone, the portal's, and whose main still hands it to the maintenance page:
+// the brand's accessor and logo leave the package, its element leaves the main's brands, and
+// the result says so. A brand a person declared in a file of their own stays, and so does
+// the main's element that hands it.
+func TestApplyWithdrawsABrandWhoseBrowserApplicationIsGone(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// kiosk is a brand a person declared in a file of the package the command does not
+		// write, which the main hands under /kiosk.
+		kiosk    bool
+		wantMain string
+	}{
+		{name: "the brand's element leaves the main", wantMain: `maintenance.Brands{"/": brand.Console()}`},
+		{name: "a brand of a person's own file stays", kiosk: true, wantMain: `maintenance.Brands{"/": brand.Console(), "/kiosk": brand.Kiosk()}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := rendered(t, "solo")
+			var earlier bytes.Buffer
+			err := serverSource.Execute(&earlier, []serverBrand{
+				{Ident: "Console", Var: "consoleLogo", Logo: "console.png", Name: `"Solo"`, Declaration: "web/console/brand.json"},
+				{Ident: "Portal", Var: "portalLogo", Logo: "portal.png", Name: `"Solo Portal"`, Declaration: "web/portal/brand.json"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			put(t, a, "pkg/brand/brand.go", earlier.Bytes())
+			put(t, a, "pkg/brand/portal.png", disc(t, 64, 64, color.NRGBA{R: 200, A: 255}))
+			handed := `"/": brand.Console(), "/portal": brand.Portal()`
+			if tt.kiosk {
+				handed += `, "/kiosk": brand.Kiosk()`
+				put(t, a, "pkg/brand/kiosk.go", []byte("package brand\n\nimport \"github.com/impulseframework/impulse/resource/maintenance\"\n\n// Kiosk is the kiosk's brand.\nfunc Kiosk() maintenance.Brand {\n\treturn maintenance.Brand{Name: \"Kiosk\"}\n}\n"))
+			}
+			main := read(t, a, "main.go")
+			if strings.Count(main, `maintenance.Brands{"/": brand.Console()}`) != 1 {
+				t.Fatalf("main.go does not hand the console's brand alone:\n%s", main)
+			}
+			put(t, a, "main.go", []byte(strings.Replace(main, `"/": brand.Console()`, handed, 1)))
+
+			result, err := Apply(context.Background(), discover(t, a.Root), &installedWorkspace{t: t, a: a})
+			if err != nil {
+				t.Fatalf("Apply() error = %v", err)
+			}
+			if got := read(t, a, "main.go"); !strings.Contains(got, tt.wantMain) {
+				t.Errorf("main.go does not hold %s:\n%s", tt.wantMain, got)
+			}
+			if got := read(t, a, "pkg/brand/brand.go"); strings.Contains(got, "Portal") {
+				t.Errorf("pkg/brand/brand.go still declares the portal's brand:\n%s", got)
+			}
+			if _, err := os.Stat(a.Abs("pkg/brand/portal.png")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("pkg/brand/portal.png is still there (%v), want it deleted with its brand", err)
+			}
+			want := []Withdrawn{{Main: "main.go", Mount: "/portal", Call: "brand.Portal()"}}
+			if diff := cmp.Diff(want, result.Withdrawn); diff != "" {
+				t.Errorf("Withdrawn mismatch (-want +got):\n%s", diff)
+			}
+			if tt.kiosk && !strings.Contains(read(t, a, "pkg/brand/kiosk.go"), "func Kiosk()") {
+				t.Error("pkg/brand/kiosk.go lost the person's brand")
+			}
+		})
+	}
+}
+
+// TestApplyWritesOverAServerFileThatDoesNotParse runs the command over an application whose
+// server's package file does not parse, as a merge can leave it: the file is the command's
+// own, so the command writes it again whole, as it did before it took brands back, and takes
+// nothing out of the main.
+func TestApplyWritesOverAServerFileThatDoesNotParse(t *testing.T) {
+	t.Parallel()
+
+	a := rendered(t, "solo")
+	put(t, a, "pkg/brand/brand.go", []byte("package brand\n\n<<<<<<< ours\nfunc Console() maintenance.Brand {\n"))
 	main := read(t, a, "main.go")
-	put(t, a, "main.go", []byte(strings.Replace(main, `, "/portal": brand.Portal()`, "", 1)))
-	result, err := Apply(context.Background(), a, &installedWorkspace{t: t, a: a})
+
+	result, err := Apply(context.Background(), discover(t, a.Root), &installedWorkspace{t: t, a: a})
 	if err != nil {
 		t.Fatalf("Apply() error = %v", err)
 	}
-	want := []string{`no main hands the maintenance page the brand of web/portal: add it to the brands the main serving it gives maintenance.Serve, under its mount path (maintenance.Brands{"/portal": brand.Portal()}, or "/" for an application at the root)`}
-	if diff := cmp.Diff(want, result.Unserved); diff != "" {
-		t.Errorf("Unserved mismatch (-want +got):\n%s", diff)
+	if got := read(t, a, "pkg/brand/brand.go"); !strings.Contains(got, "func Console() maintenance.Brand {") || strings.Contains(got, "<<<<<<<") {
+		t.Errorf("pkg/brand/brand.go was not written again whole:\n%s", got)
+	}
+	if len(result.Withdrawn) != 0 {
+		t.Errorf("Withdrawn = %+v, want none", result.Withdrawn)
+	}
+	if got := read(t, a, "main.go"); got != main {
+		t.Errorf("main.go changed (-want +got):\n%s", cmp.Diff(main, got))
 	}
 }

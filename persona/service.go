@@ -2,6 +2,7 @@ package persona
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -27,7 +28,14 @@ const (
 	// asked again, so a rotation reaches every instance within it.
 	keyCacheTTL = time.Minute
 	// rsaKeyBits is the size of a signing key the service generates.
-	rsaKeyBits = 2048
+	rsaKeyBits = 3072
+	// secureScheme is the scheme of an issuer whose addresses and cookies are secure; an
+	// http issuer is admitted only under AllowInsecureIssuer.
+	secureScheme = "https"
+	// tokenKeySalt and tokenKeyLabel are the HKDF salt and label the access tokens' key is
+	// derived under from the first signing key, so that key serves this one use.
+	tokenKeySalt  = "impulse-persona-v1"
+	tokenKeyLabel = "persona/token-key"
 )
 
 // Service is the persona sign-in: the provider, the picker, the registration endpoint
@@ -60,7 +68,7 @@ func New(ctx context.Context, host Host, store Store, config *Config) (*Service,
 		return nil, errors.New("persona.New: Config.Issuer is required: the provider's URL, the host's base URL with the handler's mount path")
 	case err != nil:
 		return nil, errors.Wrapf(err, "persona.New: Config.Issuer %q is not a URL", cfg.Issuer)
-	case issuer.Host == "" || (issuer.Scheme != "https" && (issuer.Scheme != "http" || !cfg.AllowInsecureIssuer)) || issuer.RawQuery != "" || issuer.Fragment != "":
+	case issuer.Host == "" || (issuer.Scheme != secureScheme && (issuer.Scheme != "http" || !cfg.AllowInsecureIssuer)) || issuer.RawQuery != "" || issuer.Fragment != "":
 		return nil, errors.Newf("persona.New: Config.Issuer %q must be an absolute https URL (http with AllowInsecureIssuer) without a query or fragment", cfg.Issuer)
 	case cfg.Actor == nil:
 		return nil, errors.New("persona.New: Config.Actor is required: how the signed-in person is read from a request")
@@ -85,21 +93,21 @@ func New(ctx context.Context, host Host, store Store, config *Config) (*Service,
 	}
 	// The access token is the token's ID encrypted under a key every instance shares: one
 	// derived from the first signing key, which the store holds for all of them and a
-	// rotation does not replace.
+	// rotation does not replace. It is handed to the provider as its one crypto, in the
+	// authenticated form (AES-256-GCM): built from Config.CryptoKey, the provider would also
+	// accept tokens in the unauthenticated form it made before (AES-CFB).
 	first := keys[len(keys)-1]
-	der, err := x509.MarshalPKCS8PrivateKey(first.Key)
+	key, err := tokenKey(first)
 	if err != nil {
-		return nil, errors.Wrap(err, "x509.MarshalPKCS8PrivateKey()")
+		return nil, err
 	}
 	opConfig := &op.Config{
-		CryptoKey:          sha256.Sum256(der),
-		CryptoKeyId:        first.ID,
 		CodeMethodS256:     true,
 		SupportedScopes:    []string{oidc.ScopeOpenID, oidc.ScopeProfile, oidc.ScopeEmail},
 		SupportedClaims:    []string{"sub", "aud", "exp", "iat", "iss", "auth_time", "nonce", "name", "preferred_username", "email", "email_verified"},
 		SupportedUILocales: []language.Tag{language.English},
 	}
-	opts := []op.Option{}
+	opts := []op.Option{op.WithCrypto(op.NewAES256GCMCrypto(key, first.ID))}
 	if cfg.AllowInsecureIssuer {
 		opts = append(opts, op.WithAllowInsecure())
 	}
@@ -116,7 +124,8 @@ func New(ctx context.Context, host Host, store Store, config *Config) (*Service,
 // Handler serves everything under the issuer's path: the provider's endpoints (the
 // discovery document, authorize, token, keys, userinfo), the picker, and the
 // registration endpoint. The host mounts it at the issuer's path, under the middleware
-// that starts its session, which the picker reads the signed-in person from.
+// that starts its session, which the picker and the provider's callback read the
+// signed-in person from.
 func (s *Service) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Get(pickerPath+"/{request}", s.pickerPage)
@@ -124,9 +133,19 @@ func (s *Service) Handler() http.Handler {
 	r.Put(registrationPath, s.register)
 	r.Delete(registrationPath, s.deregister)
 	r.Get(registrationPath, s.showRegistration)
-	r.Mount("/", s.provider)
+	r.Mount("/", s.withCaller(s.provider))
 
 	return r
+}
+
+// withCaller hands the provider's storage the call it is answering, through the request's
+// context: the storage sets the starting browser's cookie, reads it back at the callback,
+// and reads the host's signed-in person there.
+func (s *Service) withCaller(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := &caller{svc: s, w: w, r: r}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
+	})
 }
 
 // Sweep removes what has expired: registrations past their expiry, sign-in requests
@@ -284,4 +303,20 @@ func (s *Service) RotateSigningKey(ctx context.Context) error {
 	s.keysMu.Unlock()
 
 	return nil
+}
+
+// tokenKey is the key the access tokens are encrypted under: derived with HKDF-SHA256 from
+// the first signing key's PKCS #8 bytes, under persona's own salt and label
+// (tokenKeySalt, tokenKeyLabel).
+func tokenKey(first *SigningKey) ([32]byte, error) {
+	der, err := x509.MarshalPKCS8PrivateKey(first.Key)
+	if err != nil {
+		return [32]byte{}, errors.Wrap(err, "x509.MarshalPKCS8PrivateKey()")
+	}
+	key, err := hkdf.Key(sha256.New, der, []byte(tokenKeySalt), tokenKeyLabel, 32)
+	if err != nil {
+		return [32]byte{}, errors.Wrap(err, "hkdf.Key()")
+	}
+
+	return [32]byte(key), nil
 }

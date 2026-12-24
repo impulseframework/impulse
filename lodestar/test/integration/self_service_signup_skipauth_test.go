@@ -16,8 +16,8 @@ import (
 
 // TestSelfServiceSignUp_signInFirstThenChart proves the order a sector of one's own is
 // charted in, on the served stack: the pioneer signs in first, through the crew auth's
-// sign-up registration (any Google account; simulated under the skipAuth tag as
-// APP_SIGN_UP_USERNAME), and then names her own sector through the generated
+// sign-up registration (any Google account; simulated under the skipAuth tag, the
+// address naming her), and then names her own sector through the generated
 // create-sector route, standing in it at once. The registration starts invite only, so
 // she is refused at first (not_invited) and no crew login is made; the governor opens it
 // to sign-up, behind a warning that says it admits anyone with a Google account, and
@@ -140,8 +140,8 @@ func TestSelfServiceSignUp_signInFirstThenChart(t *testing.T) {
 }
 
 // loginConsoleSignUp signs the browser in through the crew auth's sign-up registration
-// as the named person, simulated by the skipAuth build from APP_SIGN_UP_USERNAME, and
-// returns the callback's status and where it sent the browser.
+// as the named person, simulated by the skipAuth build from the person the address names,
+// and returns the callback's status and where it sent the browser.
 func (b *browser) loginConsoleSignUp(ctx context.Context, user string) (status int, location string) {
 	b.t.Helper()
 

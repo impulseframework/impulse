@@ -5,8 +5,9 @@ import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-l
 import { ReleaseComponent } from '@impulseframework/resource-angular/ui-release';
 
 /**
- * The portal's manifest lists the client logins the simulated directory can present: one
- * card, since APP_USERNAME names the login and APP_ROLES its groups.
+ * The portal's manifest lists the client the development sign-in page signs in: one
+ * card, Client Cleo, picked there or typed as client, with only ClientPortal and
+ * ClientAccount ticked.
  */
 export const CLIENT_MANIFEST = [
   {
@@ -28,8 +29,9 @@ export const METHOD_LABELS: Readonly<Record<string, string>> = { directory: 'you
  * the directory returns the browser to the callback, which starts the session and returns
  * the browser to the page it was going to. The page's own words for the button come as a
  * label override keyed by the registration's name. In development the session library's
- * skipAuth build simulates the directory from APP_USERNAME and APP_ROLES, so no Google
- * tenant is needed. A refused login comes back here with the reason as a code in the query
+ * skipAuth build simulates the directory: the button opens the development sign-in page,
+ * where the person is picked or typed and their groups ticked, so no Google tenant is
+ * needed. A refused login comes back here with the reason as a code in the query
  * (?code=), never text; the component shows the sentence the library holds for the code and
  * nothing for a code it does not know, so a crafted URL renders nothing.
  *

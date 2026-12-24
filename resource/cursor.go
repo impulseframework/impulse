@@ -17,6 +17,7 @@ import (
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/httpio"
+	"github.com/impulseframework/impulse/session/cookie"
 	"golang.org/x/crypto/hkdf"
 )
 
@@ -40,14 +41,16 @@ type CursorKey struct {
 }
 
 // NewCursorKey derives the cursor sealing key from the application's
-// base64-encoded cookie key, the value the session library is configured with.
+// base64-encoded cookie key, the value the session library is configured with. It
+// refuses what the session library refuses: a key that is not Base64 of at least 32
+// bytes.
 func NewCursorKey(cookieKeyBase64 string) (*CursorKey, error) {
+	if err := cookie.CheckKey(cookieKeyBase64); err != nil {
+		return nil, errors.Wrap(err, "resource.NewCursorKey")
+	}
 	keyMaterial, err := base64.StdEncoding.DecodeString(cookieKeyBase64)
 	if err != nil {
 		return nil, errors.Wrap(err, "base64.StdEncoding.DecodeString()")
-	}
-	if len(keyMaterial) == 0 {
-		return nil, errors.New("resource.NewCursorKey: the cookie key is empty")
 	}
 
 	derived := make([]byte, 32)

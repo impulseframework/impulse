@@ -95,6 +95,21 @@ func (mr *MockUserRoleManagerMockRecorder) ResolveRole(ctx, scope, name any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveRole", reflect.TypeOf((*MockUserRoleManager)(nil).ResolveRole), ctx, scope, name)
 }
 
+// RoleNames mocks base method.
+func (m *MockUserRoleManager) RoleNames(ctx context.Context, scope accesstypes.PolicyScope) ([]accesstypes.Role, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RoleNames", ctx, scope)
+	ret0, _ := ret[0].([]accesstypes.Role)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RoleNames indicates an expected call of RoleNames.
+func (mr *MockUserRoleManagerMockRecorder) RoleNames(ctx, scope any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RoleNames", reflect.TypeOf((*MockUserRoleManager)(nil).RoleNames), ctx, scope)
+}
+
 // TenantsAdministered mocks base method.
 func (m *MockUserRoleManager) TenantsAdministered(ctx context.Context, user accesstypes.User) ([]accesstypes.Domain, error) {
 	m.ctrl.T.Helper()

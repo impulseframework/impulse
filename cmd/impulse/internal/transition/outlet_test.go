@@ -644,8 +644,10 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 	// What the fixture leaves for the agent: a login page named outside the settings of
 	// the console's auth, which the command does not read, and an App that is not the
 	// base's, so the command has no Configurer to ask for the outlet's bundle on and no
-	// handlers of the auth to return.
+	// handlers of the auth to return, and no main, so nothing serves the maintenance page
+	// the portal's brand would be handed to.
 	const loginPageSkipped = `pkg/config/site.go:5: LoginURL "/login" is the console's login page, which is now under /console/: "/console/login"`
+	const brandSkipped = `main.go is not there, so nothing hands the maintenance page the brand of web/portal: add it to the brands the main serving it gives maintenance.Serve (maintenance.Brands{"/portal": brand.Portal()})`
 	const portalSkipped = `no file declares a Configurer interface, so the App does not serve the portal outlet yet: the generated router's Handlers requires Portal() returning the %s auth's session handlers (router.PortalSession), and PortalDeepLink and PortalAssets serving the outlet's built bundle from a directory the configuration names (resource.NewBrowserApp(<directory>, "/portal"), with web/dist/portal as the directory by default)`
 	machinesSkipped := []string{
 		"app/assets.go: App holds no *staff.Handlers, so Machines() is not declared: the generated router's Handlers requires Machines() returning the outlet's token check (MachinesTokens), which the staff auth's handlers return from MachinesTokens()",
@@ -659,8 +661,22 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 	// What the fixture's own comments leave to the agent: the App and the program say
 	// nothing of the console at the root in the skeleton's words, so none is reworded.
 	moveHanded := []Handed{
+		// The fixture's Procfile opens with a comment of its own, so the tool's comment
+		// for the two browser processes is handed over.
+		{
+			File: "Procfile",
+			What: "the comment at its head is not the one impulse writes for the browser applications the workspace had, so it was left as it is: where it no longer describes the browser processes as they are, say so. The tool's comment for them now:",
+			Text: strings.TrimSuffix(portalProcfileComment, "\n"),
+		},
 		{File: "app/assets.go", What: "no comment here says the console's bundle is served \"at /\" as the skeleton's does, so none was reworded: where one still says so, it is served under `/console` now."},
 		{File: "cmd/generate/resourcegenerator/main.go", What: "its comment does not say the default outlet's browser application is \"at /.\" as the skeleton's does, so it was not reworded: where it still says the application is at the root, it is at `/console` now. Change the comment and nothing else in the file."},
+		// The fixture's README opens in its own words, so the opening for two browser
+		// applications is handed over.
+		{
+			File: "README.md",
+			What: "its opening is not the paragraph impulse writes, so it was left as it is: where it no longer says what the application is, say it. The tool's paragraph for the application as it is now:",
+			Text: "An application on the Impulse Framework.\nOne site, two browser applications (`console` and `portal`), no tenancy.",
+		},
 	}
 
 	tests := []struct {
@@ -696,7 +712,7 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 				movedConsole,
 				"\t\tgeneration.WithRouterOutlet(\"portal\", \"portal/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/staff\", generation.PasswordMethod()),\n\t\t\tgeneration.WebApp(\"/portal\"),\n\t\t),\n",
 			},
-			wantSkipped: []string{loginPageSkipped, fmt.Sprintf(portalSkipped, "staff")},
+			wantSkipped: []string{loginPageSkipped, brandSkipped, fmt.Sprintf(portalSkipped, "staff")},
 			wantToRead:  moveToRead,
 			wantHanded:  moveHanded,
 			wantAbsent:  []string{"ServesSessions", rootConsole},
@@ -712,7 +728,7 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 				movedConsole,
 				"\t\tgeneration.WithRouterOutlet(\"portal\", \"portal/api\",\n\t\t\tgeneration.Auth(\"example.com/acme/beacon/pkg/auth/members\", generation.PasswordMethod()),\n\t\t\tgeneration.WebApp(\"/portal\"),\n\t\t),\n",
 			},
-			wantSkipped: []string{loginPageSkipped, fmt.Sprintf(portalSkipped, "members")},
+			wantSkipped: []string{loginPageSkipped, brandSkipped, fmt.Sprintf(portalSkipped, "members")},
 			wantToRead:  moveToRead,
 			wantHanded:  moveHanded,
 			wantAbsent:  []string{"ServesSessions", rootConsole},
@@ -725,7 +741,7 @@ func TestOutletApplyGeneratedRouter(t *testing.T) {
 			wantCommand: "impulse add outlet portal --prefix portal/api --auth members",
 			wantDid:     `cmd/generate/resourcegenerator/main.go: added WithRouterOutlet("portal", "portal/api", generation.Auth("example.com/acme/beacon/pkg/auth/members", generation.PasswordMethod()), generation.WebApp("/portal"))`,
 			wantMoved:   true,
-			wantSkipped: []string{loginPageSkipped, fmt.Sprintf(portalSkipped, "members")},
+			wantSkipped: []string{loginPageSkipped, brandSkipped, fmt.Sprintf(portalSkipped, "members")},
 			wantToRead:  moveToRead,
 			wantHanded:  moveHanded,
 			wantCookie:  "cookieName: 'members-token'",
@@ -1033,7 +1049,12 @@ func TestOutletApplyConsoleUnderPath(t *testing.T) {
 	}
 	// The fixture's App is not the base's: it has no Configurer to ask for the kiosk's
 	// bundle on, so the Go half is the agent's, and the change says what it is.
-	wantSkipped := []string{`no file declares a Configurer interface, so the App does not serve the kiosk outlet yet: the generated router's Handlers requires Kiosk() returning the staff auth's session handlers (router.KioskSession), and KioskDeepLink and KioskAssets serving the outlet's built bundle from a directory the configuration names (resource.NewBrowserApp(<directory>, "/kiosk"), with web/dist/kiosk as the directory by default)`}
+	wantSkipped := []string{
+		// The fixture's console names a logo it does not carry, so no brand is written for
+		// the server until it does.
+		"pkg/brand: the brands were not written for the server, since a brand does not read (web/console/brand.json names the logo logo.png, and no file is there: put a square PNG at least 512 pixels a side at web/console/logo.png); fix it and run impulse brand, which writes the server's brands and hands each to the main that serves it",
+		`no file declares a Configurer interface, so the App does not serve the kiosk outlet yet: the generated router's Handlers requires Kiosk() returning the staff auth's session handlers (router.KioskSession), and KioskDeepLink and KioskAssets serving the outlet's built bundle from a directory the configuration names (resource.NewBrowserApp(<directory>, "/kiosk"), with web/dist/kiosk as the directory by default)`,
+	}
 	if diff := cmp.Diff(wantSkipped, ch.Skipped); diff != "" {
 		t.Errorf("Skipped mismatch (-want +got):\n%s", diff)
 	}
@@ -1130,7 +1151,7 @@ func TestOutletMeaningSaysToBrand(t *testing.T) {
 	t.Parallel()
 
 	meaning := Outlet{Name: "portal", Prefix: "portal/api", Sessions: true}.Meaning()
-	for _, want := range []string{"is named for the application and the outlet (the application's name, then Portal), in its titles and in the skeleton's brand declaration it carries (`brand.json` in its directory)", "another name where it should have one", "run `impulse brand`", "(`maintenance.Brands`, under `/portal`)"} {
+	for _, want := range []string{"is named for the application and the outlet (the application's name, then Portal), in its titles and in the skeleton's brand declaration it carries (`brand.json` in its directory)", "another name where it should have one", "run `impulse brand`", "the command writes that brand into `pkg/brand` and hands it to the maintenance page in the main (`maintenance.Brands`, under `/portal`), and the lines above say what it wrote and handed", "which writes them into the browser application and `pkg/brand` again"} {
 		if !strings.Contains(meaning, want) {
 			t.Errorf("Meaning() lacks %q:\n%s", want, meaning)
 		}

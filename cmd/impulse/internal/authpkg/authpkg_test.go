@@ -495,6 +495,70 @@ func TestFiles_castSeed(t *testing.T) {
 	}
 }
 
+// TestFiles_mailSenderNamesWhatTheAuthMails holds what a package that opens itself says
+// the auth mails, in its package comment, on its Application constant, on its Mail
+// setting and in its refusal of a missing mail sender: an auth whose roles the
+// application gives mails its invitations and address verifications, and its sign-up
+// links where it signs people up with a password; one whose roles a directory writes
+// invites nobody and mails its address verifications alone.
+func TestFiles_mailSenderNamesWhatTheAuthMails(t *testing.T) {
+	t.Parallel()
+	const (
+		invites    = "// The auth mails: an administrator invites a person by address, with the roles the\n"
+		invitation = "\t// subject and the first line of an invitation name it.\n"
+		sends      = "\t// Mail sends the auth's mail: the invitation an administrator sends to an address"
+	)
+	tests := []struct {
+		name    string
+		methods []Method
+		wants   []string
+		never   []string
+	}{
+		{
+			name:    "a password auth",
+			methods: []Method{{Kind: app.MethodPassword}},
+			wants:   []string{invites, invitation, sends, "members.Settings.Mail is nil: the auth mails its invitations and address verifications and its sign-up links through the application's sender"},
+		},
+		{
+			name:    "a directory auth whose roles the application gives",
+			methods: []Method{{Kind: app.MethodAzure, Name: "directory", Slot: SlotOne, Authority: app.AuthorityApplication}},
+			wants:   []string{invites, invitation, sends, "members.Settings.Mail is nil: the auth mails its invitations and address verifications through the application's sender"},
+		},
+		{
+			name:    "a directory auth whose roles the directory writes",
+			methods: []Method{{Kind: app.MethodAzure, Name: "directory", Slot: SlotOne, Authority: app.AuthorityDirectory}},
+			wants: []string{
+				"// The auth mails: a signed-in person adds an address and proves it by following the link\n// sent to it.\n",
+				"\t// subject and the first line of the message that confirms an address name it.\n",
+				"\t// Mail sends the auth's mail: the link that verifies an address a person adds.\n",
+				"members.Settings.Mail is nil: the auth mails its address verifications through the application's sender",
+			},
+			never: []string{"mails its invitations", "an administrator invites a person", "first line of an invitation", "the invitation an administrator sends"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			spec := &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "members", Methods: tt.methods}
+			files, err := Files(spec)
+			if err != nil {
+				t.Fatalf("Files(%s) error = %v", spec.Name, err)
+			}
+			auth := string(files[spec.Name+".go"])
+			for _, want := range tt.wants {
+				if !strings.Contains(auth, want) {
+					t.Errorf("%s.go lacks %q", spec.Name, want)
+				}
+			}
+			for _, never := range tt.never {
+				if strings.Contains(auth, never) {
+					t.Errorf("%s.go carries %q: the auth invites nobody", spec.Name, never)
+				}
+			}
+		})
+	}
+}
+
 // TestFiles_noCheckOfItsOwn holds a Google, Microsoft, identity-provider and persona
 // method file to the plain form: its register function hands the registration's
 // settings to the session library and returns nothing, and the file writes no handler:

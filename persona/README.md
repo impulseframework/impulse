@@ -21,7 +21,10 @@ which persona into which environment.
    for the host's issuer, so the deploy identity is the token's verified service account.
 2. The application's login page offers the persona method. The session library's
    generic OpenID Connect method (`github.com/impulseframework/impulse/session/oidc`) sends the browser to
-   the host's authorize endpoint as a public client, with PKCE.
+   the host's authorize endpoint as a public client, with PKCE's S256 proof. A sign-in that
+   sends no code challenge, or asks for the plain proof, by name or by naming no method
+   beside its challenge, is sent back to the application with `invalid_request` before
+   anything is stored.
 3. The host's session middleware runs ahead of the module. A browser with no session goes
    to the host's login page and comes back. The module asks the host whether this person
    may enter this application; a no is the end of it.
@@ -32,10 +35,24 @@ which persona into which environment.
    exchanged once: of two exchanges of one code at the same moment, one gets the tokens
    and the other is refused.
 
+A sign-in belongs to the browser that started it. The authorize endpoint sets a cookie in
+that browser, 32 random bytes that last as long as the request (ten minutes), `HttpOnly`
+and `SameSite=Lax`; the request keeps only the value's SHA-256. Under an https issuer the
+cookie is `__Host-persona-signin-<request id>`, `Secure`, for the path `/` and with no
+`Domain`: a name a browser takes only from the host itself, so a page on another host of
+the same site cannot set it. Under an http issuer, which `AllowInsecureIssuer` admits for
+development, it is `persona-signin-<request id>` on the issuer's path. The picker refuses
+a pick from any other browser, once the host has admitted the person, with "This sign-in
+was started in another browser. Start again from the application." The provider's callback
+hands the code only to the starting browser, and only while the host says it is signed in
+as the person who picked; any other browser gets the answer every browser got before the
+pick, a sign-in not finished. So a link to someone else's sign-in, opened by a person who
+may enter, completes nothing.
+
 ## Mounting it in the host
 
 ```go
-store := spannerstore.New(spannerClient)
+store := spannerstore.New(spannerClient, secretKeys)
 deployers, err := persona.NewGoogleDeployers(ctx)
 if err != nil {
 	return err
@@ -58,15 +75,27 @@ router.Mount("/persona", svc.Handler())
   the host minted when it created an application to the application and the deploy
   identities allowed to register for it; `MayEnter` says whether the signed-in person may
   enter that application's test environments.
-- `Actor` reads the signed-in person from a request. The handler must be mounted under
-  the middleware that starts the host's session; the picker sends a browser without one
-  to `LoginURL` with a `returnUrl` query parameter and expects to be returned there.
+- `Actor` reads the signed-in person from a request. The handler must stay mounted under
+  the middleware that starts the host's session: the picker reads the person, and so does
+  the provider's callback before it hands out a code. The picker sends a browser without
+  a session to `LoginURL` with a `returnUrl` query parameter and expects to be returned
+  there.
 - `Deployers` verifies the bearer token a deploy presents. `GoogleDeployers` accepts the
   identity tokens Google issues to service accounts, with the issuer as the audience.
 - `Expiry` (default seven days) is how long a registration stands without a refresh; a
   redeploy refreshes it, and `Sweep` removes what has lapsed. Run `Sweep` on a schedule.
 - `AllowInsecureIssuer` admits an http issuer and http callback addresses, for local
   development only.
+
+Beside the mounting, the host does two things by hand:
+
+1. It passes its secret keys to `spannerstore.New(client, keys)`: the `resource.SecretKeys`
+   its own resource client is built with (`resource.WithSecretKeys`). The store seals the
+   signing keys under them; a store given none refuses to add a signing key.
+2. It names `spannerstore.SecretHolders()` among its migrate command's `SecretHolders`,
+   beside its own resources' holders, so a retirement of a version of the application
+   secret (`-retire-secret`) writes the signing keys again under the current version. A
+   key left under a version does not open once that version is disabled.
 
 ### The store
 
@@ -76,15 +105,18 @@ next number; the tables are `PersonaRegistrations`, `PersonaRequests`, `PersonaT
 `PersonaKeys` and `PersonaSignIns`. Another store implements `persona.Store`.
 
 The signing keys live in the store so every instance publishes the same key set and
-signs with a key from it. The first key is made once: of two instances that start
-together on an empty store, the store keeps one key and both sign with it. The access
-tokens are encrypted under a key derived from the first signing key, which the store
-keeps for good, so an instance started after a rotation reads the tokens of one started
-before it. `RotateSigningKey` adds a new key; the older ones stay published so tokens
-signed before the rotation still verify. An instance signs with a new key only once it
-has itself held the key for a minute, by which time every instance publishes it,
-whatever their clocks say; an instance that has just started signs with the first key
-for its first minute.
+signs with a key from it. Each is stored sealed under the application secret, as a
+resource of the resource library, and opened under the version it was sealed under. The
+first key is made once: of two instances that start together on an empty store, the
+store keeps one key and both sign with it. The access tokens are encrypted in an
+authenticated form (AES-256-GCM) under a key derived from the first signing key with
+HKDF under persona's own label, which the store keeps for good, so an instance started
+after a rotation reads the tokens of one started before it; a token in the
+unauthenticated form (AES-CFB) is refused. `RotateSigningKey` adds a new key; the older
+ones stay published so tokens signed before the rotation still verify. An instance signs
+with a new key only once it has itself held the key for a minute, by which time every
+instance publishes it, whatever their clocks say; an instance that has just started
+signs with the first key for its first minute.
 
 A lifetime is judged by the clock of the machine that reads it. A sign-in request lasts
 ten minutes and an access token five by the clock of the instance that is asked, and an

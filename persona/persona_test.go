@@ -1,13 +1,24 @@
+//go:build !skipAuth
+
+// The host application in these tests signs in through persona with the session
+// library's real OpenID Connect verifier (oidc.NewVerifier). A skipAuth build replaces
+// that verifier with its simulation, which never asks persona, so the tests run in the
+// builds without the tag.
+
 package persona_test
 
 import (
 	"bytes"
 	"context"
+	"crypto/hkdf"
 	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -25,12 +36,18 @@ import (
 	"github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/persona"
 	"github.com/impulseframework/impulse/persona/spannerstore"
+	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/session/cookie"
 	"github.com/impulseframework/impulse/session/oidc"
 	"github.com/impulseframework/impulse/session/signin"
+	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
 var container *db.SpannerContainer
+
+// secrets are the working keys every store of the tests seals its signing keys with: one
+// version of an application secret of fixed bytes, as a deployment hands the store.
+var secrets *resource.SecretKeys
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
@@ -40,6 +57,10 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	container = sc
+	if secrets, err = resource.NewSecretKeys(map[int][]byte{1: bytes.Repeat([]byte{1}, 32)}); err != nil {
+		fmt.Println(err)
+		os.Exit(2)
+	}
 
 	code := m.Run()
 
@@ -118,6 +139,9 @@ func (c *clock) Advance(d time.Duration) {
 
 type actorKey struct{}
 
+// anotherBrowser is the picker's refusal of a browser that did not start the sign-in.
+const anotherBrowser = "This sign-in was started in another browser. Start again from the application."
+
 // people are the host's users, by the ID its session cookie carries.
 var people = map[string]*persona.Actor{
 	"u-pat": {ID: "u-pat", Name: "Pat Example", Email: "pat@example.com"},
@@ -139,7 +163,7 @@ func newTestHost(ctx context.Context, t *testing.T) *testHost {
 	t.Helper()
 
 	client := newDatabase(ctx, t)
-	th := newHostOn(ctx, t, client, spannerstore.New(client))
+	th := newHostOn(ctx, t, client, spannerstore.New(client, secrets))
 	if th == nil {
 		t.FailNow()
 	}
@@ -171,6 +195,20 @@ func newDatabase(ctx context.Context, t *testing.T) *spanner.Client {
 	return database.Client
 }
 
+// newSecureHost is newTestHost over https: the host serves with a test certificate that its
+// own client trusts, and the issuer is an https one, not admitted as insecure.
+func newSecureHost(ctx context.Context, t *testing.T) *testHost {
+	t.Helper()
+
+	client := newDatabase(ctx, t)
+	th := newHost(ctx, t, client, spannerstore.New(client, secrets), true)
+	if th == nil {
+		t.FailNow()
+	}
+
+	return th
+}
+
 // newHostOn is a host application with the persona sign-in mounted at /persona, over a given
 // store and database: a session cookie naming the person, a login page that sets it, and the
 // service. It may run beside another, so it reports a failure and returns nil rather than
@@ -178,10 +216,23 @@ func newDatabase(ctx context.Context, t *testing.T) *spanner.Client {
 func newHostOn(ctx context.Context, t *testing.T, client *spanner.Client, store persona.Store) *testHost {
 	t.Helper()
 
+	return newHost(ctx, t, client, store, false)
+}
+
+// newHost is newHostOn over http, or over https when secure is true.
+func newHost(ctx context.Context, t *testing.T, client *spanner.Client, store persona.Store, secure bool) *testHost {
+	t.Helper()
+
 	var handler http.Handler
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	serve := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeHTTP(w, r)
-	}))
+	})
+	var server *httptest.Server
+	if secure {
+		server = httptest.NewTLSServer(serve)
+	} else {
+		server = httptest.NewServer(serve)
+	}
 	t.Cleanup(server.Close)
 
 	host := &fakeHost{
@@ -191,7 +242,7 @@ func newHostOn(ctx context.Context, t *testing.T, client *spanner.Client, store 
 	clk := &clock{t: time.Now()}
 	th := &testHost{server: server, issuer: server.URL + "/persona", host: host, clock: clk, db: client}
 	svc, err := persona.New(ctx, host, store, &persona.Config{
-		Issuer: th.issuer, Actor: actorFromContext, LoginURL: "/login", Deployers: fakeDeployers{issuer: th.issuer}, AllowInsecureIssuer: true, Now: clk.Now,
+		Issuer: th.issuer, Actor: actorFromContext, LoginURL: "/login", Deployers: fakeDeployers{issuer: th.issuer}, AllowInsecureIssuer: !secure, Now: clk.Now,
 	})
 	if err != nil {
 		t.Errorf("persona.New() error = %v", err)
@@ -234,7 +285,8 @@ func actorFromContext(r *http.Request) (*persona.Actor, bool) {
 	return a, ok
 }
 
-// browser is a user agent with a cookie jar that stops at the application's callback.
+// browser is a user agent with a cookie jar that stops at the application's callback. It
+// trusts the host's test certificate when the host serves over https.
 type browser struct {
 	t      *testing.T
 	client *http.Client
@@ -248,7 +300,7 @@ func (th *testHost) browser(t *testing.T) *browser {
 		t.Fatalf("cookiejar.New() error = %v", err)
 	}
 
-	return &browser{t: t, client: &http.Client{Jar: jar, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+	return &browser{t: t, client: &http.Client{Transport: th.server.Client().Transport, Jar: jar, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
 		if req.URL.Host == appCallbackHost {
 			return http.ErrUseLastResponse
 		}
@@ -296,6 +348,18 @@ func (b *browser) do(req *http.Request) (resp *http.Response, body string) {
 	}
 
 	return resp, string(raw)
+}
+
+// setCookie puts a cookie in the browser's jar for the host, as a page of another host of the
+// same site, or the browser itself, could have set it.
+func (b *browser) setCookie(th *testHost, ck *http.Cookie) {
+	b.t.Helper()
+
+	u, err := url.Parse(th.server.URL)
+	if err != nil {
+		b.t.Fatalf("url.Parse() error = %v", err)
+	}
+	b.client.Jar.SetCookies(u, []*http.Cookie{ck})
 }
 
 // signInToHost gives the browser the host's session as the person.
@@ -422,7 +486,7 @@ func (th *testHost) call(ctx context.Context, t *testing.T, method, rawURL, toke
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Transport: th.server.Client().Transport}).Do(req)
 	if err != nil {
 		t.Fatalf("http.Client.Do() error = %v", err)
 	}
@@ -515,6 +579,105 @@ func TestSignIn_pickAndHint(t *testing.T) {
 	if keys := th.keyCount(ctx, t); keys != 2 {
 		t.Errorf("key set after a rotation = %d keys, want 2", keys)
 	}
+}
+
+// startInStrangersBrowser starts a sign-in in a browser with no host session, which the walk
+// takes to the host's login page, and returns the sign-in request's ID from the picker's
+// address the login page would return to.
+func (th *testHost) startInStrangersBrowser(ctx context.Context, t *testing.T, options signin.LoginOptions) string {
+	t.Helper()
+
+	authURL, _ := th.application(clientID).begin(ctx, t, options)
+	resp, _ := th.browser(t).get(ctx, authURL)
+	if resp.Request.URL.Path != "/login" {
+		t.Fatalf("the stranger's walk ended at %s, want the host's login page", resp.Request.URL)
+	}
+	id, ok := strings.CutPrefix(resp.Request.URL.Query().Get("returnUrl"), "/persona/pick/")
+	if !ok || id == "" {
+		t.Fatalf("returnUrl = %q, want the picker", resp.Request.URL.Query().Get("returnUrl"))
+	}
+
+	return id
+}
+
+// startAtThePicker starts a sign-in in a browser the host has signed in, which the walk takes
+// to the picker, and returns the sign-in request's ID from the picker's address.
+func (th *testHost) startAtThePicker(ctx context.Context, t *testing.T, b *browser) string {
+	t.Helper()
+
+	authURL, _ := th.application(clientID).begin(ctx, t, signin.LoginOptions{})
+	resp, page := b.get(ctx, authURL)
+	id, ok := strings.CutPrefix(resp.Request.URL.Path, "/persona/pick/")
+	if resp.StatusCode != http.StatusOK || !ok || id == "" {
+		t.Fatalf("the walk ended at %s with %d, want the picker; page:\n%s", resp.Request.URL, resp.StatusCode, page)
+	}
+
+	return id
+}
+
+// assertUntouched holds a sign-in request to not done, and the sign-in log to empty.
+func (th *testHost) assertUntouched(ctx context.Context, t *testing.T, id string) {
+	t.Helper()
+
+	iter := th.db.Single().Query(ctx, spanner.Statement{SQL: "SELECT Done FROM PersonaRequests WHERE Id = @id", Params: map[string]any{"id": id}})
+	defer iter.Stop()
+	row, err := iter.Next()
+	if err != nil {
+		t.Fatalf("reading the sign-in request: %v", err)
+	}
+	var done bool
+	if err := row.Columns(&done); err != nil {
+		t.Fatalf("Row.Columns() error = %v", err)
+	}
+	if done {
+		t.Error("the sign-in request is done, want it untouched")
+	}
+	if n := count(ctx, t, th.db, "SELECT COUNT(*) FROM PersonaSignIns"); n != 0 {
+		t.Errorf("the sign-in log holds %d entries, want none", n)
+	}
+}
+
+// startByHand sends a hand-built authorize request with an S256 challenge, from a client that
+// keeps no cookie and follows no redirect, and returns the sign-in request's ID, read from
+// the picker's address the answer sends the browser to, and the sign-in's cookie it sets.
+func (th *testHost) startByHand(ctx context.Context, t *testing.T) (id string, set *http.Cookie) {
+	t.Helper()
+
+	sum := sha256.Sum256([]byte("a verifier the test never sends"))
+	q := url.Values{
+		"client_id": {clientID}, "redirect_uri": {appCallback}, "response_type": {"code"}, "scope": {"openid profile"},
+		"state": {"s1"}, "nonce": {"n1"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, th.issuer+"/authorize?"+q.Encode(), http.NoBody)
+	if err != nil {
+		t.Fatalf("http.NewRequest() error = %v", err)
+	}
+	bare := &http.Client{Transport: th.server.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := bare.Do(req)
+	if err != nil {
+		t.Fatalf("http.Client.Do() error = %v", err)
+	}
+	_ = resp.Body.Close()
+	loc, err := resp.Location()
+	if err != nil {
+		t.Fatalf("the authorize request answered %d with no address to go to: %v", resp.StatusCode, err)
+	}
+	id, ok := strings.CutPrefix(loc.Path, "/persona/pick/")
+	if !ok || id == "" {
+		t.Fatalf("the authorize request sent the browser to %s, want the picker", loc)
+	}
+	for _, ck := range resp.Cookies() {
+		if strings.Contains(ck.Name, "persona-signin-") {
+			set = ck
+		}
+	}
+	if set == nil {
+		t.Fatalf("the authorize request set no sign-in cookie; it set %v", resp.Cookies())
+	}
+
+	return id, set
 }
 
 // TestSignIn_hostSession proves the picker needs the host's session: a browser without
@@ -752,4 +915,332 @@ func (th *testHost) userinfoEndpoint(ctx context.Context, t *testing.T) string {
 	}
 
 	return doc.UserinfoEndpoint
+}
+
+// TestSignIn_onlyTheStartingBrowser proves a sign-in belongs to the browser that started
+// it. Whoever holds a sign-in's link once could collect its code after an allowed person
+// picked: now a pick is made only in the starting browser, a person told so is told only
+// after the host admits them, and the code goes only to the starting browser while the host
+// says it is signed in as the person who picked. A browser that may not collect the code gets
+// the answer it got before anyone picked.
+func TestSignIn_onlyTheStartingBrowser(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a tester opens a link a stranger's browser started", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		id := th.startInStrangersBrowser(ctx, t, signin.LoginOptions{})
+
+		tester := th.browser(t)
+		tester.signInToHost(ctx, th, "u-pat")
+		resp, page := tester.get(ctx, th.issuer+"/pick/"+id)
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(page, anotherBrowser) {
+			t.Errorf("the tester's picker = %d at %s, want 403 saying %q; page:\n%s", resp.StatusCode, resp.Request.URL, anotherBrowser, page)
+		}
+		th.assertUntouched(ctx, t, id)
+	})
+
+	t.Run("the link names a persona", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		id := th.startInStrangersBrowser(ctx, t, signin.LoginOptions{LoginHint: "navigator"})
+
+		tester := th.browser(t)
+		tester.signInToHost(ctx, th, "u-pat")
+		if resp, page := tester.get(ctx, th.issuer+"/pick/"+id); resp.StatusCode != http.StatusForbidden || !strings.Contains(page, anotherBrowser) {
+			t.Errorf("the tester's hinted link = %d at %s, want 403 saying %q", resp.StatusCode, resp.Request.URL, anotherBrowser)
+		}
+		th.assertUntouched(ctx, t, id)
+	})
+
+	t.Run("a browser with no cookies asks for the code", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		tester := th.browser(t)
+		tester.signInToHost(ctx, th, "u-pat")
+		id := th.startAtThePicker(ctx, t, tester)
+
+		bare := th.browser(t)
+		before, _ := bare.get(ctx, th.issuer+"/authorize/callback?id="+url.QueryEscape(id))
+		resp, _ := tester.post(ctx, th.issuer+"/pick/"+id, url.Values{"login": {"cadet"}})
+		_ = redirectedTo(t, resp)
+		after, _ := bare.get(ctx, th.issuer+"/authorize/callback?id="+url.QueryEscape(id))
+		if before.StatusCode != after.StatusCode || before.Header.Get("Location") != after.Header.Get("Location") {
+			t.Errorf("the callback answered a browser with no cookies %d %q before the pick and %d %q after it, want the same answer",
+				before.StatusCode, before.Header.Get("Location"), after.StatusCode, after.Header.Get("Location"))
+		}
+		for _, answer := range []*http.Response{before, after} {
+			if loc, err := answer.Location(); err == nil && loc.Query().Get("code") != "" {
+				t.Errorf("the callback handed a browser with no cookies a code: %s", loc)
+			}
+		}
+	})
+
+	t.Run("the starting browser signed in as another person", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		tester := th.browser(t)
+		tester.signInToHost(ctx, th, "u-pat")
+		id := th.startAtThePicker(ctx, t, tester)
+		resp, _ := tester.post(ctx, th.issuer+"/pick/"+id, url.Values{"login": {"cadet"}})
+		_ = redirectedTo(t, resp)
+
+		tester.signInToHost(ctx, th, "u-sam")
+		resp, _ = tester.get(ctx, th.issuer+"/authorize/callback?id="+url.QueryEscape(id))
+		if loc, err := resp.Location(); err == nil && loc.Query().Get("code") != "" {
+			t.Errorf("the callback handed the code to the starting browser signed in as another person: %s", loc)
+		}
+	})
+
+	t.Run("a second tester picks for another browser's sign-in", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		tester := th.browser(t)
+		tester.signInToHost(ctx, th, "u-pat")
+		id := th.startAtThePicker(ctx, t, tester)
+
+		second := th.browser(t)
+		second.signInToHost(ctx, th, "u-sam")
+		resp, page := second.post(ctx, th.issuer+"/pick/"+id, url.Values{"login": {"navigator"}})
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(page, anotherBrowser) {
+			t.Errorf("the second tester's pick = %d at %s, want 403 saying %q", resp.StatusCode, resp.Request.URL, anotherBrowser)
+		}
+		th.assertUntouched(ctx, t, id)
+	})
+}
+
+// TestSignIn_cookieOnlyTheHostSets proves the sign-in's cookie, under an https issuer, is one
+// that only the host itself can set in a browser: __Host-persona-signin-<request id>,
+// Secure, for the path "/" and with no Domain. A cookie of the plain name, which a page of
+// another host of the same site can set, starts nothing, and the cookie under the host's
+// own name still lets the starting browser pick. Under an http issuer, where no browser
+// takes the prefix, the cookie keeps its plain name and the issuer's path: Go's cookie jar
+// ignores the prefix's rules, so no other test would see a prefix put there.
+func TestSignIn_cookieOnlyTheHostSets(t *testing.T) {
+	t.Parallel()
+
+	t.Run("an https issuer", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newSecureHost(ctx, t)
+		th.mustRegister(ctx, t)
+		id, set := th.startByHand(ctx, t)
+		want := "__Host-persona-signin-" + id
+		if set.Name != want || set.Path != "/" || !set.Secure || set.Domain != "" || !set.HttpOnly || set.SameSite != http.SameSiteLaxMode {
+			t.Errorf("the sign-in's cookie is %s, want %s with Path=/, Secure, no Domain, HttpOnly and SameSite=Lax", set, want)
+		}
+
+		planted := th.browser(t)
+		planted.signInToHost(ctx, th, "u-pat")
+		planted.setCookie(th, &http.Cookie{Name: "persona-signin-" + id, Value: set.Value, Path: "/"})
+		if resp, page := planted.get(ctx, th.issuer+"/pick/"+id); resp.StatusCode != http.StatusForbidden || !strings.Contains(page, anotherBrowser) {
+			t.Errorf("the picker answered a browser holding the plain name with %d at %s, want 403 saying %q", resp.StatusCode, resp.Request.URL, anotherBrowser)
+		}
+		th.assertUntouched(ctx, t, id)
+
+		starting := th.browser(t)
+		starting.signInToHost(ctx, th, "u-pat")
+		starting.setCookie(th, &http.Cookie{Name: set.Name, Value: set.Value, Path: "/", Secure: true})
+		if resp, page := starting.get(ctx, th.issuer+"/pick/"+id); resp.StatusCode != http.StatusOK || !strings.Contains(page, "Cadet Example") {
+			t.Errorf("the picker answered the browser holding the host's cookie with %d at %s, want the cast; page:\n%s", resp.StatusCode, resp.Request.URL, page)
+		}
+	})
+
+	t.Run("an http issuer", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		th.mustRegister(ctx, t)
+		id, set := th.startByHand(ctx, t)
+		if want := "persona-signin-" + id; set.Name != want || set.Path != "/persona" || set.Secure {
+			t.Errorf("the sign-in's cookie is %s, want %s with Path=/persona and not Secure", set, want)
+		}
+	})
+}
+
+// TestSignIn_onlyTheS256Proof proves a sign-in that sends no code challenge, or asks for the
+// plain PKCE proof, by name or by naming no method beside its challenge, is sent back to the
+// application with invalid_request at once: no sign-in request is stored and no cookie is
+// set.
+func TestSignIn_onlyTheS256Proof(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	th := newTestHost(ctx, t)
+	th.mustRegister(ctx, t)
+
+	const challenge = "a-verifier-sent-as-it-is-with-no-hash-of-it-at-all"
+	for name, proof := range map[string]url.Values{
+		"the plain method": {"code_challenge": {challenge}, "code_challenge_method": {"plain"}},
+		"no method":        {"code_challenge": {challenge}},
+		"no challenge":     {},
+	} {
+		q := url.Values{
+			"client_id": {clientID}, "redirect_uri": {appCallback}, "response_type": {"code"}, "scope": {"openid profile"},
+			"state": {"s1"}, "nonce": {"n1"},
+		}
+		maps.Copy(q, proof)
+		b := th.browser(t)
+		b.signInToHost(ctx, th, "u-pat")
+		resp, _ := b.get(ctx, th.issuer+"/authorize?"+q.Encode())
+		loc, err := resp.Location()
+		if resp.StatusCode != http.StatusFound || err != nil || loc.Host != appCallbackHost || loc.Query().Get("error") != "invalid_request" || loc.Query().Has("code") {
+			t.Errorf("%s: the authorize request ended with %d at %s, want a redirect to the application with invalid_request and no code", name, resp.StatusCode, resp.Request.URL)
+		}
+		for _, ck := range resp.Cookies() {
+			if strings.Contains(ck.Name, "persona-signin-") {
+				t.Errorf("%s: the refused sign-in set the cookie %s, want none", name, ck.Name)
+			}
+		}
+	}
+	if n := count(ctx, t, th.db, "SELECT COUNT(*) FROM PersonaRequests"); n != 0 {
+		t.Errorf("the refused sign-ins stored %d requests, want none", n)
+	}
+}
+
+// failingRequests is a store whose read of a sign-in request fails.
+type failingRequests struct {
+	persona.Store
+}
+
+func (failingRequests) Request(context.Context, string) (*persona.Request, error) {
+	return nil, errors.New("the database said something of its own")
+}
+
+// TestCallback_saysNothingOfTheCause proves the provider's callback, which writes its error
+// to the browser whole, tells the browser nothing of a failure's cause: a store that fails
+// to read the request gets a plain sentence, and an unknown request the sentence that says
+// to start again.
+func TestCallback_saysNothingOfTheCause(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the store fails", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		client := newDatabase(ctx, t)
+		th := newHostOn(ctx, t, client, failingRequests{Store: spannerstore.New(client, secrets)})
+		if th == nil {
+			t.FailNow()
+		}
+		status, body := th.call(ctx, t, http.MethodGet, th.issuer+"/authorize/callback?id=anything", "", nil)
+		if status != http.StatusBadRequest || !strings.Contains(body, "the sign-in request could not be read") {
+			t.Errorf("the callback answered %d %q, want 400 saying the sign-in request could not be read", status, body)
+		}
+		for _, cause := range []string{"something of its own", "persona.Store", "Parent="} {
+			if strings.Contains(body, cause) {
+				t.Errorf("the callback's answer %q holds %q, want no word of the cause", body, cause)
+			}
+		}
+	})
+
+	t.Run("the request is unknown", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		th := newTestHost(ctx, t)
+		status, body := th.call(ctx, t, http.MethodGet, th.issuer+"/authorize/callback?id="+uuid.Must(uuid.NewV4()).String(), "", nil)
+		if status != http.StatusBadRequest || !strings.Contains(body, "unknown or has expired") || strings.Contains(body, "Parent=") {
+			t.Errorf("the callback answered %d %q, want 400 saying the request is unknown or has expired, with no word of the cause", status, body)
+		}
+	})
+}
+
+// TestSignIn_accessTokenForm proves the access token's form and key: the userinfo endpoint
+// answers a token in the authenticated form (AES-256-GCM) under the key derived from the
+// first signing key's PKCS #8 bytes with HKDF-SHA256, salt impulse-persona-v1 and label
+// persona/token-key, and refuses the same token in the unauthenticated form (AES-CFB) under
+// the same key.
+func TestSignIn_accessTokenForm(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	th := newTestHost(ctx, t)
+	th.mustRegister(ctx, t)
+	b := th.browser(t)
+	b.signInToHost(ctx, th, "u-pat")
+	issued := accessTokenOf(ctx, t, th, getCode(ctx, t, th, b))
+	endpoint := th.userinfoEndpoint(ctx, t)
+	if status, _ := th.call(ctx, t, http.MethodGet, endpoint, issued, nil); status != http.StatusOK {
+		t.Fatalf("the userinfo endpoint answered the issued token with %d, want 200", status)
+	}
+
+	var tokenID, subject string
+	if err := th.db.Single().Query(ctx, spanner.NewStatement("SELECT Id, Subject FROM PersonaTokens")).Do(func(r *spanner.Row) error {
+		return r.Columns(&tokenID, &subject)
+	}); err != nil || tokenID == "" {
+		t.Fatalf("reading the issued token's row: %q, %v", tokenID, err)
+	}
+	keys, err := spannerstore.New(th.db, secrets).SigningKeys(ctx)
+	if err != nil || len(keys) == 0 {
+		t.Fatalf("SigningKeys() = %d keys, %v; want the first key", len(keys), err)
+	}
+	first := keys[len(keys)-1]
+	der, err := x509.MarshalPKCS8PrivateKey(first.Key)
+	if err != nil {
+		t.Fatalf("x509.MarshalPKCS8PrivateKey() error = %v", err)
+	}
+	derived, err := hkdf.Key(sha256.New, der, []byte("impulse-persona-v1"), "persona/token-key", 32)
+	if err != nil {
+		t.Fatalf("hkdf.Key() error = %v", err)
+	}
+	key := [32]byte(derived)
+
+	sealed, err := op.NewAES256GCMCrypto(key, first.ID).Encrypt(tokenID + ":" + subject)
+	if err != nil {
+		t.Fatalf("Encrypt() in the authenticated form error = %v", err)
+	}
+	status, answer := th.call(ctx, t, http.MethodGet, endpoint, sealed, nil)
+	var info claims
+	_ = json.Unmarshal([]byte(answer), &info)
+	if status != http.StatusOK || info.Subject != "cadet" {
+		t.Errorf("the userinfo endpoint answered the token sealed under the derived key with %d and subject %q, want 200 and cadet", status, info.Subject)
+	}
+
+	plain, err := op.NewAESCrypto(key).Encrypt(tokenID + ":" + subject)
+	if err != nil {
+		t.Fatalf("Encrypt() in the unauthenticated form error = %v", err)
+	}
+	if status, _ := th.call(ctx, t, http.MethodGet, endpoint, plain, nil); status == http.StatusOK {
+		t.Errorf("the userinfo endpoint answered the token in the unauthenticated form with %d, want a refusal", status)
+	}
+}
+
+// TestSigningKeys_size proves the service makes its signing keys at RSA 3072 bits: the first
+// key, made when the service starts on a store that holds none, and the key a rotation adds.
+func TestSigningKeys_size(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	th := newTestHost(ctx, t)
+	store := spannerstore.New(th.db, secrets)
+
+	for _, step := range []struct {
+		when   string
+		rotate bool
+		keys   int
+	}{
+		{when: "once the service started", keys: 1},
+		{when: "after a rotation", rotate: true, keys: 2},
+	} {
+		if step.rotate {
+			if err := th.svc.RotateSigningKey(ctx); err != nil {
+				t.Fatalf("Service.RotateSigningKey() error = %v", err)
+			}
+		}
+		keys, err := store.SigningKeys(ctx)
+		if err != nil || len(keys) != step.keys {
+			t.Fatalf("%s: SigningKeys() = %d keys, %v; want %d", step.when, len(keys), err, step.keys)
+		}
+		for _, k := range keys {
+			if bits := k.Key.N.BitLen(); bits != 3072 {
+				t.Errorf("%s: the signing key %s is %d bits, want 3072", step.when, k.ID, bits)
+			}
+		}
+	}
 }

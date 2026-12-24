@@ -1,14 +1,7 @@
-import { ResourceMeta, RowWords } from '@impulseframework/resource-angular/types';
+import { articleFor, ResourceMeta, RowWords } from '@impulseframework/resource-angular/types';
 
 /** What was done to a row, as the message after it says. */
 export type RowChange = 'added' | 'saved' | 'deleted';
-
-/** The opening letters of a word that is written with a vowel and said with a consonant ("a user", "a one-time code"). */
-const saidWithConsonant = /^(uni([^nm]|$)|us[aeu]|uti|ute|eu|one|once)/;
-/** The opening letters of a word that is written with an h nobody says ("an hour"). */
-const saidWithVowel = /^(hour|honest|honor|heir)/;
-/** The letters whose names open with a vowel sound, for a word said letter by letter ("an HQ unit", "a URL"). */
-const lettersSaidWithVowel = 'AEFHILMNORSX';
 
 /**
  * The words a resource's rows go by, read off its generated metadata; nothing for a
@@ -16,27 +9,6 @@ const lettersSaidWithVowel = 'AEFHILMNORSX';
  */
 export function rowWordsOf(meta: ResourceMeta | undefined): RowWords | undefined {
   return meta?.rowWords;
-}
-
-/**
- * "a" or "an" for the word that follows, by how the word is said aloud: "a hangar pass",
- * "an assignment", "a user", "an hour", and a first word in capitals letter by letter
- * ("an HQ unit", "a URL").
- */
-export function articleFor(word: string): 'a' | 'an' {
-  const first = word.trim().split(/\s+/)[0] ?? '';
-  if (/^[A-Z]{2,}$/.test(first)) {
-    return lettersSaidWithVowel.includes(first[0]) ? 'an' : 'a';
-  }
-  const lower = first.toLowerCase();
-  if (saidWithVowel.test(lower)) {
-    return 'an';
-  }
-  if (saidWithConsonant.test(lower)) {
-    return 'a';
-  }
-
-  return /^[aeiou]/.test(lower) ? 'an' : 'a';
 }
 
 /**

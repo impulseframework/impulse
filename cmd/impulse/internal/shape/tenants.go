@@ -135,14 +135,14 @@ func ByDirectoryMethods() []authpkg.Method {
 // StartsWithoutPassword is what impulse new says of the first auth of an application
 // that starts from a shape with no password sign-in (NoPassword): why it has none, what
 // stands in its place, and how a development run signs a person in. persona is the
-// login of the persona a development run of Tenant-owned users, by directory, signs its
-// administrator in as.
+// login of the persona the Persona button's development sign-in page lists in an
+// application of Tenant-owned users, by directory.
 func (s Shape) StartsWithoutPassword(auth, persona string) string {
 	if s.Number == directoryRoles {
-		return fmt.Sprintf("The %s auth has no password sign-in and invites no first administrator: the directory gives every role, the Super Administrator's included, so nothing in the application gives one. A development run signs a person in through the simulated directory: the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there.", auth)
+		return fmt.Sprintf("The %s auth has no password sign-in and invites no first administrator: the directory gives every role, the Super Administrator's included, so nothing in the application gives one. In a development run the directory's button opens the development sign-in page, where a typed name signs in holding the roles ticked there, all of them the first time.", auth)
 	}
 
-	return fmt.Sprintf("The %s auth has no password sign-in: every person of a tenant signs in through the tenant's own directory, so a password could enter no tenant. It registers a Google method open to any Google Workspace and a Microsoft method open to any Microsoft Entra tenant, neither with personal accounts, which is how the shape is typically used; another width works, and is your change to what was written. Register the application at both providers before it deploys, since each method needs a client id and secret of its own. The application's own people, its first administrator among them, come by invitation and accept it through either method. The persona method beside them is the sign-in of the test environments, and a development run signs its administrator in through it, as the persona %s.", auth, persona)
+	return fmt.Sprintf("The %s auth has no password sign-in: every person of a tenant signs in through the tenant's own directory, so a password could enter no tenant. It registers a Google method open to any Google Workspace and a Microsoft method open to any Microsoft Entra tenant, neither with personal accounts, which is how the shape is typically used; another width works, and is your change to what was written. Register the application at both providers before it deploys, since each method needs a client id and secret of its own. The application's own people, its first administrator among them, come by invitation and accept it through either method. The persona method beside them is the sign-in of the test environments, and in a development run the Persona button's page lists the persona %s; one click signs in.", auth, persona)
 }
 
 // WritesMethods is what impulse add tenancy says of an auth it writes the methods of

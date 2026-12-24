@@ -7,9 +7,9 @@ import (
 
 // GoogleRegistration is the name the google registration goes under on the Auth: the
 // segment of its login and callback routes (user/google/login), and the connection every
-// link made through its Workspace carries. In development the simulated directory signs
-// it in as APP_GOOGLE_USERNAME, or the shared APP_USERNAME when that is unset, with the
-// groups APP_GOOGLE_ROLES or APP_ROLES name.
+// link made through its Workspace carries. In a development build its button opens the
+// development sign-in page, where a person is picked or a name typed, and a script or a
+// test names the person in the address (user/google/login?as=<person>).
 const GoogleRegistration = "google"
 
 // GoogleSettings is how the application is known to Google for the google
@@ -26,7 +26,7 @@ type GoogleSettings struct {
 	ClientID string
 	// ClientSecret is the OAuth client's secret.
 	ClientSecret string
-	// RedirectURL is the browser-facing callback Google returns the browser to: <base>/<outlet>/api/user/google/callback.
+	// RedirectURL is the browser-facing callback Google returns the browser to: <base>/<the outlet's prefix>/user/google/callback.
 	RedirectURL string
 }
 

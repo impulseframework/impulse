@@ -2,6 +2,7 @@ package persona
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -37,42 +38,68 @@ type storage struct {
 }
 
 // CreateAuthRequest records an authorize request the library validated against the
-// client. A request that forbids interaction (prompt=none) cannot pick a persona and is
-// refused.
+// client, and sets the sign-in's cookie in the browser that made it, whose hash the request
+// keeps: only that browser picks for the sign-in and collects its code. A request that
+// forbids interaction (prompt=none) cannot pick a persona and is refused, and so is one that
+// sends no code challenge, which the token endpoint would refuse in the end since every
+// client is a public one, or whose challenge asks for any proof but S256, the plain one
+// included (no method named means plain): the application is sent back invalid_request
+// before anything is stored.
+// Called outside the handler, with no call to set the cookie on, it is a server error.
 func (s *storage) CreateAuthRequest(ctx context.Context, authReq *oidc.AuthRequest, _ string) (op.AuthRequest, error) {
 	for _, prompt := range authReq.Prompt {
 		if prompt == oidc.PromptNone {
 			return nil, oidc.ErrLoginRequired()
 		}
 	}
+	if authReq.CodeChallenge == "" || authReq.CodeChallengeMethod != oidc.CodeChallengeMethodS256 {
+		return nil, oidc.ErrInvalidRequest().WithDescription("a code_challenge with code_challenge_method S256 is required")
+	}
+	c, ok := callerFrom(ctx)
+	if !ok {
+		return nil, serverError("the sign-in request could not be started", errors.New("persona: the authorize request reached the storage outside Service.Handler"))
+	}
 	id, err := uuid.NewV4()
 	if err != nil {
 		return nil, errors.Wrap(err, "uuid.NewV4()")
 	}
+	hash, err := c.mint(id.String())
+	if err != nil {
+		return nil, serverError("the sign-in request could not be started", err)
+	}
 	req := &Request{
 		ID: id.String(), ClientID: authReq.ClientID, RedirectURI: authReq.RedirectURI, State: authReq.State, Nonce: authReq.Nonce, Scopes: authReq.Scopes,
 		ResponseType: string(authReq.ResponseType), ResponseMode: string(authReq.ResponseMode), CodeChallenge: authReq.CodeChallenge,
-		CodeChallengeMethod: string(authReq.CodeChallengeMethod), LoginHint: authReq.LoginHint, CreatedAt: s.svc.now(),
+		CodeChallengeMethod: string(authReq.CodeChallengeMethod), LoginHint: authReq.LoginHint, BrowserHash: hash, CreatedAt: s.svc.now(),
 	}
 	if err := s.svc.store.CreateRequest(ctx, req); err != nil {
 		return nil, serverError("the sign-in request could not be stored", errors.Wrap(err, "persona.Store.CreateRequest()"))
 	}
 
-	return &authRequest{req}, nil
+	return &authRequest{Request: req}, nil
 }
 
-// AuthRequestByID reads a live sign-in request.
+// AuthRequestByID reads a live sign-in request for the provider's callback, the one caller,
+// which hands out the code of a request that is done. The request is reported not done
+// unless the call comes from the browser that started the sign-in and the host says it is
+// signed in as the person who picked, so any other browser gets the provider's own answer
+// for a sign-in not finished, the answer every browser got before the pick. An error here
+// is written to the browser whole, since the provider has no request to send it back with,
+// so it carries no cause: an unknown request needs none, and a store failure's is logged
+// here.
 func (s *storage) AuthRequestByID(ctx context.Context, id string) (op.AuthRequest, error) {
 	req, err := s.svc.liveRequest(ctx, id)
 	if err != nil {
 		if errors.Is(err, ErrUnknownRequest) {
-			return nil, oidc.ErrInvalidRequest().WithDescription("the sign-in request is unknown or has expired; start the sign-in again").WithParent(err)
+			return nil, oidc.ErrInvalidRequest().WithDescription("the sign-in request is unknown or has expired; start the sign-in again")
 		}
+		slog.ErrorContext(ctx, "persona: the sign-in request could not be read", "error", err)
 
-		return nil, serverError("the sign-in request could not be read", err)
+		return nil, oidc.ErrServerError().WithDescription("the sign-in request could not be read")
 	}
+	c, ok := callerFrom(ctx)
 
-	return &authRequest{req}, nil
+	return &authRequest{Request: req, withheld: !ok || !c.mayCollect(req)}, nil
 }
 
 // AuthRequestByCode reads the live sign-in request a code was issued for.
@@ -89,7 +116,7 @@ func (s *storage) AuthRequestByCode(ctx context.Context, code string) (op.AuthRe
 		return nil, ErrUnknownRequest
 	}
 
-	return &authRequest{req}, nil
+	return &authRequest{Request: req}, nil
 }
 
 // SaveAuthCode records the code issued for a request.
@@ -385,9 +412,11 @@ func (*client) ClockSkew() time.Duration {
 	return 0
 }
 
-// authRequest is a sign-in request as the provider library reads it.
+// authRequest is a sign-in request as the provider library reads it. withheld marks a
+// request read for a call that may not collect its code, which the request reports not done.
 type authRequest struct {
 	*Request
+	withheld bool
 }
 
 func (a *authRequest) GetID() string {
@@ -452,8 +481,10 @@ func (a *authRequest) GetSubject() string {
 	return a.Subject
 }
 
+// Done reports the pick, unless the request was read for a call that may not collect the
+// code.
 func (a *authRequest) Done() bool {
-	return a.Request.Done
+	return a.Request.Done && !a.withheld
 }
 
 // signingKey is a key as the library signs with it.

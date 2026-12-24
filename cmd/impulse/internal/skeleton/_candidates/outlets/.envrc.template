@@ -24,9 +24,14 @@ export GOOGLE_CLOUD_SPANNER_INSTANCE_ID=outlets
 export GOOGLE_CLOUD_SPANNER_DATABASE_NAME=outlets
 # APP_DEFAULT_SESSION_TIMEOUT is the idle timeout of a browser session (default 10m).
 # export APP_DEFAULT_SESSION_TIMEOUT=10m
-# APP_COOKIE_KEY signs session cookies: Base64 of 32+ random bytes. Unset, the process
-# generates an ephemeral key and sessions end when it restarts.
-# export APP_COOKIE_KEY=
+# APP_COOKIE_KEY encrypts and authenticates session cookies: Base64 of at least 32 random
+# bytes. The application refuses to start without it. A deployment generates it. Development
+# makes its own, once for a checkout: the first line below writes 32 random bytes to
+# .app-cookie-key.dev when the file is not there, and the second reads it, so sessions
+# survive a restart. .gitignore keeps the file out of git, and no key is written here.
+# Deleting .app-cookie-key.dev signs everyone out of the development run.
+[ -s .app-cookie-key.dev ] || (umask 077 && head -c 32 /dev/urandom | base64 > .app-cookie-key.dev)
+export APP_COOKIE_KEY="$(cat .app-cookie-key.dev)"
 # APP_SECRET_KEY_1 is version 1 of the application secret, which every stored secret field
 # (conditions:"secret") is encrypted with: Base64 of 32 random bytes. A deployment generates
 # the secret and hands the service every enabled version, each in a variable of its own
@@ -42,8 +47,8 @@ export APP_SECRET_KEY_1="$(cat .app-secret-key.dev)"
 # APP_PUBLIC_URL is the application's address as a browser reaches it, scheme and host with
 # no path: every link the auths mail (an invitation, an address verification, a sign-up)
 # opens the login page under it. The dev proxy here; a deployment sets the served hostname.
-# The console's dev server; the portal's is :4303, so a link the members auth logs opens
-# there once its port is swapped in.
+# The console's dev server, which forwards /portal/ to the portal's (:4303), so a link the
+# members auth logs opens here too.
 export APP_PUBLIC_URL=http://127.0.0.1:4301
 # APP_MAIL_MAILBOX and APP_MAIL_APP_PASSWORD send the auths' mail through the Google Workspace
 # SMTP relay as the mailbox (a no-reply address of the organization's domain, with two-step
@@ -79,16 +84,15 @@ export APP_PUBLIC_URL=http://127.0.0.1:4301
 # The members auth (pkg/auth/members) signs the portal's people in through the directory
 # registration (OpenID Connect against Microsoft Entra, user/directory/login). The
 # Procfile builds with the session library's skipAuth tag, which simulates the directory:
-# every sign-in through it is APP_DIRECTORY_USERNAME, or APP_USERNAME when that is unset
-# (the roles in APP_ROLES are ignored, since the application assigns members their roles),
-# and only the client ID, the tenant id, the administered tenants and the redirect URL are
-# read: the tenant below is a placeholder that is nobody's, since the method validates its
-# organization slot at registration whether or not the directory is simulated. The client
-# ID set below is a placeholder: with none, the method is not registered and the login
-# page has no button for it. Register the application with Microsoft, put its client ID
-# and the rest in (APP_<AUTH>_<REGISTRATION>_*), and drop the tag to use it.
-export APP_USERNAME=client
-export APP_ROLES=
+# the portal's sign-in button opens the development sign-in page, where you pick the
+# client, or type client under Someone else (a script or a test
+# names the person in the address), and only the client ID, the tenant id, the
+# administered tenants and the redirect URL are read: the tenant below is a placeholder
+# that is nobody's, since the method validates its organization slot at registration
+# whether or not the directory is simulated. The client ID set below is a placeholder:
+# with none, the method is not registered and the login page has no button for it.
+# Register the application with Microsoft, put its client ID and the rest in
+# (APP_<AUTH>_<REGISTRATION>_*), and drop the tag to use it.
 export APP_MEMBERS_DIRECTORY_TENANT_ID=00000000-0000-0000-0000-000000000000
 # APP_MEMBERS_DIRECTORY_ADMINISTERED_TENANTS: the tenants the deployment administers, by
 # tenant id, comma-separated, each one the registration admits: a sign-in from one carries

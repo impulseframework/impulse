@@ -85,17 +85,20 @@ func {{.Ident}}() maintenance.Brand {
 }
 {{end}}`))
 
-// server writes the server's package for the brands: the logos and the source.
-func (w *writer) server(roots []*declared) error {
+// server writes the server's package for the brands: the logos and the source. A brand the
+// package's file declared as the command last wrote it, and declares no more since its
+// browser application is gone, is taken back from the maintenance page (withdraw), and the
+// elements taken out of the mains' brands are answered.
+func (w *writer) server(roots []*declared) ([]Withdrawn, error) {
 	brands := make([]serverBrand, 0, len(roots))
 	taken := map[string]string{}
 	for _, r := range roots {
 		ident := identifier(r.Project)
 		if ident == "" {
-			return errors.Newf("the project %q of %s gives the server's package no name to call its brand by: a project is named in letters and digits, starting with a letter", r.Project, path.Join(r.Workspace, "angular.json"))
+			return nil, errors.Newf("the project %q of %s gives the server's package no name to call its brand by: a project is named in letters and digits, starting with a letter", r.Project, path.Join(r.Workspace, "angular.json"))
 		}
 		if other, ok := taken[ident]; ok {
-			return errors.Newf("%s and %s are both the project %s, so the server's package (%s) cannot tell their brands apart: give the two projects different names in their angular.json", other, r.Dir, r.Project, ServerPackage)
+			return nil, errors.Newf("%s and %s are both the project %s, so the server's package (%s) cannot tell their brands apart: give the two projects different names in their angular.json", other, r.Dir, r.Project, ServerPackage)
 		}
 		taken[ident] = r.Dir
 		b := serverBrand{Ident: ident, Var: strings.ToLower(ident[:1]) + ident[1:] + "Logo", Logo: serverLogoFile(r.Project), Name: strconv.Quote(r.declaration.Name), Declaration: r.DeclarationPath()}
@@ -103,26 +106,165 @@ func (w *writer) server(roots []*declared) error {
 		// it is otherwise: it is what the next run tells a changed logo by.
 		stands, err := w.logoStands(r)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		err = w.cut(path.Join(ServerPackage, b.Logo), stands, func() ([]byte, error) {
 			return r.logo.icon(serverLogoSize)
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		brands = append(brands, b)
 	}
 	var source bytes.Buffer
 	if err := serverSource.Execute(&source, brands); err != nil {
-		return errors.Wrap(err, "template.Execute()")
+		return nil, errors.Wrap(err, "template.Execute()")
 	}
 	formatted, err := format.Source(source.Bytes())
 	if err != nil {
-		return errors.Wrap(err, "format.Source()")
+		return nil, errors.Wrap(err, "format.Source()")
+	}
+	gone, err := w.goneBrands(brands)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.put(path.Join(ServerPackage, serverFile), formatted); err != nil {
+		return nil, err
 	}
 
-	return w.put(path.Join(ServerPackage, serverFile), formatted)
+	return w.withdraw(gone, brands)
+}
+
+// goneBrands reads the server's package's file the command wrote last, before it is written
+// again, and lists the brands it declares that the brands now do not: each accessor, a
+// function of no arguments that answers maintenance.Brand, with the logo it embeds. Only
+// that file is read, so a brand a person declared in a file of their own is never one. A
+// file that is not there declares none, and neither does one that does not parse: the file
+// is the command's own, written whole after this, so it is written over as it always was,
+// and what it declared, which cannot be told, is taken back from no main.
+func (w *writer) goneBrands(brands []serverBrand) ([]goneBrand, error) {
+	file := path.Join(ServerPackage, serverFile)
+	data, err := os.ReadFile(w.a.Abs(file))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "os.ReadFile()")
+	}
+	kept := make(map[string]bool, len(brands))
+	for _, b := range brands {
+		kept[b.Ident] = true
+	}
+	var gone []goneBrand
+	if parsed, err := parser.ParseFile(token.NewFileSet(), file, data, parser.ParseComments|parser.SkipObjectResolution); err == nil {
+		embedded := embeddedFiles(parsed)
+		for _, d := range parsed.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Recv != nil || !fd.Name.IsExported() || kept[fd.Name.Name] || !answersBrand(fd) {
+				continue
+			}
+			gone = append(gone, goneBrand{ident: fd.Name.Name, logo: embedded[logoVariable(fd)]})
+		}
+	}
+
+	return gone, nil
+}
+
+// withdraw takes back the brands that are gone. The logo each one embedded is deleted from
+// the server's package, unless a brand of now has a logo of that name. In each site's main,
+// the element of the brands it hands the maintenance page whose value is the call of a gone
+// brand's accessor is taken out; any other element, and any value that is no such call,
+// stays as it is.
+func (w *writer) withdraw(gone []goneBrand, brands []serverBrand) ([]Withdrawn, error) {
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	logos := make(map[string]bool, len(brands))
+	for _, b := range brands {
+		logos[b.Logo] = true
+	}
+	idents := make(map[string]bool, len(gone))
+	for _, g := range gone {
+		idents[g.ident] = true
+		// A logo is a file beside the package's source; a pattern that names anything else
+		// is not the command's to delete.
+		if g.logo == "" || logos[g.logo] || path.Base(g.logo) != g.logo || strings.ContainsAny(g.logo, "*?[") {
+			continue
+		}
+		if err := w.remove(path.Join(ServerPackage, g.logo)); err != nil {
+			return nil, err
+		}
+	}
+	var withdrawn []Withdrawn
+	for _, main := range w.siteMains() {
+		taken, err := w.withdrawFrom(main, idents)
+		if err != nil {
+			return nil, err
+		}
+		withdrawn = append(withdrawn, taken...)
+	}
+
+	return withdrawn, nil
+}
+
+// siteMains are the mains of the application's sites, main.go in each site's directory,
+// as places names them.
+func (w *writer) siteMains() []string {
+	var mains []string
+	profile := w.a.Profile()
+	for i := range profile.Sites {
+		if profile.Sites[i].Generator == nil {
+			continue
+		}
+		if main := path.Join(profile.Sites[i].Dir, "main.go"); !slices.Contains(mains, main) {
+			mains = append(mains, main)
+		}
+	}
+
+	return mains
+}
+
+// withdrawFrom takes the gone brands' elements out of the brands the main hands the
+// maintenance page: each element whose value calls the accessor of a gone brand, by the
+// name the main knows the server's package by.
+func (w *writer) withdrawFrom(main string, gone map[string]bool) ([]Withdrawn, error) {
+	data, err := os.ReadFile(w.a.Abs(main))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "os.ReadFile()")
+	}
+	maintenance, err := app.ImportName(main, data, maintenanceImport)
+	if err != nil {
+		return nil, err
+	}
+	named, err := app.ImportName(main, data, w.a.GoMod.Module.Mod.Path+"/"+ServerPackage)
+	if err != nil {
+		return nil, err
+	}
+	if maintenance == "" || named == "" {
+		return nil, nil
+	}
+	elements, _, err := app.StringKeys(main, data, maintenance+".Brands")
+	if err != nil {
+		return nil, err
+	}
+	var withdrawn []Withdrawn
+	for _, e := range elements {
+		if ident, ok := accessorCalled(e.Value, named); !ok || !gone[ident] {
+			continue
+		}
+		if data, err = app.RemoveStringKey(main, data, maintenance+".Brands", e.Key); err != nil {
+			return nil, err
+		}
+		withdrawn = append(withdrawn, Withdrawn{Main: main, Mount: e.Key, Call: e.Value})
+	}
+	if len(withdrawn) == 0 {
+		return nil, nil
+	}
+
+	return withdrawn, w.put(main, data)
 }
 
 // serverLogoFile is the name a project's logo carries in the server's package:
@@ -208,6 +350,194 @@ func (w *writer) mailName(pkg *app.AuthPackage, r *declared) error {
 	w.left(pkg.Dir, fmt.Sprintf("the %s auth declares no Application constant (Application = \"...\") for the name its mail says, so it was left as it is; hand session.MailSettings the brand's name there (%s.%sName)", pkg.Name, path.Base(ServerPackage), identifier(r.Project)))
 
 	return nil
+}
+
+// places maps each browser application, by its directory, to its place: the main of the
+// site whose program declares the browser outlet that receives the application's
+// generated client (main.go in the site's directory), under / for the site's default
+// outlet, as every starting application hands its default outlet's brand whatever the
+// outlet's mount, and under the outlet's WebApp for another outlet.
+func (w *writer) places(roots []*declared) map[string]place {
+	branded := make(map[string]bool, len(roots))
+	for _, r := range roots {
+		branded[r.Dir] = true
+	}
+	found := map[string]place{}
+	profile := w.a.Profile()
+	for i := range profile.Sites {
+		site := &profile.Sites[i]
+		if site.Generator == nil {
+			continue
+		}
+		main := path.Join(site.Dir, "main.go")
+		outlets := append([]app.Outlet{site.Default}, site.Outlets...)
+		for j := range outlets {
+			o := &outlets[j]
+			if o.WebApp == "" {
+				continue
+			}
+			mount := "/"
+			if j > 0 {
+				mount = path.Join("/", o.WebApp)
+			}
+			for _, t := range site.Generator.TypescriptTargets() {
+				if (j == 0 && t.Outlet != "") || (j > 0 && t.Outlet != o.Name) {
+					continue
+				}
+				if dir := browserAppOf(w.a, t.Dir); branded[dir] {
+					if _, seen := found[dir]; !seen {
+						found[dir] = place{main: main, mount: mount}
+					}
+
+					break
+				}
+			}
+		}
+	}
+
+	return found
+}
+
+// handBrands hands each brand no main serves yet (missing, of roots) to the main that
+// serves its browser application, in the Brands literal that main hands maintenance.Serve,
+// under the application's mount path (places): the element is added where the literal
+// gives the mount none, and its value replaced where it is another brand of the server's
+// package, such as the first site's brand in a main copied from that site's. Anything
+// else is left as it is, with a sentence that says what to hand where; so is a brand whose
+// browser application no outlet serves, and one whose main builds no Brands literal.
+func (w *writer) handBrands(roots, missing []*declared) (served []Served, left []string, err error) {
+	at := w.places(roots)
+	for _, r := range missing {
+		p, ok := at[r.Dir]
+		if !ok {
+			left = append(left, fmt.Sprintf("no main hands the maintenance page the brand of %s: add it to the brands the main serving it gives maintenance.Serve, under its mount path (maintenance.Brands{\"/%s\": %s}, or \"/\" for an application at the root)", r.Dir, r.Project, accessorCall(r)))
+
+			continue
+		}
+		call, sentence, err := w.handBrand(r, p)
+		if err != nil {
+			return nil, nil, err
+		}
+		if sentence != "" {
+			left = append(left, sentence)
+
+			continue
+		}
+		served = append(served, Served{Main: p.main, Mount: p.mount, Call: call, Dir: r.Dir})
+	}
+
+	return served, left, nil
+}
+
+// handBrand hands the brand to the main at its place and answers the call written, or the
+// sentence that says what is left where it wrote nothing.
+func (w *writer) handBrand(r *declared, p place) (call, sentence string, err error) {
+	want := fmt.Sprintf("maintenance.Brands{%q: %s}", p.mount, accessorCall(r))
+	data, err := os.ReadFile(w.a.Abs(p.main))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Sprintf("%s is not there, so nothing hands the maintenance page the brand of %s: add it to the brands the main serving it gives maintenance.Serve (%s)", p.main, r.Dir, want), nil
+	}
+	if err != nil {
+		return "", "", errors.Wrap(err, "os.ReadFile()")
+	}
+	maintenance, err := app.ImportName(p.main, data, maintenanceImport)
+	if err != nil {
+		return "", "", err
+	}
+	value, found := "", false
+	if maintenance != "" {
+		if value, found, err = app.StringKeyValue(p.main, data, maintenance+".Brands", p.mount); err != nil {
+			return "", "", err
+		}
+	}
+	if !found {
+		return "", fmt.Sprintf("%s builds no maintenance.Brands literal, so the brand of %s was not handed to the maintenance page: add it to the brands that main gives maintenance.Serve, under %s (%s)", p.main, r.Dir, p.mount, want), nil
+	}
+	serverPath := w.a.GoMod.Module.Mod.Path + "/" + ServerPackage
+	named, err := app.ImportName(p.main, data, serverPath)
+	if err != nil {
+		return "", "", err
+	}
+	if value != "" && (named == "" || !isAccessorOf(value, named)) {
+		return "", fmt.Sprintf("%s hands the maintenance page %s under %s, which is no brand of %s, so the brand of %s was not handed there: hand it %s under %s", p.main, value, p.mount, ServerPackage, r.Dir, accessorCall(r), p.mount), nil
+	}
+	if named == "" {
+		named = path.Base(ServerPackage)
+	}
+	call = named + "." + identifier(r.Project) + "()"
+	edited, err := app.SetStringKey(p.main, data, maintenance+".Brands", p.mount, call)
+	if err != nil {
+		return "", "", err
+	}
+	if edited, err = app.AddImport(p.main, edited, serverPath); err != nil {
+		return "", "", err
+	}
+
+	return call, "", w.put(p.main, edited)
+}
+
+// goneBrand is a brand the server's package declared as the command last wrote it that no
+// browser application declares now: its accessor, and the logo the variable it hands as the
+// brand's Logo embeds.
+type goneBrand struct {
+	ident, logo string
+}
+
+// answersBrand reports whether the function takes no argument and answers one
+// maintenance.Brand: an accessor of the server's package.
+func answersBrand(fd *ast.FuncDecl) bool {
+	if fd.Type.Params.NumFields() != 0 || fd.Type.Results.NumFields() != 1 {
+		return false
+	}
+	sel, ok := fd.Type.Results.List[0].Type.(*ast.SelectorExpr)
+
+	return ok && sel.Sel.Name == "Brand"
+}
+
+// logoVariable is the variable an accessor hands as the brand's Logo, or empty.
+func logoVariable(fd *ast.FuncDecl) string {
+	var name string
+	ast.Inspect(fd, func(n ast.Node) bool {
+		kv, ok := n.(*ast.KeyValueExpr)
+		if !ok {
+			return name == ""
+		}
+		if key, isIdent := kv.Key.(*ast.Ident); isIdent && key.Name == "Logo" {
+			if value, isIdent := kv.Value.(*ast.Ident); isIdent {
+				name = value.Name
+			}
+		}
+
+		return name == ""
+	})
+
+	return name
+}
+
+// embeddedFiles maps each variable of the file a go:embed line names one file for to that
+// file: consoleLogo to console.png.
+func embeddedFiles(f *ast.File) map[string]string {
+	files := map[string]string{}
+	for _, d := range f.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.VAR || gd.Doc == nil {
+			continue
+		}
+		for _, c := range gd.Doc.List {
+			patterns, isEmbed := strings.CutPrefix(c.Text, "//go:embed ")
+			fields := strings.Fields(patterns)
+			if !isEmbed || len(fields) != 1 {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				if vs, isValue := spec.(*ast.ValueSpec); isValue && len(vs.Names) == 1 {
+					files[vs.Names[0].Name] = fields[0]
+				}
+			}
+		}
+	}
+
+	return files
 }
 
 // applicationLiteral finds an auth package's Application constant, the application's name as
@@ -339,6 +669,54 @@ func unserved(a *app.App, roots []*declared) ([]*declared, error) {
 	}
 
 	return none, nil
+}
+
+// maintenanceImport is the package whose Brands a main hands to the maintenance page.
+const maintenanceImport = "github.com/impulseframework/impulse/resource/maintenance"
+
+// place is where a browser application's brand is handed to the maintenance page: the
+// main of the site that serves the application, and the mount path the brand goes under
+// in the Brands that main hands maintenance.Serve.
+type place struct {
+	main, mount string
+}
+
+// Served is a brand the command handed to the maintenance page: the main it is in, the
+// mount path, the call, and the browser application the brand is of.
+type Served struct {
+	Main, Mount, Call, Dir string
+}
+
+// isAccessorOf reports whether the expression is a call of an accessor of the package the
+// file knows by the name, with no arguments: brand.Console().
+func isAccessorOf(value, pkg string) bool {
+	_, ok := accessorCalled(value, pkg)
+
+	return ok
+}
+
+// accessorCalled is the accessor the expression calls, where it is a call of an accessor
+// of the package the file knows by the name, with no arguments: Console for
+// brand.Console().
+func accessorCalled(value, pkg string) (string, bool) {
+	expr, err := parser.ParseExpr(value)
+	if err != nil {
+		return "", false
+	}
+	call, ok := expr.(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return "", false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || !sel.Sel.IsExported() {
+		return "", false
+	}
+	x, ok := sel.X.(*ast.Ident)
+	if !ok || x.Name != pkg {
+		return "", false
+	}
+
+	return sel.Sel.Name, true
 }
 
 // accessorCall is the call that hands a brand to the maintenance page, as a main writes

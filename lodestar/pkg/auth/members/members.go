@@ -83,8 +83,8 @@ const (
 
 	// DirectoryRegistration is the name the directory is registered under on the Auth:
 	// the segment of its login and callback routes (user/directory/login). In
-	// development the simulated person is the shared APP_USERNAME, since the
-	// registration sets no pair of its own.
+	// development its button opens the development sign-in page, where the person is
+	// picked or typed and the groups they are in ticked.
 	DirectoryRegistration = "directory"
 
 	// Application is the portal's name as the mail the auth sends says it: the name the
@@ -107,8 +107,8 @@ func Roles() access.RoleFile {
 
 // Settings are the auth's environment-derived settings.
 type Settings struct {
-	// CookieKey signs session cookies: a Base64-encoded string of at least 32 bytes of
-	// cryptographically secure random data.
+	// CookieKey encrypts and authenticates session cookies: a Base64-encoded string of at
+	// least 32 bytes of cryptographically secure random data.
 	CookieKey string
 	// SessionTimeout is the idle timeout of a browser session.
 	SessionTimeout time.Duration
@@ -138,9 +138,9 @@ type Settings struct {
 	// directories (app.NewSectorDeclarationReader), which the sign-in rule decides with.
 	// Required; New refuses nil.
 	TenantDeclarations signin.DeclarationReader[*cloudspanner.ReadWriteTransaction]
-	// Mail is how the auth sends its invitations and address verifications: the
-	// configuration's sender, and the portal's login page as an absolute URL, where
-	// every link leads. Required; New refuses a nil sender.
+	// Mail is how the auth sends its address verifications: the configuration's sender,
+	// and the portal's login page as an absolute URL, where every link leads. Required;
+	// New refuses a nil sender.
 	Mail auth.Mail
 }
 
@@ -215,7 +215,8 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 // Identity Groups API with the person's own sign-in token, as far as the configured
 // lookup reaches: the groups they are a direct member of, or with the nested lookup the
 // groups above those too, level by level. Under the session library's skipAuth build
-// tag the lookup is simulated: every sign-in is in the groups APP_ROLES names. The
+// tag the lookup is simulated: every sign-in is in the groups of the roles ticked on the
+// development sign-in page, or named in its address. The
 // lookup's setting is handed to the library as it is written
 // (google.GroupLookupSetting), which refuses a value that is neither when it makes the
 // registration.

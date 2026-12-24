@@ -499,6 +499,8 @@ func commandEnvironment(t *testing.T) {
 	t.Setenv("APP_CREW_OIDC_CONNECTION", "example")
 	t.Setenv("APP_CREW_OIDC_HOSTED_DOMAIN", "example.com")
 	t.Setenv("APP_PUBLIC_URL", "http://lodestar.test")
+	// The data level refuses to open without a session cookie key; any 32 bytes will do.
+	t.Setenv("APP_COOKIE_KEY", "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY=")
 	// No run names a mailbox, and the data level opens without one in development alone,
 	// where the log takes the mail, so the runs say they are in development.
 	t.Setenv("APP_ENVIRONMENT", "development")

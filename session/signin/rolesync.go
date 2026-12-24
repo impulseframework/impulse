@@ -77,6 +77,35 @@ func (r *RoleReconciler) RecognizesAny(ctx context.Context, roleNames []string) 
 	return len(wanted) > 0, nil
 }
 
+// Roles lists the roles the sync can give: the roles that exist in the places it writes
+// a membership (writeScopes), the global partition and every tenant domain. Each name
+// is listed once, compared without regard to case as the sync compares a directory's
+// names, in the spelling the store holds it (the global partition's where the two
+// places spell it differently), and the list is sorted by name. The Super
+// Administrator role is among them where the store holds it. It reads the role catalog
+// and writes nothing; the development sign-in page draws a box for each.
+func (r *RoleReconciler) Roles(ctx context.Context) ([]accesstypes.Role, error) {
+	seen := map[string]bool{}
+	var roles []accesstypes.Role
+	for _, scope := range writeScopes() {
+		held, err := r.manager.RoleNames(ctx, scope)
+		if err != nil {
+			return nil, errors.Wrap(err, "UserRoleManager.RoleNames()")
+		}
+		for _, role := range held {
+			name := util.LowerASCII(string(role))
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			roles = append(roles, role)
+		}
+	}
+	slices.SortFunc(roles, compareRoleNames)
+
+	return roles, nil
+}
+
 // writeScopes returns the places the sync writes a membership: the global
 // partition, where a global role is held, and every tenant domain, where a
 // domain role is held. The sync asks ResolveRole in these two places only and
@@ -195,6 +224,16 @@ func comparePolicyScopes(a, b accesstypes.PolicyScope) int {
 	}
 
 	return cmp.Compare(a.Axis(), b.Axis())
+}
+
+// compareRoleNames orders roles by name without regard to case, and two spellings of one
+// name by their bytes.
+func compareRoleNames(a, b accesstypes.Role) int {
+	if c := cmp.Compare(util.LowerASCII(string(a)), util.LowerASCII(string(b))); c != 0 {
+		return c
+	}
+
+	return cmp.Compare(a, b)
 }
 
 // scopeRank is the position of a kind of place in heldScopes' order.

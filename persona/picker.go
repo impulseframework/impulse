@@ -32,9 +32,15 @@ func failed(err error) *refusal {
 	return &refusal{status: http.StatusInternalServerError, cause: err}
 }
 
+// startedElsewhere is the refusal of a pick made in a browser other than the one that
+// started the sign-in. It is shown only to a person the host admits to the application's
+// test environments.
+var startedElsewhere = &refusal{status: http.StatusForbidden, message: "This sign-in was started in another browser. Start again from the application."}
+
 // pickerPage shows the signed-in person the cast of the application the browser came
 // from, or signs them straight in as the persona the application named. A browser with
-// no session is sent to the host's login page and comes back here.
+// no session is sent to the host's login page and comes back here. A browser other than
+// the one that started the sign-in is refused, once the host has admitted the person.
 func (s *Service) pickerPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	requestID := chi.URLParam(r, "request")
@@ -47,6 +53,11 @@ func (s *Service) pickerPage(w http.ResponseWriter, r *http.Request) {
 	req, reg, app, ref := s.pickable(ctx, requestID, actor)
 	if ref != nil {
 		s.refuse(ctx, w, ref)
+
+		return
+	}
+	if !s.startedHere(r, req) {
+		s.refuse(ctx, w, startedElsewhere)
 
 		return
 	}
@@ -65,7 +76,8 @@ func (s *Service) pickerPage(w http.ResponseWriter, r *http.Request) {
 	s.renderPicker(w, req, reg, app)
 }
 
-// pick signs the person in as the persona the form named.
+// pick signs the person in as the persona the form named, in the browser that started the
+// sign-in alone.
 func (s *Service) pick(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	actor, ok := s.cfg.Actor(r)
@@ -82,6 +94,11 @@ func (s *Service) pick(w http.ResponseWriter, r *http.Request) {
 	req, reg, app, ref := s.pickable(ctx, chi.URLParam(r, "request"), actor)
 	if ref != nil {
 		s.refuse(ctx, w, ref)
+
+		return
+	}
+	if !s.startedHere(r, req) {
+		s.refuse(ctx, w, startedElsewhere)
 
 		return
 	}

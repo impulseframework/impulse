@@ -90,13 +90,40 @@ transaction, PostgreSQL's are not.
 login round trips against `internal/oidctest.FakeIDP`, which signs real RS256 tokens (`NewFakeIDP` serves one issuer at its root, as Google does; `NewFakeEntra` serves discovery per tenant and Microsoft's shared endpoints, whose documents name the issuer with a placeholder; `Rotate` rolls its key over, `Mint` mints a token under any key or algorithm, and `KeyFetches` counts the key set's reads), and,
 for WorkOS, against a fake code exchange. Both build tags are
 tested: the production verifier under the default tag and the `skipAuth` simulator under
-its own. The Google groups lookup has the same split: the Cloud Identity Groups API
-adapter under the default tag and, under `skipAuth`, the simulated directory that answers
-groups from `APP_ROLES`; `google/rolesync_skipAuth_test.go` proves the role sync reads
-those simulated groups as exactly the roles `APP_ROLES` names, so a directory-run Google
-auth can be signed in to in development. A registration's own pair
-(`APP_<NAME>_USERNAME`, `APP_<NAME>_ROLES`) is proven in the same files and in
-`internal/simulated`, so two registrations in one process sign in two people.
+its own. Under `skipAuth` each simulator takes the person and the roles from the pick the
+login route put into the registration's state cookie, and refuses a state cookie that
+names nobody (`no_oidc_cookie`); two logins in one process sign in two people. The Google
+groups lookup has the same split: the Cloud Identity Groups API adapter under the default
+tag and, under `skipAuth`, the simulated directory that answers the groups of the roles
+the address named; `google/rolesync_skipAuth_test.go` proves the role sync reads those
+simulated groups as exactly those roles, so a directory-run Google auth can be signed in
+to in development. The simulation stands in for a package's own verifier alone:
+`auth_configured_verifier_test.go` in the root package proves that the mark follows the
+verifier's type, and that a Google registration given a verifier of another type asks
+Google for the groups in every build.
+
+**The development sign-in** (`internal/e2e`, `auth_development_signin_test.go` under
+`skipAuth` and `auth_development_signin_normal_test.go` without it, on both backends).
+In a development build a provider's button opens the development sign-in page, where a
+developer picks a person or types a name, and a script or a test names the person in the
+login route's address:
+
+    GET <prefix>/user/<registration>/login?as=<person>&roles=<role>,<role>&returnUrl=<path>
+
+`roles` is read only on a registration whose directory gives the roles, and may be
+repeated or hold a list with commas; `sessiontest.Browser.SignInThroughDirectory` builds
+this address. The scenarios prove the page's two lists and its words, that any name is
+signed in by the rules a real sign-in passes, the role boxes and the ticks they remember,
+that a method whose configuration sets a verifier of another type goes to its provider,
+and that nothing is read from the environment. Two shapes of Auth carry them, since a
+registration whose directory gives the roles stands alone on its Auth. Without the tag
+the login route answers its redirect to the provider whatever `as` and `roles` hold, and
+sets no cookie beside the state cookie. Not covered: a person linked under a name other
+than their account's username. A simulated verifier derives who the provider says a
+person is from the name it is given, and a person's button gives the account's username,
+so an account first reached by typing another name that matched it (its address, on
+Google) is linked under that name, and its button then presents another; typing the first
+name again signs them in.
 
 ## Conventions
 

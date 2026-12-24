@@ -43,6 +43,10 @@ type UserRoleManager interface {
 	// role or a custom role created in every domain. Not found is (“”, false,
 	// nil); two roles differing only in case with no exact match is an error.
 	ResolveRole(ctx context.Context, scope accesstypes.PolicyScope, name string) (accesstypes.Role, bool, error)
+	// RoleNames lists the roles that exist in the place, each once, in the spelling the
+	// store holds it: the roles ResolveRole finds there. The development sign-in page
+	// draws a box for each role of the places the sync writes (RoleReconciler.Roles).
+	RoleNames(ctx context.Context, scope accesstypes.PolicyScope) ([]accesstypes.Role, error)
 	// AddUserRoles writes the user's membership in the roles, held in the place.
 	AddUserRoles(ctx context.Context, scope accesstypes.PolicyScope, user accesstypes.User, roles ...accesstypes.Role) error
 	// DeleteUserRoles removes the user's membership in the roles held in the place.

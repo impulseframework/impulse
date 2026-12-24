@@ -46,22 +46,24 @@ var (
 
 // signsInAsDeveloped starts the application's Go side the way a development run does,
 // without direnv and without overmind, and signs a person in through the registration the
-// way the login page does: the development environment is the template with free ports;
-// the processes are the Procfile's that run no package manager (the emulators and the
-// server, which bootstraps and then serves); the browser goes to the registration's login
-// route, follows the simulated directory to the development callback, which the browser
-// project's proxy forwards to the server, and completes the code step where the sign-in
-// waits for one, with the code the development mail driver wrote to the server's output.
-// The session is then the username's, and the person's permission digest answers. Every
-// process ends with the test, and nothing the auth mailed reaches the test's output.
-func signsInAsDeveloped(t *testing.T, made *authoredApplication, registration, username string) {
+// way the development sign-in page does: the development environment is the template
+// with free ports; the processes are the Procfile's that run no package manager (the
+// emulators and the server, which bootstraps and then serves); the browser goes to the
+// registration's login route with the person, and the roles where the directory gives
+// them, named in the address, follows the simulated directory to the development
+// callback, which the browser project's proxy forwards to the server, and completes the
+// code step where the sign-in waits for one, with the code the development mail driver
+// wrote to the server's output. The session is then the username's, and the person's
+// permission digest answers. Every process ends with the test, and nothing the auth
+// mailed reaches the test's output.
+func signsInAsDeveloped(t *testing.T, made *authoredApplication, registration, username string, roles ...string) {
 	t.Helper()
 
 	env, ports := developmentEnv(t, made)
 	run := startDevelopment(t, made, env, ports)
 	run.awaitListening(t, ports.server)
 	b := newDevBrowser(t, made, run, ports.server)
-	b.signIn(registration, username)
+	b.signIn(registration, username, roles)
 	if sess := b.session(); !sess.Authenticated || sess.Username != username {
 		t.Fatalf("a development run signed in through the %s registration: the session is %+v, want authenticated as %s", registration, sess, username)
 	}
@@ -503,17 +505,22 @@ func (b *devBrowser) do(method, target string, body []byte) (status int, respBod
 	return resp.StatusCode, respBody, resp.Header.Get("Location")
 }
 
-// signIn signs the username in through the registration as the login page does: the
-// login route, the development callback the simulated directory sends the browser to, at
-// the server's port as the browser project's proxy forwards it, and the code step where
-// the sign-in waits for one.
-func (b *devBrowser) signIn(registration, username string) {
+// signIn signs the username in through the registration as the development sign-in page
+// does: the login route with the person named in its address, and the roles where any
+// are given (a registration whose directory gives the roles), the development callback
+// the simulated directory sends the browser to, at the server's port as the browser
+// project's proxy forwards it, and the code step where the sign-in waits for one.
+func (b *devBrowser) signIn(registration, username string, roles []string) {
 	b.t.Helper()
 
 	if status, body, _ := b.do(http.MethodGet, "/api/user/session", nil); status != http.StatusOK {
 		b.t.Fatalf("GET /api/user/session: status %d: %s", status, body)
 	}
-	login := "/api/user/" + registration + "/login?returnUrl=%2F"
+	query := url.Values{"as": {username}, "returnUrl": {"/"}}
+	if len(roles) > 0 {
+		query.Set("roles", strings.Join(roles, ","))
+	}
+	login := "/api/user/" + registration + "/login?" + query.Encode()
 	status, _, location := b.do(http.MethodGet, login, nil)
 	if status != http.StatusFound {
 		b.t.Fatalf("GET %s: status %d, want %d to the development callback", login, status, http.StatusFound)

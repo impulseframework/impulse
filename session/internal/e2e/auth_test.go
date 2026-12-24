@@ -622,6 +622,16 @@ func (b *browser) location(ctx context.Context, path string) *url.URL {
 	return loc
 }
 
+// cookieNames are the names of the cookies b holds for path.
+func (b *browser) cookieNames(path string) []string {
+	var names []string
+	for _, c := range b.client.Jar.Cookies(b.base.ResolveReference(&url.URL{Path: path})) {
+		names = append(names, c.Name)
+	}
+
+	return names
+}
+
 // workOSSignIn runs a WorkOS round trip for the upstream identity idpID of the Lakeside
 // connection and returns where the callback sent the browser.
 func (b *browser) workOSSignIn(ctx context.Context, idp *fakeWorkOS, returnURL, idpID, email string) *url.URL {

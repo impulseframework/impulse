@@ -1,5 +1,7 @@
 // Package spannerstore keeps the persona sign-in's state in the host application's
 // Spanner database, in the tables the migration under schema/spanner/migrations creates.
+// The signing keys are stored sealed under the application secret, as a resource of the
+// resource library (internal/personaresources).
 package spannerstore
 
 import (
@@ -14,6 +16,8 @@ import (
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/internal/spannertxn"
 	"github.com/impulseframework/impulse/persona"
+	"github.com/impulseframework/impulse/persona/spannerstore/internal/personaresources"
+	"github.com/impulseframework/impulse/resource"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 )
@@ -22,7 +26,6 @@ const (
 	registrations = "PersonaRegistrations"
 	requests      = "PersonaRequests"
 	tokens        = "PersonaTokens"
-	keys          = "PersonaKeys"
 	signIns       = "PersonaSignIns"
 )
 
@@ -37,11 +40,19 @@ var _ persona.Store = &Store{}
 // library runs does.
 type Store struct {
 	client *spanner.Client
+	// resources writes the signing keys, sealing each under the secret keys.
+	resources *resource.SpannerClient
+	// keys open the signing keys the store reads.
+	keys *resource.SecretKeys
 }
 
-// New returns the store over the database client, which the host hands it.
-func New(client *spanner.Client) *Store {
-	return &Store{client: client}
+// New returns the store over the database client and the application's secret keys, which
+// the host hands it: the keys its resource client is built with (resource.WithSecretKeys).
+// The signing keys are sealed under them. A store handed none serves everything but the
+// signing keys: the resource library refuses its first key write, in words that name
+// resource.WithSecretKeys.
+func New(client *spanner.Client, keys *resource.SecretKeys) *Store {
+	return &Store{client: client, resources: resource.NewSpannerClient(client, resource.WithSecretKeys(keys)), keys: keys}
 }
 
 // registrationRow is a PersonaRegistrations row.
@@ -124,6 +135,7 @@ type requestRow struct {
 	CodeChallenge       string             `spanner:"CodeChallenge"`
 	CodeChallengeMethod string             `spanner:"CodeChallengeMethod"`
 	LoginHint           string             `spanner:"LoginHint"`
+	BrowserHash         string             `spanner:"BrowserHash"`
 	Subject             string             `spanner:"Subject"`
 	ActorID             string             `spanner:"ActorId"`
 	Done                bool               `spanner:"Done"`
@@ -137,7 +149,7 @@ func (r *requestRow) request() *persona.Request {
 	req := &persona.Request{
 		ID: r.ID, ClientID: r.ClientID, RedirectURI: r.RedirectURI, State: r.State, Nonce: r.Nonce, Scopes: r.Scopes,
 		ResponseType: r.ResponseType, ResponseMode: r.ResponseMode, CodeChallenge: r.CodeChallenge, CodeChallengeMethod: r.CodeChallengeMethod,
-		LoginHint: r.LoginHint, Subject: r.Subject, ActorID: r.ActorID, Done: r.Done, CreatedAt: r.CreatedAt,
+		LoginHint: r.LoginHint, BrowserHash: r.BrowserHash, Subject: r.Subject, ActorID: r.ActorID, Done: r.Done, CreatedAt: r.CreatedAt,
 	}
 	if r.AuthTime.Valid {
 		req.AuthTime = r.AuthTime.Time
@@ -154,7 +166,7 @@ func (s *Store) CreateRequest(ctx context.Context, req *persona.Request) error {
 	row := &requestRow{
 		ID: req.ID, ClientID: req.ClientID, RedirectURI: req.RedirectURI, State: req.State, Nonce: req.Nonce, Scopes: req.Scopes,
 		ResponseType: req.ResponseType, ResponseMode: req.ResponseMode, CodeChallenge: req.CodeChallenge, CodeChallengeMethod: req.CodeChallengeMethod,
-		LoginHint: req.LoginHint, Subject: req.Subject, ActorID: req.ActorID, Done: req.Done, CreatedAt: req.CreatedAt,
+		LoginHint: req.LoginHint, BrowserHash: req.BrowserHash, Subject: req.Subject, ActorID: req.ActorID, Done: req.Done, CreatedAt: req.CreatedAt,
 		AuthTime: spanner.NullTime{Time: req.AuthTime, Valid: !req.AuthTime.IsZero()},
 		Code:     spanner.NullString{StringVal: req.Code, Valid: req.Code != ""},
 	}
@@ -317,15 +329,11 @@ func (s *Store) ExpireTokens(ctx context.Context, before time.Time) (int64, erro
 	return s.deleteWhere(ctx, "DELETE FROM PersonaTokens WHERE ExpiresAt < @before", before)
 }
 
-// keyRow is a PersonaKeys row: the private key as PKCS #8 PEM.
-type keyRow struct {
-	ID         string    `spanner:"Id"`
-	PrivateKey string    `spanner:"PrivateKey"`
-	CreatedAt  time.Time `spanner:"CreatedAt"`
-	Position   int64     `spanner:"Position"`
-}
-
-// SigningKeys reads the signing keys, newest first.
+// SigningKeys reads the signing keys, newest first, each opened under the version of the
+// application secret it was sealed under. A key is only read here, never written again
+// under the current version (OpenPrivateKey, not OpenPrivateKeyIn): a release still
+// serving mid-rotation, without the newest version, keeps opening it. A retirement
+// writes the keys again (SecretHolders).
 func (s *Store) SigningKeys(ctx context.Context) ([]*persona.SigningKey, error) {
 	iter := s.client.Single().Query(ctx, spanner.Statement{SQL: "SELECT * FROM PersonaKeys ORDER BY Position DESC"})
 	defer iter.Stop()
@@ -338,11 +346,15 @@ func (s *Store) SigningKeys(ctx context.Context) ([]*persona.SigningKey, error) 
 		if err != nil {
 			return nil, errors.Wrap(err, "spanner.RowIterator.Next()")
 		}
-		var r keyRow
+		var r personaresources.PersonaKey
 		if err := row.ToStruct(&r); err != nil {
 			return nil, errors.Wrap(err, "spanner.Row.ToStruct()")
 		}
-		key, err := decodeKey(r.PrivateKey)
+		encoded, err := r.OpenPrivateKey(s.keys)
+		if err != nil {
+			return nil, errors.Wrapf(err, "the signing key %s does not open", r.ID)
+		}
+		key, err := decodeKey(encoded)
 		if err != nil {
 			return nil, err
 		}
@@ -350,15 +362,16 @@ func (s *Store) SigningKeys(ctx context.Context) ([]*persona.SigningKey, error) 
 	}
 }
 
-// AddSigningKey adds a signing key at the next position: the highest is read in the
-// transaction that inserts, so two keys added at the same moment take two positions.
+// AddSigningKey adds a signing key at the next position, sealed under the current version
+// of the application secret: the highest position is read in the transaction that inserts,
+// so two keys added at the same moment take two positions.
 func (s *Store) AddSigningKey(ctx context.Context, key *persona.SigningKey) error {
 	encoded, err := encodeKey(key.Key)
 	if err != nil {
 		return err
 	}
-	_, err = spannertxn.Serializable(ctx, s.client, func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
-		iter := txn.Query(ctx, spanner.Statement{SQL: "SELECT MAX(Position) FROM PersonaKeys"})
+	err = s.resources.ExecuteFunc(ctx, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+		iter := txn.SpannerReadOnlyTransaction().Query(ctx, spanner.Statement{SQL: "SELECT MAX(Position) FROM PersonaKeys"})
 		defer iter.Stop()
 		row, err := iter.Next()
 		if err != nil {
@@ -368,33 +381,26 @@ func (s *Store) AddSigningKey(ctx context.Context, key *persona.SigningKey) erro
 		if err := row.Columns(&highest); err != nil {
 			return errors.Wrap(err, "spanner.Row.Columns()")
 		}
-		m, err := spanner.InsertStruct(keys, &keyRow{ID: key.ID, PrivateKey: encoded, CreatedAt: key.CreatedAt, Position: highest.Int64 + 1})
-		if err != nil {
-			return errors.Wrap(err, "spanner.InsertStruct()")
-		}
 
-		return txn.BufferWrite([]*spanner.Mutation{m})
+		return bufferKey(ctx, txn, key, encoded, highest.Int64+1)
 	})
 	if err != nil {
-		return errors.Wrap(err, "spannertxn.Serializable()")
+		return errors.Wrap(err, "resource.SpannerClient.ExecuteFunc()")
 	}
 
 	return nil
 }
 
-// AddFirstSigningKey adds the key when the store holds none: the table is read in the
-// transaction that inserts, so two first keys made at the same moment leave one.
+// AddFirstSigningKey adds the key when the store holds none, sealed under the current
+// version of the application secret: the table is read in the transaction that inserts,
+// so two first keys made at the same moment leave one.
 func (s *Store) AddFirstSigningKey(ctx context.Context, key *persona.SigningKey) error {
 	encoded, err := encodeKey(key.Key)
 	if err != nil {
 		return err
 	}
-	m, err := spanner.InsertStruct(keys, &keyRow{ID: key.ID, PrivateKey: encoded, CreatedAt: key.CreatedAt, Position: 1})
-	if err != nil {
-		return errors.Wrap(err, "spanner.InsertStruct()")
-	}
-	_, err = spannertxn.Serializable(ctx, s.client, func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
-		iter := txn.Query(ctx, spanner.Statement{SQL: "SELECT Id FROM PersonaKeys LIMIT 1"})
+	err = s.resources.ExecuteFunc(ctx, func(ctx context.Context, txn resource.ReadWriteTransaction) error {
+		iter := txn.SpannerReadOnlyTransaction().Query(ctx, spanner.Statement{SQL: "SELECT Id FROM PersonaKeys LIMIT 1"})
 		defer iter.Stop()
 		if _, err := iter.Next(); !errors.Is(err, iterator.Done) {
 			if err != nil {
@@ -404,10 +410,10 @@ func (s *Store) AddFirstSigningKey(ctx context.Context, key *persona.SigningKey)
 			return nil
 		}
 
-		return txn.BufferWrite([]*spanner.Mutation{m})
+		return bufferKey(ctx, txn, key, encoded, 1)
 	})
 	if err != nil {
-		return errors.Wrap(err, "spannertxn.Serializable()")
+		return errors.Wrap(err, "resource.SpannerClient.ExecuteFunc()")
 	}
 
 	return nil
@@ -487,6 +493,25 @@ func (s *Store) deleteWhere(ctx context.Context, sql string, before time.Time) (
 	}
 
 	return count, nil
+}
+
+// SecretHolders are the store's resources that hold a secret: the signing keys. The host
+// names them among its migrate command's SecretHolders, so a retirement of a version of
+// the application secret writes the keys again under the current version; a key sealed
+// under a version that was then disabled does not open.
+func SecretHolders() []resource.SecretHolder {
+	return personaresources.SecretHolders()
+}
+
+// bufferKey buffers the insert of a signing key at a position through the generated create
+// patch, which seals the private key's PEM under the transaction's secret keys.
+func bufferKey(ctx context.Context, txn resource.ReadWriteTransaction, key *persona.SigningKey, encoded string, position int64) error {
+	patch := personaresources.NewPersonaKeyCreatePatch(key.ID).SetPrivateKey(encoded).SetCreatedAt(key.CreatedAt).SetPosition(position)
+	if err := patch.Buffer(ctx, txn); err != nil {
+		return errors.Wrap(err, "personaresources.PersonaKeyCreatePatch.Buffer()")
+	}
+
+	return nil
 }
 
 // encodeKey writes a private key as PKCS #8 PEM.

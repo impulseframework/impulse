@@ -449,6 +449,8 @@ func emulators(t *testing.T) {
 	// and opens the live service, required, over the Firestore emulator.
 	t.Setenv("APP_SERVICE_NAME", serviceName)
 	t.Setenv("APP_PUBLIC_URL", "http://outlets.test")
+	// The data level refuses to open without a session cookie key; any 32 bytes will do.
+	t.Setenv("APP_COOKIE_KEY", "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY=")
 	t.Setenv("FIRESTORE_EMULATOR_HOST", firestoreEmulator.Host())
 	// The data level constructs the members auth, whose directory method is registered
 	// only where its client ID is set, and then validates its organization slot at

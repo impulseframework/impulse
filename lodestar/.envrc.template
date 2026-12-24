@@ -24,9 +24,14 @@ export GOOGLE_CLOUD_SPANNER_INSTANCE_ID=lodestar
 export GOOGLE_CLOUD_SPANNER_DATABASE_NAME=lodestar
 # APP_DEFAULT_SESSION_TIMEOUT is the idle timeout of a browser session (default 10m).
 # export APP_DEFAULT_SESSION_TIMEOUT=10m
-# APP_COOKIE_KEY signs session cookies: Base64 of 32+ random bytes. Unset, the process
-# generates an ephemeral key and sessions end when it restarts.
-# export APP_COOKIE_KEY=
+# APP_COOKIE_KEY encrypts and authenticates session cookies: Base64 of at least 32 random
+# bytes. The application refuses to start without it. A deployment generates it. Development
+# makes its own, once for a checkout: the first line below writes 32 random bytes to
+# .app-cookie-key.dev when the file is not there, and the second reads it, so sessions
+# survive a restart. .gitignore keeps the file out of git, and no key is written here.
+# Deleting .app-cookie-key.dev signs everyone out of the development run.
+[ -s .app-cookie-key.dev ] || (umask 077 && head -c 32 /dev/urandom | base64 > .app-cookie-key.dev)
+export APP_COOKIE_KEY="$(cat .app-cookie-key.dev)"
 # APP_SECRET_KEY_1 is version 1 of the application secret, which every stored secret field
 # (conditions:"secret": a ship's transponder key) is encrypted with: Base64 of 32 random
 # bytes. A deployment generates the secret and hands the service every enabled version, each
@@ -101,17 +106,21 @@ export OVERMIND_NO_PORT=1
 
 # --- the Google directories the two auths sign people in through ---
 # The Procfile builds with the session library's skipAuth tag, which simulates every
-# directory: a login through one is the person the environment names for its
-# registration, and only the redirect URL, the hosted domain, and the group prefix below
-# are read. Each directory's client ID below is a placeholder: with none, its sign-ins are
-# not registered and the login page has no button for them. Register the application in
-# a directory, put its client ID and the rest in, and drop the tag to use one.
+# directory: a provider's button opens the development sign-in page, which lists the
+# people who have signed in with that button and those who have signed in through no
+# provider, and takes a name typed under Someone else; a script or a test names the person
+# in the address (walkthrough.sh does). Only the redirect URL, the hosted domain, and the
+# group prefix below are read. Each directory's client ID below is a placeholder: with
+# none, its sign-ins are not registered and the login page has no button for them.
+# Register the application in a directory, put its client ID and the rest in, and drop the
+# tag to use one.
 #
-# The members auth's directory (pkg/auth/members), registered as "directory": every
-# simulated login through it is APP_USERNAME, in the groups APP_ROLES names, since the
-# registration sets no pair of its own.
-export APP_USERNAME=client
-export APP_ROLES=ClientPortal,ClientAccount
+# The members auth's directory (pkg/auth/members), registered as "directory": the portal's
+# company directory button. Its page also shows a box for each of the members' roles,
+# every one ticked the first time and as they were left after that, and whoever signs in
+# holds the ticked roles and no others, as a real sign-in holds the directory's groups.
+# Client Cleo is client: pick her, or type client under Someone else, with only
+# ClientPortal and ClientAccount ticked.
 # APP_MEMBERS_OIDC_CLIENT_ID is the OAuth client's id. An empty one leaves the members'
 # sign-in unregistered, so the simulated directory needs a placeholder.
 export APP_MEMBERS_OIDC_CLIENT_ID=members-dev
@@ -135,8 +144,8 @@ export APP_MEMBERS_OIDC_HOSTED_DOMAIN=example.com
 # fleet does not administer leaves it unset.
 export APP_MEMBERS_OIDC_ADMINISTERED=true
 # APP_MEMBERS_OIDC_GROUP_PREFIX names the Google Groups that carry roles: <prefix><role>@<domain>
-# assigns <role>. Read under the simulated directory too (APP_ROLES stand in for the groups),
-# so it is set in development.
+# assigns <role>. Read under the simulated directory too (the roles ticked on the development
+# sign-in page stand in for the groups), so it is set in development.
 export APP_MEMBERS_OIDC_GROUP_PREFIX=members-
 # APP_MEMBERS_OIDC_GROUP_LOOKUP is how far the groups lookup reaches: direct (the default when
 # unset) reads the groups the person is a direct member of; nested climbs from those to the
@@ -145,14 +154,12 @@ export APP_MEMBERS_OIDC_GROUP_PREFIX=members-
 # export APP_MEMBERS_OIDC_GROUP_LOOKUP=direct
 #
 # The crew auth's directory (pkg/auth/crew), the second way into the console beside the
-# password, registered as "google": every simulated login through it is
-# APP_GOOGLE_USERNAME (the registration's own setting, so the console's Google sign-in
-# and the portal's client are two people). The crew's roles are the application's on
-# every method, so the simulated directory names no groups here. The login is one that is
-# on no manifest: a Google sign-in provisions the person under the verified email, holding
-# nothing, and a name a password persona already holds would hold the sign-in for that
-# persona's password instead.
-export APP_GOOGLE_USERNAME=navigator
+# password, registered as "google": the console's Lodestar button. The crew's roles are the
+# application's on every method, so its page shows no boxes. Navigator Nova is navigator,
+# a login on no manifest: type navigator under Someone else the first time; after that she
+# is listed. A Google sign-in provisions a name on no manifest under the verified email,
+# holding nothing, and a name a password persona already holds waits for that persona's
+# password instead.
 # APP_CREW_OIDC_CLIENT_ID is the OAuth client's id, which the sign-up registration shares.
 # An empty one leaves both of the crew's Google sign-ins unregistered, so the simulated
 # directory needs a placeholder.
@@ -173,9 +180,9 @@ export APP_CREW_OIDC_ADMINISTERED=true
 # The crew auth's sign-up registration, the third way into the console: any Google account,
 # open sign-up, no roles (the application is the authority), for a person on no manifest and
 # in no directory, whose one way to a sector is to chart their own (Sectors declares
-# @tenant(creation: both)). Every simulated login through it is APP_SIGN_UP_USERNAME, a
-# name on no manifest; the client is the directory's and the callback is its own.
-export APP_SIGN_UP_USERNAME=pioneer
+# @tenant(creation: both)). The console's Google button opens its page: the pioneer is
+# pioneer, a name on no manifest, typed under Someone else once the governor has opened the
+# registration to sign-up. The client is the directory's and the callback is its own.
 export APP_CREW_SIGN_UP_REDIRECT_URL=http://127.0.0.1:4300/console/api/user/sign-up/callback
 #
 # The crew auth's persona registration, the sign-in of the test environments: the persona
@@ -183,10 +190,10 @@ export APP_CREW_SIGN_UP_REDIRECT_URL=http://127.0.0.1:4300/console/api/user/sign
 # they pick, with its roles. The method is registered where APP_CREW_PERSONA_ISSUER is set
 # and nowhere else; deployed, bedrock sets it in a pull-request environment and the first
 # environment alone, from the placement's persona block, and derives the client ID and the
-# callback. Here the simulated provider stands in: every sign-in through it is
-# APP_PERSONA_USERNAME, a login of the cast, whose accounts the bootstrap seeds after the
-# demo logins.
-export APP_PERSONA_USERNAME=rookie
+# callback. Here the simulated provider stands in: the console's Persona button opens the
+# development sign-in page, where a login of the cast (hq, warden, rookie, whose accounts
+# the bootstrap seeds after the demo logins) is picked from the page's lists or typed
+# under Someone else.
 export APP_CREW_PERSONA_ISSUER=https://persona.example.com
 export APP_CREW_PERSONA_CLIENT_ID=lodestar-dev
 export APP_CREW_PERSONA_REDIRECT_URL=http://127.0.0.1:4300/console/api/user/persona/callback

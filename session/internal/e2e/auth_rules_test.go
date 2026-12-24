@@ -121,6 +121,12 @@ func (r rolesNeverAsked) ResolveRole(context.Context, accesstypes.PolicyScope, s
 	return "", false, nil
 }
 
+func (r rolesNeverAsked) RoleNames(context.Context, accesstypes.PolicyScope) ([]accesstypes.Role, error) {
+	r.t.Error("the role store was asked for the roles of a place, want the sign-in refused first")
+
+	return nil, nil
+}
+
 func (r rolesNeverAsked) AddUserRoles(context.Context, accesstypes.PolicyScope, accesstypes.User, ...accesstypes.Role) error {
 	r.t.Error("the role store was asked to add roles, want the sign-in refused first")
 

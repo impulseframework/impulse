@@ -984,3 +984,177 @@ func TestConstructionReads(t *testing.T) {
 		t.Errorf("DeclaresLocal(New, cfg) = %v, %v, want true", declares, err)
 	}
 }
+
+// brandsMain is a main that hands the maintenance page its brands by mount path, as the
+// starting applications write it.
+const brandsMain = "package main\n\nfunc main() {\n\tserver.Main(maintenance.Brands{\"/\": brand.Console(), \"/portal\": brand.Portal()}, open)\n}\n"
+
+func TestStringKeyValue(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, src, key string
+		want           string
+		wantFound      bool
+	}{
+		{name: "a key the literal gives", src: brandsMain, key: "/portal", want: "brand.Portal()", wantFound: true},
+		{name: "the root", src: brandsMain, key: "/", want: "brand.Console()", wantFound: true},
+		{name: "a key the literal does not give", src: brandsMain, key: "/kiosk", wantFound: true},
+		{name: "a key that is no string", src: "package main\n\nvar _ = maintenance.Brands{root: brand.Console()}\n", key: "root", wantFound: true},
+		{name: "no literal of the type", src: "package main\n\nfunc main() {}\n", key: "/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, found, err := StringKeyValue("main.go", []byte(tt.src), "maintenance.Brands", tt.key)
+			if err != nil {
+				t.Fatalf("StringKeyValue() error = %v", err)
+			}
+			if got != tt.want || found != tt.wantFound {
+				t.Errorf("StringKeyValue() = %q, %v; want %q, %v", got, found, tt.want, tt.wantFound)
+			}
+		})
+	}
+}
+
+func TestSetStringKey(t *testing.T) {
+	t.Parallel()
+
+	const multiLine = "package main\n\nvar brands = maintenance.Brands{\n\t\"/\": brand.Console(),\n}\n"
+	tests := []struct {
+		name, src, key, value string
+		want                  string
+		wantErr               error
+	}{
+		{
+			name: "a value replaced", src: strings.Replace(brandsMain, "\"/portal\": brand.Portal()", "\"/portal\": brand.Console()", 1), key: "/portal", value: "brand.Portal()",
+			want: brandsMain,
+		},
+		{
+			name: "an element added on the literal's line", src: brandsMain, key: "/kiosk", value: "brand.Kiosk()",
+			want: strings.Replace(brandsMain, "\"/portal\": brand.Portal()}", "\"/portal\": brand.Portal(), \"/kiosk\": brand.Kiosk()}", 1),
+		},
+		{
+			name: "an element added on a line of its own", src: multiLine, key: "/portal", value: "brand.Portal()",
+			want: "package main\n\nvar brands = maintenance.Brands{\n\t\"/\":       brand.Console(),\n\t\"/portal\": brand.Portal(),\n}\n",
+		},
+		{
+			name: "an empty literal", src: "package main\n\nvar brands = maintenance.Brands{}\n", key: "/", value: "brand.Console()",
+			want: "package main\n\nvar brands = maintenance.Brands{\"/\": brand.Console()}\n",
+		},
+		{name: "no literal of the type", src: "package main\n\nfunc main() {}\n", key: "/", value: "brand.Console()", wantErr: ErrNoAnchor},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := SetStringKey("main.go", []byte(tt.src), "maintenance.Brands", tt.key, tt.value)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("SetStringKey() error = %v, want %v", err, tt.wantErr)
+				}
+
+				return
+			}
+			if err != nil {
+				t.Fatalf("SetStringKey() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.want, string(got)); diff != "" {
+				t.Errorf("SetStringKey() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestRemoveStringKey(t *testing.T) {
+	t.Parallel()
+
+	const multiLine = "package main\n\nvar brands = maintenance.Brands{\n\t\"/\":       brand.Console(),\n\t\"/portal\": brand.Portal(),\n\t\"/kiosk\":  brand.Kiosk(),\n}\n"
+	tests := []struct {
+		name, src, key string
+		want           string
+		wantErr        error
+	}{
+		{
+			name: "the last element", src: brandsMain, key: "/portal",
+			want: strings.Replace(brandsMain, ", \"/portal\": brand.Portal()", "", 1),
+		},
+		{
+			name: "the first element", src: brandsMain, key: "/",
+			want: strings.Replace(brandsMain, "\"/\": brand.Console(), ", "", 1),
+		},
+		{
+			name: "the only element", src: "package main\n\nvar brands = maintenance.Brands{\"/portal\": brand.Portal()}\n", key: "/portal",
+			want: "package main\n\nvar brands = maintenance.Brands{}\n",
+		},
+		{
+			name: "the only element of a literal over several lines", src: "package main\n\nvar brands = maintenance.Brands{\n\t\"/portal\": brand.Portal(),\n}\n", key: "/portal",
+			want: "package main\n\nvar brands = maintenance.Brands{}\n",
+		},
+		{
+			name: "an element of a literal over several lines", src: multiLine, key: "/portal",
+			want: "package main\n\nvar brands = maintenance.Brands{\n\t\"/\":      brand.Console(),\n\t\"/kiosk\": brand.Kiosk(),\n}\n",
+		},
+		{
+			name: "an element with a comment on its line", src: strings.Replace(multiLine, "\"/portal\": brand.Portal(),", "\"/portal\": brand.Portal(), // the members' portal", 1), key: "/portal",
+			want: "package main\n\nvar brands = maintenance.Brands{\n\t\"/\":      brand.Console(),\n\t\"/kiosk\": brand.Kiosk(),\n}\n",
+		},
+		{name: "a key the literal does not give", src: brandsMain, key: "/kiosk", want: brandsMain},
+		{name: "no literal of the type", src: "package main\n\nfunc main() {}\n", key: "/", wantErr: ErrNoAnchor},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := RemoveStringKey("main.go", []byte(tt.src), "maintenance.Brands", tt.key)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("RemoveStringKey() error = %v, want %v", err, tt.wantErr)
+				}
+
+				return
+			}
+			if err != nil {
+				t.Fatalf("RemoveStringKey() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.want, string(got)); diff != "" {
+				t.Errorf("RemoveStringKey() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestStringKeys(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, src string
+		want      []StringKeyed
+		wantFound bool
+	}{
+		{
+			name: "every string key with its value", src: brandsMain,
+			want: []StringKeyed{{Key: "/", Value: "brand.Console()"}, {Key: "/portal", Value: "brand.Portal()"}}, wantFound: true,
+		},
+		{
+			name: "an element whose key is no string is not listed", src: "package main\n\nvar _ = maintenance.Brands{root: brand.Console(), \"/portal\": brand.Portal()}\n",
+			want: []StringKeyed{{Key: "/portal", Value: "brand.Portal()"}}, wantFound: true,
+		},
+		{name: "an empty literal", src: "package main\n\nvar _ = maintenance.Brands{}\n", wantFound: true},
+		{name: "no literal of the type", src: "package main\n\nfunc main() {}\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, found, err := StringKeys("main.go", []byte(tt.src), "maintenance.Brands")
+			if err != nil {
+				t.Fatalf("StringKeys() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" || found != tt.wantFound {
+				t.Errorf("StringKeys() found = %v, want %v; mismatch (-want +got):\n%s", found, tt.wantFound, diff)
+			}
+		})
+	}
+}

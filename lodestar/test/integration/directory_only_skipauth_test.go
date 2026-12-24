@@ -780,12 +780,12 @@ func firstPasswordCode(ctx context.Context, t *testing.T, b *browser) string {
 }
 
 // signInAsPersona signs the browser in on the console as a persona of the cast through
-// the simulated persona provider: the login route sends the browser to the callback,
-// which signs in whoever APP_PERSONA_USERNAME names. The provider attests to the
-// person's second factor, so no sign-in code follows, and its accounts are the ones
-// the cast seeded, so the sign-in does not wait for a code that confirms an address
-// either: the provider's word confirms none, and the persona signs in holding the
-// cast's address unconfirmed.
+// the simulated persona provider: the login route, the persona named in its address,
+// sends the browser to the callback, which signs that persona in. The provider attests
+// to the person's second factor, so no sign-in code follows, and its accounts are the
+// ones the cast seeded, so the sign-in does not wait for a code that confirms an address
+// either: the provider's word confirms none, and the persona signs in holding the cast's
+// address unconfirmed.
 func (b *browser) signInAsPersona(ctx context.Context, login string) {
 	b.t.Helper()
 
