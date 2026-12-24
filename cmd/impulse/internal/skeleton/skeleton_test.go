@@ -16,6 +16,7 @@ import (
 	"github.com/impulseframework/impulse/cmd/impulse/internal/advise"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/framework"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"golang.org/x/mod/modfile"
 )
 
@@ -70,6 +71,38 @@ func TestCandidatesIgnoreTheBriefs(t *testing.T) {
 			}
 			if !found {
 				t.Errorf("%s: .gitignore does not ignore %s, a brief a command writes at the application root:\n%s", candidate.Name, brief, ignored)
+			}
+		}
+	}
+}
+
+// TestCandidatesNameNobodyToSignInAs holds every candidate's development template to
+// naming no person and no roles: no line assigns or offers a variable whose name ends in
+// _USERNAME or _ROLES. In a development build a provider's button opens the development
+// sign-in page, where a person is picked or a name typed, and a script or a test names
+// the person in the address, so nothing reads such a variable.
+func TestCandidatesNameNobodyToSignInAs(t *testing.T) {
+	t.Parallel()
+
+	candidates, err := Candidates()
+	if err != nil {
+		t.Fatalf("Candidates() error = %v", err)
+	}
+	for _, candidate := range candidates {
+		tree, err := FS(candidate.Name)
+		if err != nil {
+			t.Fatalf("FS(%s) error = %v", candidate.Name, err)
+		}
+		template, err := fs.ReadFile(tree, ".envrc.template")
+		if err != nil {
+			t.Fatalf("%s: reading .envrc.template: %v", candidate.Name, err)
+		}
+		for _, l := range lines.ReadEnv(string(template)).Lines() {
+			if l.Kind != lines.Assigned && l.Kind != lines.Offered {
+				continue
+			}
+			if strings.HasSuffix(l.Name, "_USERNAME") || strings.HasSuffix(l.Name, "_ROLES") {
+				t.Errorf("%s: .envrc.template names %s, which nothing reads: %q", candidate.Name, l.Name, l.Text)
 			}
 		}
 	}
@@ -334,8 +367,8 @@ func TestDataLevelConstructor(t *testing.T) {
 			if fd == nil {
 				t.Fatalf("%s declares no %s", dataFile, constructor)
 			}
-			if lines := fset.Position(fd.End()).Line - fset.Position(fd.Pos()).Line + 1; lines > limit {
-				t.Errorf("%s is %d lines, over the lint configuration's funlen limit of %d", constructor, lines, limit)
+			if length := fset.Position(fd.End()).Line - fset.Position(fd.Pos()).Line + 1; length > limit {
+				t.Errorf("%s is %d lines, over the lint configuration's funlen limit of %d", constructor, length, limit)
 			}
 			if got := authFields(file); !cmp.Equal(tt.auths, got) {
 				t.Fatalf("DataConfiguration holds the auths %v, want %v", got, tt.auths)

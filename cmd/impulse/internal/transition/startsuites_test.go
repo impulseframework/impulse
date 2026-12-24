@@ -983,9 +983,9 @@ func Test_renderSuites(t *testing.T) {
 		data *suiteData
 		want []string
 	}{
-		{set: directoryRolesSuites, data: &suiteData{Method: "google", Field: "Google", Upper: "GOOGLE", Google: true, Kind: "google", Label: "Google"}, want: withLoginPageSpec(directoryRolesWritten)},
-		{set: directoryRolesSuites, data: &suiteData{Method: "azure", Field: "Azure", Upper: "AZURE", Kind: "azure", Label: "Microsoft"}, want: withLoginPageSpec(directoryRolesWritten)},
-		{set: directoryRolesSuites, data: &suiteData{Method: "okta", Field: "Okta", Upper: "OKTA", Provider: true, Kind: "oidc", Label: "Okta"}, want: withLoginPageSpec(directoryRolesWritten)},
+		{set: directoryRolesSuites, data: &suiteData{Method: "google", Field: "Google", Google: true, Kind: "google", Label: "Google"}, want: withLoginPageSpec(directoryRolesWritten)},
+		{set: directoryRolesSuites, data: &suiteData{Method: "azure", Field: "Azure", Kind: "azure", Label: "Microsoft"}, want: withLoginPageSpec(directoryRolesWritten)},
+		{set: directoryRolesSuites, data: &suiteData{Method: "okta", Field: "Okta", Provider: true, Kind: "oidc", Label: "Okta"}, want: withLoginPageSpec(directoryRolesWritten)},
 		{set: byDirectorySuites, data: &suiteData{Record: "Tenant", OneTenant: true, North: devTenantNorth, Kebab: "tenant", Camel: "tenant", Segment: "tenants"}, want: withLoginPageSpec(byDirectoryWritten)},
 		{set: byDirectorySuites, data: &suiteData{Record: "ServiceArea", OneTenant: true, North: devTenantNorth, Kebab: "service-area", Camel: "serviceArea", Segment: "service-areas"}, want: withLoginPageSpec(byDirectoryWritten)},
 		{set: passwordTenantsSuites, data: &suiteData{Record: "Tenant", Directories: true, North: devTenantNorth}, want: passwordTenantsWritten},

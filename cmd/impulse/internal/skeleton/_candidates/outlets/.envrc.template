@@ -84,16 +84,15 @@ export APP_PUBLIC_URL=http://127.0.0.1:4301
 # The members auth (pkg/auth/members) signs the portal's people in through the directory
 # registration (OpenID Connect against Microsoft Entra, user/directory/login). The
 # Procfile builds with the session library's skipAuth tag, which simulates the directory:
-# every sign-in through it is APP_DIRECTORY_USERNAME, or APP_USERNAME when that is unset
-# (the roles in APP_ROLES are ignored, since the application assigns members their roles),
-# and only the client ID, the tenant id, the administered tenants and the redirect URL are
-# read: the tenant below is a placeholder that is nobody's, since the method validates its
-# organization slot at registration whether or not the directory is simulated. The client
-# ID set below is a placeholder: with none, the method is not registered and the login
-# page has no button for it. Register the application with Microsoft, put its client ID
-# and the rest in (APP_<AUTH>_<REGISTRATION>_*), and drop the tag to use it.
-export APP_USERNAME=client
-export APP_ROLES=
+# the portal's sign-in button opens the development sign-in page, where you pick the
+# client, or type client under Someone else (a script or a test
+# names the person in the address), and only the client ID, the tenant id, the
+# administered tenants and the redirect URL are read: the tenant below is a placeholder
+# that is nobody's, since the method validates its organization slot at registration
+# whether or not the directory is simulated. The client ID set below is a placeholder:
+# with none, the method is not registered and the login page has no button for it.
+# Register the application with Microsoft, put its client ID and the rest in
+# (APP_<AUTH>_<REGISTRATION>_*), and drop the tag to use it.
 export APP_MEMBERS_DIRECTORY_TENANT_ID=00000000-0000-0000-0000-000000000000
 # APP_MEMBERS_DIRECTORY_ADMINISTERED_TENANTS: the tenants the deployment administers, by
 # tenant id, comma-separated, each one the registration admits: a sign-in from one carries

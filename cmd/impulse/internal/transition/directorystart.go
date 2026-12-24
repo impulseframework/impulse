@@ -236,7 +236,7 @@ func (d *DirectoryStart) apply(ctx context.Context, a *app.App, exec check.Exece
 			return nil, err
 		}
 	}
-	if err := d.developmentLogins(a, pkg, spec, ch); err != nil {
+	if err := d.developmentLogins(a, spec, ch); err != nil {
 		return nil, err
 	}
 	if !authpkg.Foothold(spec) {
@@ -421,18 +421,19 @@ const (
 // developmentLogins brings the development logins to an auth with no password: the
 // bootstrap's identities file seeds no account (an account made ahead with a password
 // is what it held), the bootstrap gives no account a password, and the development
-// people sign in through what the auth registers. Where the auth registers the persona
-// method the bootstrap seeds the cast, and the development administrator is its
-// persona; where a directory gives the roles nobody is seeded, and the simulated
-// directory asserts the roles the environment template names.
-func (d *DirectoryStart) developmentLogins(a *app.App, pkg *app.AuthPackage, spec *authpkg.Spec, ch *Change) error {
+// people sign in through what the auth registers, each button of which opens the
+// development sign-in page in a development build. Where the auth registers the persona
+// method the bootstrap seeds the cast, whose persona the Persona button's page lists;
+// where a directory gives the roles nobody is seeded, and the environment template names
+// the one organization the author named.
+func (d *DirectoryStart) developmentLogins(a *app.App, spec *authpkg.Spec, ch *Change) error {
 	if err := d.emptyIdentities(a, ch); err != nil {
 		return err
 	}
 	if err := d.editBootstrap(a, ch); err != nil {
 		return err
 	}
-	if a.EnvTemplate == "" {
+	if a.EnvTemplate == "" || !d.syncsRoles() || d.Organization == "" {
 		return nil
 	}
 	data, mode, err := readFile(a, a.EnvTemplate)
@@ -440,25 +441,7 @@ func (d *DirectoryStart) developmentLogins(a *app.App, pkg *app.AuthPackage, spe
 		return err
 	}
 	env := lines.ReadEnv(string(data))
-	switch {
-	case d.persona():
-		variable := "APP_" + strings.ToUpper(authpkg.PersonaRegistration) + "_USERNAME"
-		env.Append(fmt.Sprintf("\n# The development administrator is the persona %[1]s (%[2]s/%[3]s), whose account the\n# bootstrap seeds with the cast: press the persona button on the login page. The persona\n# method reads its own variable, so the directory methods keep APP_USERNAME for the\n# person a tenant's directory signs in.\nexport %[4]s=%[1]s\n", DevelopmentPersona, pkg.Dir, cast.CastFile, variable))
-		ch.didf("%s: %s=%s, so a development run signs its administrator in as the cast's persona", a.EnvTemplate, variable, DevelopmentPersona)
-	case d.syncsRoles():
-		roles := strings.Join(append([]string{"SuperAdministrator"}, spec.FirstAdministratorRoles.Global...), ",")
-		at := assignedLine(env, "APP_ROLES", "")
-		if at < 0 {
-			ch.skipf("%s: no empty APP_ROLES to fill in; set APP_ROLES to the roles the simulated directory asserts for the development person (%s), since nothing in the application gives a role", a.EnvTemplate, roles)
-
-			break
-		}
-		env.Replace(at, "export APP_ROLES="+roles+"\n")
-		ch.didf("%s: APP_ROLES=%s, the roles the simulated directory asserts for the development person (APP_USERNAME): the directory gives every role, so no account is seeded and nothing in the application gives one", a.EnvTemplate, roles)
-	}
-	if d.syncsRoles() && d.Organization != "" {
-		d.nameOrganization(a, env, &spec.Methods[0], ch)
-	}
+	d.nameOrganization(a, env, &spec.Methods[0], ch)
 	if err := os.WriteFile(a.Abs(a.EnvTemplate), []byte(env.String()), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
@@ -935,7 +918,7 @@ func (d *DirectoryStart) meaning(set string) string {
 	if d.syncsRoles() {
 		m := d.methods()[0]
 		fmt.Fprintf(&b, "It registers one method, %s, through %s, and that directory gives every role, the Super Administrator's included: every sign-in reconciles the person's roles to what the directory asserts, everyone the directory signs in with a role the role file defines becomes a user, nobody is invited, and nothing in the application gives or takes a role. The method stands alone in its auth: a second method would be a second authority over the same people, and impulse check refuses it. ", m.Name, slotSentence(&m))
-		b.WriteString("The deployment invites no first administrator for it: nothing in the deployment package, the migrate command or the data level speaks of one, and `impulse add auth` writes the invitation for an auth added later that invites one. A development run signs in the person APP_USERNAME names with the roles APP_ROLES lists, which stand in for the directory's under the session library's skipAuth tag.")
+		fmt.Fprintf(&b, "The deployment invites no first administrator for it: nothing in the deployment package, the migrate command or the data level speaks of one, and `impulse add auth` writes the invitation for an auth added later that invites one. In a development build, under the session library's skipAuth tag, the method's button opens the development sign-in page, where a name typed under Someone else signs in holding the roles ticked there, all of them the first time; a script or a test names the person and the roles in the address (`<prefix>/user/%s/login?as=<person>&roles=<role>,<role>`).", m.Name)
 	} else {
 		var named []string
 		for _, m := range d.methods() {
@@ -946,7 +929,7 @@ func (d *DirectoryStart) meaning(set string) string {
 		}
 		fmt.Fprintf(&b, "It registers %s, each open to any organization and to no personal account, with the application giving the roles: a tenant is the directory of whichever organization its founder signs in from, at Google or at Microsoft, and the application's own people come by invitation and accept it through either. Before the application deploys to an environment whose people sign in through Google or Microsoft it is registered with that provider, since each method needs its own client id and secret there; an environment with no client for a method has no button for it. ", strings.Join(named, " and "))
 		if d.persona() {
-			fmt.Fprintf(&b, "Beside them it registers the persona method, the sign-in of the test environments, which is part of no shape and is registered only where the persona provider is configured: its cast (`pkg/auth/%[1]s/cast.json`) holds one persona, `%[2]s`, with the Super Administrator role and the first administrator's roles. A development run seeds the cast in the bootstrap and signs its administrator in as that persona (`APP_PERSONA_USERNAME`), since an account made ahead with no password is linked to a directory's identity only through the directory of the one tenant it belongs to or by its own invitation; a deployed environment whose placement names the persona provider seeds the same cast and invites no first administrator, and any other invites one, who accepts through Google or Microsoft.", d.Auth, DevelopmentPersona)
+			fmt.Fprintf(&b, "Beside them it registers the persona method, the sign-in of the test environments, which is part of no shape and is registered only where the persona provider is configured: its cast (`pkg/auth/%[1]s/cast.json`) holds one persona, `%[2]s`, with the Super Administrator role and the first administrator's roles. A development run seeds the cast in the bootstrap: the Persona button's page lists `%[2]s`; one click signs in. The administrator signs in through the persona method because an account made ahead with no password is linked to a directory's identity only through the directory of the one tenant it belongs to or by its own invitation; a deployed environment whose placement names the persona provider seeds the same cast and invites no first administrator, and any other invites one, who accepts through Google or Microsoft.", d.Auth, DevelopmentPersona)
 		}
 	}
 	b.WriteString("\n\nLeft to wire:\n\n")
@@ -965,7 +948,7 @@ func (d *DirectoryStart) meaning(set string) string {
 	}
 	if d.syncsRoles() {
 		items = append(items,
-			"Define the roles in the role file and assign them in the directory: nothing is seeded for people who sign in this way, and the development person holds what `APP_ROLES` lists.",
+			"Define the roles in the role file and assign them in the directory: nothing is seeded for people who sign in this way, and in a development build a person holds the roles ticked on the development sign-in page or named in the address.",
 			d.mailboxItem(),
 		)
 	} else if d.persona() {

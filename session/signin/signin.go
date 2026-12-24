@@ -25,6 +25,7 @@ import (
 
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/session/cookie"
+	"github.com/impulseframework/impulse/session/internal/simulated"
 	"github.com/impulseframework/impulse/session/internal/util"
 	"github.com/impulseframework/impulse/session/internal/vouch"
 	"github.com/impulseframework/impulse/session/sessioninfo"
@@ -130,6 +131,10 @@ type Method struct {
 	// It is nil when the method synchronizes no roles or cannot tell beforehand;
 	// SyncRoles then refuses once the session stands.
 	RecognizesRoles func(ctx context.Context, roleNames []string) (bool, error)
+	// ListRoles lists the roles SyncRoles can give: the roles that exist where the sync
+	// writes a membership (RoleReconciler.Roles). The development sign-in page draws one
+	// box for each. It is nil when the method synchronizes no roles.
+	ListRoles func(ctx context.Context) ([]accesstypes.Role, error)
 	// AdmitsAddress reports whether an identity with this email address could be
 	// admitted by the method, which the core asks before it sends an invitation to the
 	// address. It is nil when the method cannot tell, which admits.
@@ -174,6 +179,14 @@ type Method struct {
 	// the core then takes the flag off every identity the method verifies, whatever the
 	// method is named.
 	AddressAuthority vouch.Mark
+	// Simulated is the library's mark on a method whose verifier is the development
+	// build's simulation of its provider: Google's, Microsoft's or the OpenID Connect
+	// method's own verifier under the skipAuth build tag. The core answers the
+	// development sign-in page on the login route of such a method alone. A method an
+	// application builds, a verifier of another type set in a method's configuration
+	// and every build without the tag leave the zero value, which is no mark: the login
+	// route then goes straight to the method's verifier.
+	Simulated simulated.Mark
 }
 
 // Verified is the result of a method's completed round trip.

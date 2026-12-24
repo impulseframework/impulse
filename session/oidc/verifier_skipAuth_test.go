@@ -9,24 +9,27 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/impulseframework/impulse/session/cookie"
+	internalcookie "github.com/impulseframework/impulse/session/internal/cookie"
 	"github.com/impulseframework/impulse/session/internal/oidctest"
+	"github.com/impulseframework/impulse/session/internal/simulated"
 	"github.com/impulseframework/impulse/session/sessioninfo"
 	"github.com/impulseframework/impulse/session/signin"
 )
 
 const testIssuer = "https://id.example.com"
 
-// simulatedRoundTrip runs the simulated login and callback for the registration and
-// returns the claims and return address the callback produced.
-func simulatedRoundTrip(t *testing.T, registration, returnURL string) (got claims, ret string) {
+// simulatedRoundTrip runs the simulated login, carrying pick as the login route hands
+// it on, and the callback, and returns the claims and return address the callback
+// produced.
+func simulatedRoundTrip(t *testing.T, pick simulated.Pick, returnURL string) (got claims, ret string) {
 	t.Helper()
 
 	ctx := t.Context()
-	v := NewVerifier(oidctest.NewCookieClient(t).ForRegistration(registration), testIssuer, "", "", "/auth/callback", nil)
-	v.simulateAs(registration)
+	v := NewVerifier(oidctest.NewCookieClient(t).ForRegistration("gateway"), testIssuer, "", "", "/auth/callback", nil)
 
 	rec := httptest.NewRecorder()
-	u, err := v.AuthCodeURL(ctx, rec, returnURL, signin.LoginOptions{LoginHint: "ignored", SelectAccount: true})
+	u, err := v.AuthCodeURL(simulated.WithPick(ctx, pick), rec, returnURL, signin.LoginOptions{LoginHint: "ignored", SelectAccount: true})
 	if err != nil {
 		t.Fatalf("Verifier.AuthCodeURL() error = %v", err)
 	}
@@ -48,12 +51,12 @@ func simulatedRoundTrip(t *testing.T, registration, returnURL string) (got claim
 
 // The simulated login is what every developer runs against; the claims it fabricates
 // must be the ones the method reads from a real token: the issuer, a durable sub, the
-// username as the preferred username, the verified address and the name, and the roles.
+// person the pick names as the preferred username, the verified address and the name,
+// and the pick's roles.
 func TestVerifier_Verify_simulatedClaims(t *testing.T) {
-	t.Setenv("APP_USERNAME", "dev@example.com")
-	t.Setenv("APP_ROLES", "Cadet, Crew")
+	t.Parallel()
 
-	got, ret := simulatedRoundTrip(t, "gateway", "/app")
+	got, ret := simulatedRoundTrip(t, simulated.Pick{Person: "dev@example.com", Roles: []string{"Cadet", "Crew"}}, "/app")
 	want := claims{
 		Iss: testIssuer, Sub: "skipauth-dev@example.com", Email: "dev@example.com", EmailVerified: true,
 		PreferredUsername: "dev@example.com", Name: "dev@example.com", Roles: []string{"Cadet", "Crew"},
@@ -66,36 +69,53 @@ func TestVerifier_Verify_simulatedClaims(t *testing.T) {
 	}
 }
 
-// A registration reads its own person first: APP_<NAME>_USERNAME over APP_USERNAME.
-func TestVerifier_Verify_simulatedRegistrationVariables(t *testing.T) {
-	t.Setenv("APP_USERNAME", "client")
-	t.Setenv("APP_GATEWAY_USERNAME", "navigator")
-	t.Setenv("APP_GATEWAY_ROLES", "Navigator")
-
-	got, _ := simulatedRoundTrip(t, "gateway", "/app")
-	if got.PreferredUsername != "navigator" || got.Sub != "skipauth-navigator" || len(got.Roles) != 1 || got.Roles[0] != "Navigator" {
-		t.Errorf("claims = %+v, want the gateway registration's own person and roles", got)
-	}
-}
-
 // The return URL is sanitized, so the simulator cannot send the browser off-site.
 func TestVerifier_Verify_simulatedReturnURL(t *testing.T) {
-	t.Setenv("APP_USERNAME", "dev@example.com")
+	t.Parallel()
 
-	_, ret := simulatedRoundTrip(t, "gateway", "https://evil.example.com/steal")
+	_, ret := simulatedRoundTrip(t, simulated.Pick{Person: "dev@example.com"}, "https://evil.example.com/steal")
 	if !strings.HasPrefix(ret, "/") || strings.HasPrefix(ret, "//") {
 		t.Errorf("returnURL = %q, want a path in the application", ret)
 	}
 }
 
-// A callback without the login's cookie is refused, as the production verifier refuses it.
+// A callback without the login's cookie is refused, as the production verifier refuses
+// it, and so is one whose cookie names no person: a login that carried no pick.
 func TestVerifier_Verify_simulatedNoCookie(t *testing.T) {
-	t.Setenv("APP_USERNAME", "dev@example.com")
+	t.Parallel()
 
-	v := NewVerifier(oidctest.NewCookieClient(t).ForRegistration("gateway"), testIssuer, "", "", "/auth/callback", nil)
+	ctx := t.Context()
+	cookies := oidctest.NewCookieClient(t).ForRegistration("gateway")
+	v := NewVerifier(cookies, testIssuer, "", "", "/auth/callback", nil)
 	var got claims
-	_, err := v.Verify(t.Context(), httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/auth/callback", http.NoBody), &got)
+	_, err := v.Verify(ctx, httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/auth/callback", http.NoBody), &got)
 	if code := sessioninfo.LoginRefusalCodeOf(err); code != sessioninfo.RefusedNoOIDCCookie {
-		t.Errorf("Verifier.Verify() refusal = %q (error %v), want %q", code, err, sessioninfo.RefusedNoOIDCCookie)
+		t.Errorf("Verifier.Verify() with no cookie: refusal = %q (error %v), want %q", code, err, sessioninfo.RefusedNoOIDCCookie)
+	}
+
+	for name, login := range map[string]func() *httptest.ResponseRecorder{
+		"a login with no pick": func() *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			if _, err := v.AuthCodeURL(ctx, rec, "/app", signin.LoginOptions{}); err != nil {
+				t.Fatalf("Verifier.AuthCodeURL() error = %v", err)
+			}
+
+			return rec
+		},
+		"a state cookie holding the return address alone": func() *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			cookies.WriteStateCookie(rec, cookie.NewValues().SetString(internalcookie.ReturnURL, "/app"))
+
+			return rec
+		},
+	} {
+		callback := httptest.NewRequestWithContext(ctx, http.MethodGet, "/auth/callback", http.NoBody)
+		for _, c := range login().Result().Cookies() {
+			callback.AddCookie(c)
+		}
+		_, err := v.Verify(ctx, httptest.NewRecorder(), callback, &got)
+		if code := sessioninfo.LoginRefusalCodeOf(err); code != sessioninfo.RefusedNoOIDCCookie {
+			t.Errorf("Verifier.Verify() after %s: refusal = %q (error %v), want %q", name, code, err, sessioninfo.RefusedNoOIDCCookie)
+		}
 	}
 }

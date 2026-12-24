@@ -67,14 +67,21 @@ on the crew manifest, through "Sign in with Lodestar", the fleet's Google direct
 governor has opened that method to sign-up (the console's Sign-in page, Open sign-up: every method starts invite only), or with
 "Sign in with Persona", the persona provider of the test environments, as a member of the cast
 (`pkg/auth/crew/cast.json`: `hq`, `warden`, `rookie`, whose accounts the bootstrap seeds after the
-demo logins and a deployment's migrate command seeds under `-seed`; in development the simulated provider signs
-`APP_PERSONA_USERNAME` in); browse
+demo logins and a deployment's migrate command seeds under `-seed`); browse
 http://127.0.0.1:4301/portal/ and sign in through the simulated directory as `client`.
 Both Go processes build with the session library's `skipAuth` tag, which simulates every
-Google directory from `.envrc`: the portal's from `APP_USERNAME` and `APP_ROLES`, the
-console's from `APP_GOOGLE_USERNAME` (the registration's own setting; the crew's roles
-are the application's, so it names no groups), so no tenant is contacted and the persona
-quick-fill still works. A Google sign-in is registered only where its directory's client ID
+Google directory and the persona provider: each of those buttons opens the development
+sign-in page, which lists the people who have signed in with it and those who have signed
+in through no provider, and takes a name typed under "Someone else". Type `navigator` on
+the Lodestar button's page and `pioneer` on the Google button's, each the first time;
+after that the page lists them. Pick `client` on the company directory's page, or type
+the name there. The company directory's
+page also shows a box for each of the members' roles, all ticked the first time: leave only
+ClientPortal and ClientAccount ticked for `client`, and the page keeps them. On the Persona
+button's page a member of the cast is picked or typed. A script or a test names the person,
+and the roles, in the login route's address (`walkthrough.sh` does:
+`/user/directory/login?as=client&roles=ClientPortal,ClientAccount`). No tenant is
+contacted, and the persona quick-fill still works. A Google sign-in is registered only where its directory's client ID
 is set (`APP_CREW_OIDC_CLIENT_ID`, `APP_MEMBERS_OIDC_CLIENT_ID`): `.envrc.template` sets a
 placeholder for each, and an `.envrc` copied before it did needs the two lines from the
 template. `APP_DROIDS_API_KEY`
@@ -873,16 +880,19 @@ account first, under the `id` the file gives it, and assigns the roles under tha
 A person the
 directory admits is provisioned under the verified email at their first sign-in, a login
 on no manifest (a verified email that is a password persona's login links the identity to
-that persona once their password confirms it), and their roles are the directory's groups,
-reconciled at every sign-in;
-a Google group is an email address, so the names the groups carry are lowercase, and the
-sync resolves each at the store without regard to case and writes the role file's
-spelling (`crew-pilot@` names `Pilot`). The clients sign in through their company's
+that persona once their password confirms it), and the directory gives them no role: the
+crew's roles are the application's on every method (`google.DisableRoleSync`), so the
+sign-in neither reads nor writes them. The application seats a person who comes in this
+way: with the default seat named by the sector whose directory it is, or by an invitation.
+The clients sign in through their company's
 Google directory at `/portal/api/user/directory/login`; their roles are the directory's
 groups (`google.RoleSync`), reconciled at every login and never assigned in the
 application, a global role held in the global partition and a domain role in every
 sector, each under the id of the client's account; `pkg/auth/members/roles.json` only
-says what a role may do, in the lowercase names Google groups carry. The directory
+says what a role may do. A Google group is an email address, so the names the groups
+carry are lowercase, and the sync resolves each at the store without regard to case and
+writes the role file's spelling (`members-clientportal@` names `ClientPortal`). The
+directory
 decides who is a super administrator of the portal too: a group that names the Super
 Administrator role gives it at the client's sign-in, the role goes at the sign-in
 where the directory no longer names it, the last holder's included, none is seeded, and

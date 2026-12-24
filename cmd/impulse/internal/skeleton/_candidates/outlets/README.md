@@ -430,9 +430,12 @@ mail is from an alias of that account) and the relay sends it. Every
 link opens the login page under `APP_PUBLIC_URL`.
 
 The server builds with the session library's `skipAuth` tag (see the Procfile), which
-simulates the portal's directory: every portal login is `APP_USERNAME` from `.envrc`
-(`client`), no directory is contacted, and only the client ID, the tenant id, the
-administered tenants and the redirect URL are read. The registration is made only where
+simulates the portal's directory: the portal's sign-in button opens the development
+sign-in page, where you pick a person or type a name (pick the client, or type `client`
+under "Someone else"), and a script or a test names the
+person in the address of the registration's login route (`user/directory/login?as=client`).
+No directory is contacted, and only the client ID, the tenant id, the administered
+tenants and the redirect URL are read. The registration is made only where
 `APP_MEMBERS_DIRECTORY_CLIENT_ID` is set, so `.envrc.template` sets a placeholder: with none
 the method is not registered and the portal's login page has no button for it.
 To sign in through a real directory, register the application there, fill in the
@@ -455,8 +458,8 @@ local yalc store, links them, and runs `bun install`; `weblib.sh restore` puts t
 `weblib.sh` expects the framework checkout beside this application as `impulse`; set
 `IMPULSE` to point elsewhere. Then `overmind start` runs everything: the console at
 http://127.0.0.1:4301/console/ (sign in as `admin` / `open-the-console-first`) and the portal at
-http://127.0.0.1:4303/portal/ (the sign-in button signs in as the simulated directory's
-`client`). Each development server forwards the other's path to it, as `angular.json`
+http://127.0.0.1:4303/portal/ (the sign-in button opens the development sign-in page,
+where you pick the client or type `client`). Each development server forwards the other's path to it, as `angular.json`
 declares it when the server starts, so the portal is at http://127.0.0.1:4301/portal/ too,
 where the links the members auth mails open; live reload works through the forwarding and
 hot replacement does not, which is why every start script runs `ng serve` with `--no-hmr`.

@@ -493,16 +493,16 @@ type dataConfig struct {
 	CrewAdministered bool   `env:"APP_CREW_OIDC_ADMINISTERED"`
 	// The crew auth's sign-up registration (any Google account, open sign-up): its own
 	// callback under the console's API, beside the directory's; the client is the
-	// directory's. Under the skipAuth tag the registration's simulated person is
-	// APP_SIGN_UP_USERNAME.
+	// directory's. Under the skipAuth tag the registration's button opens the development
+	// sign-in page, where the person is typed.
 	CrewSignUpRedirectURL string `env:"APP_CREW_SIGN_UP_REDIRECT_URL"`
 	// The crew auth's persona registration, the sign-in of the test environments: the
 	// persona provider's issuer, which bedrock sets in a pull-request environment and the
 	// first environment alone (the method is registered where it is set and nowhere
 	// else), the deployment's client ID at the provider, which bedrock derives from the
 	// placement's client ID root, and the callback the provider returns the browser to.
-	// Under the skipAuth tag the provider is simulated: every sign-in through it is
-	// APP_PERSONA_USERNAME, a login of the cast.
+	// Under the skipAuth tag the provider is simulated: the registration's button opens
+	// the development sign-in page, where a login of the cast is picked or typed.
 	CrewPersonaIssuer      string `env:"APP_CREW_PERSONA_ISSUER"`
 	CrewPersonaClientID    string `env:"APP_CREW_PERSONA_CLIENT_ID"`
 	CrewPersonaRedirectURL string `env:"APP_CREW_PERSONA_REDIRECT_URL"`

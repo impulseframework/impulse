@@ -3327,9 +3327,9 @@ enforces a second factor at every sign-in is declared so with `Attesting: true`,
 sign-in through it carries the attestation by declaration; a token whose `amr` claim
 names `mfa` attests by evidence whatever the declaration (see "The second factor").
 There is no provider-initiated logout: `Logout` destroys the local session only. Under
-the `skipAuth` build tag the method is simulated like the others: the callback signs in
-`APP_<NAME>_USERNAME` with the roles `APP_<NAME>_ROLES` names, `APP_USERNAME` and
-`APP_ROLES` when those are unset, under a `sub` derived from the username.
+the `skipAuth` build tag the method is simulated like the others (see "The simulated
+sign-in"): the callback signs in the person the login route's address names, under a
+`sub` derived from the name.
 
 ## Microsoft Entra ID OIDC
 
@@ -3643,23 +3643,55 @@ A groups-lookup failure fails the login — the same posture as a role-store err
 
 ## The simulated sign-in (`skipAuth`)
 
-Built with the `skipAuth` build tag, the Azure and Google methods contact no provider:
-the login route sends the browser straight to the callback, and the callback signs in
-the person the environment names, with the roles it names. `APP_USERNAME` is the
-person (the Azure `preferred_username`, the Google verified `email`) and `APP_ROLES`
-the roles, comma-separated (the Azure `roles` claim, the Google groups the simulated
-lookup answers). A registration reads its own pair first, `APP_<NAME>_USERNAME` and
-`APP_<NAME>_ROLES`, with the registration's name upper-cased and every character
-outside letters and digits written as an underscore (`lakeside-entra` reads
-`APP_LAKESIDE_ENTRA_USERNAME`), and the shared pair when its own is unset. An
-application with one registration sets the shared pair alone; one with several in one
-process (a console's `google` beside a portal's `directory`) gives each its own person.
-A registration with an empty `ClientID` is not made under the tag either (see
-"Registering sign-in methods"), so the environment gives each registration a placeholder
-client ID, which nothing reads. The tag is for development: a `skipAuth` binary admits whoever the environment names.
-A test signs in through it with `sessiontest.Browser.SignInThroughDirectory`, which sets
-the registration's own pair and follows the login route to the callback; without the
-tag it skips the test.
+Built with the `skipAuth` build tag, the Azure, Google and OpenID Connect methods contact
+no provider. In a development build a provider's button opens the development sign-in
+page, which the registration's login route writes, and the developer picks a person or
+types a name there:
+
+- under "Have signed in with" and the button's label, the accounts with a link that
+  signs them in through this registration;
+- under "Have not signed in through any provider", the accounts no link signs in through
+  any registration of the login page, a password account or one a seed made among them.
+  Picking one links them to the registration by the rules a real first sign-in passes:
+  an account that holds a password confirms it first;
+- under "Someone else", a field for any name. An account that signs in only through
+  another registration is in neither list, and typing its name reaches it.
+
+A disabled account keeps its place in its list with the word "disabled" on its button,
+and picking it is refused as its real sign-in is (`user_disabled`).
+
+On a registration whose directory gives the roles (built with `RoleSync`) the page shows a
+box for each role the role store holds in the global partition and in every tenant domain
+(`UserRoleManager.RoleNames`), and the person picked holds the roles ticked and no
+others. Every box starts ticked; after a pick the boxes start as that pick left them,
+remembered for a year in a cookie of the registration's own, limited to its login route,
+which decides nothing but which boxes start ticked.
+
+A script or a test names the person in the login route's address and skips the page:
+
+    GET <prefix>/user/<registration>/login?as=<person>&roles=<role>,<role>&returnUrl=<path>
+
+The first `as` that is not empty counts, without the space around it. `roles` may be
+repeated or hold a list with commas, and is read only on a registration whose directory
+gives the roles. The login route sends the browser straight to the callback, which signs
+in whoever the address names by the rules a real sign-in passes. The simulated claims are
+the ones the real token carries: the Azure `preferred_username` and `roles`, the Google
+verified `email` (the groups the simulated lookup answers are the roles the address
+named), and the OpenID Connect provider's `sub`, `email`, `name` and `roles`. Nothing is
+read from the environment.
+
+Only a method the build simulates opens the page, which is one whose verifier is its
+package's own (`azure.NewOIDC`, `google.NewOIDC`, `oidc.NewVerifier`), built by the
+registration or set as its configuration's `Authenticator`. A verifier of any other type
+set there is asked as it stands in every build, and a Google registration that syncs
+roles reads the person's groups from Google with its token. A registration with an empty
+`ClientID` is not made under the tag either (see "Registering sign-in methods"), so the
+environment gives each registration a placeholder client ID, which nothing reads. The tag
+is for development: in a `skipAuth` binary any page that sends a browser to the address
+signs it in as whoever the address names, and `NewAuth` refuses the build on Cloud Run. A
+test signs in through it with `sessiontest.Browser.SignInThroughDirectory`, which goes to
+the address and follows the login route to the callback; without the tag it skips the
+test.
 
 ## Login refusal codes
 

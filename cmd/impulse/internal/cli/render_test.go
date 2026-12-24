@@ -250,7 +250,7 @@ Next steps
 			report: renderReport{
 				candidate: "solo", dir: "x", modulePath: "example.com/x",
 				rendered: &skeleton.Rendered{Files: 1},
-				signIn:   &developmentSignIn{method: "persona", as: "the persona admin"},
+				signIn:   &developmentSignIn{method: "persona", page: "Its button opens the development sign-in page, which lists admin: one click signs in."},
 			},
 			want: `Rendered solo into x as example.com/x (1 files).
 
@@ -260,7 +260,7 @@ Next steps
   3. overmind start
      The first run compiles and bootstraps before it listens. Wait for "Starting Server",
      then sign in through the persona method.
-     A development run answers that sign-in as the persona admin.
+     Its button opens the development sign-in page, which lists admin: one click signs in.
 `,
 		},
 		{
@@ -269,7 +269,7 @@ Next steps
 				candidate: "solo", dir: "x", modulePath: "example.com/x",
 				rendered: &skeleton.Rendered{Files: 1},
 				web:      []webWorkspace{{Dir: "web", Projects: []webProject{{Name: "console", Port: 4300, Path: "/"}}}},
-				signIn:   &developmentSignIn{method: "google", as: "the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there"},
+				signIn:   &developmentSignIn{method: "google", page: "Its button opens the development sign-in page: type a name under Someone else, and the person holds the roles ticked there, all of them the first time."},
 			},
 			want: `Rendered solo into x as example.com/x (1 files).
 
@@ -288,7 +288,7 @@ Next steps
      Everything, with ng serve for the console at http://127.0.0.1:4300/.
      The first run compiles and bootstraps before it listens. Wait for "Starting Server",
      then sign in on the console's login page through the google method.
-     A development run answers that sign-in as the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there.
+     Its button opens the development sign-in page: type a name under Someone else, and the person holds the roles ticked there, all of them the first time.
 `,
 		},
 		{

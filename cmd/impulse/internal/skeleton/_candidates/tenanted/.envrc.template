@@ -68,12 +68,13 @@ export APP_PUBLIC_URL=http://127.0.0.1:4301
 # The staff auth's google registration (pkg/auth/staff/google.go): any Google account, open
 # sign-up, so a stranger signs in and creates their own tenant (the Tenant record's
 # @tenant(creation: both)). The server builds with the session library's skipAuth tag (the
-# Procfile), which simulates Google: every sign-in through the registration is
-# APP_GOOGLE_USERNAME, or APP_USERNAME when that is unset, no directory is contacted, and
-# only the settings marked below are read. The client ID set below is a placeholder: with
-# none, the method is not registered and the login page has no button for it. Register the
-# application with Google, put its client ID and the rest in, and drop the tag to use it.
-export APP_GOOGLE_USERNAME=newcomer
+# Procfile), which simulates Google: the Google button opens the development sign-in page,
+# which lists the development logins (newcomer among them) and takes any other name typed
+# under Someone else (a script or a test names the person in the address), no directory is
+# contacted, and only the settings marked below are read. The client ID set below is a
+# placeholder: with none, the method is not registered and the login page has no button
+# for it. Register the application with Google, put its client ID and the rest in, and
+# drop the tag to use it.
 # APP_STAFF_GOOGLE_ADMINISTERED_WORKSPACES: the Workspaces the deployment administers, by
 # domain, comma-separated, each one the registration admits: a sign-in from one carries the
 # Workspace's own second factor and is not asked for the sign-in code. Empty when the

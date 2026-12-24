@@ -393,6 +393,13 @@ type UserManager interface {
 	// shadows, the scope's own custom role before one held in every domain.
 	Roles(ctx context.Context, scope accesstypes.PolicyScope) ([]RoleInfo, error)
 
+	// RoleNames returns the names of the roles that exist in scope, the roles
+	// Roles lists there, in its order and without their descriptions. It is
+	// what a sign-in's role synchronization asks for the roles a place has
+	// (signin.UserRoleManager), which the development sign-in page draws a
+	// box for each of.
+	RoleNames(ctx context.Context, scope accesstypes.PolicyScope) ([]accesstypes.Role, error)
+
 	// DeleteRole removes a custom role held in scope with its grants. Returns
 	// false with an error if the role has members in scope, if a group holds
 	// it there, if it is held in every domain and a person or a group holds

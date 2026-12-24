@@ -1004,6 +1004,21 @@ func (mr *MockUserManagerMockRecorder) RoleHolders(ctx, scope, role any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RoleHolders", reflect.TypeOf((*MockUserManager)(nil).RoleHolders), ctx, scope, role)
 }
 
+// RoleNames mocks base method.
+func (m *MockUserManager) RoleNames(ctx context.Context, scope accesstypes.PolicyScope) ([]accesstypes.Role, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RoleNames", ctx, scope)
+	ret0, _ := ret[0].([]accesstypes.Role)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RoleNames indicates an expected call of RoleNames.
+func (mr *MockUserManagerMockRecorder) RoleNames(ctx, scope any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RoleNames", reflect.TypeOf((*MockUserManager)(nil).RoleNames), ctx, scope)
+}
+
 // RolePermissions mocks base method.
 func (m *MockUserManager) RolePermissions(ctx context.Context, scope accesstypes.Scope, role accesstypes.Role) (accesstypes.RolePermissionCollection, error) {
 	m.ctrl.T.Helper()

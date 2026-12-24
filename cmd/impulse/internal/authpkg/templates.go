@@ -920,9 +920,9 @@ import (
 
 // {{.Registration}} is the name the {{.Name}} registration goes under on the Auth: the
 // segment of its login, callback and front-channel logout routes (user/{{.Name}}/login).
-// In development the simulated directory signs it in as {{.SimulatedUsername}}, or the
-// shared APP_USERNAME when that is unset, with the roles {{.SimulatedRoles}} or APP_ROLES
-// name.
+// In a development build its button opens the development sign-in page, where a person is
+// picked or a name typed, and a script or a test names the person in the address
+// (user/{{.Name}}/login?as=<person>).
 const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to Microsoft for the {{.Name}}
@@ -1049,9 +1049,9 @@ import (
 
 // {{.Registration}} is the name the {{.Name}} registration goes under on the Auth: the
 // segment of its login and callback routes (user/{{.Name}}/login), and the connection every
-// link made through its Workspace carries. In development the simulated directory signs
-// it in as {{.SimulatedUsername}}, or the shared APP_USERNAME when that is unset, with the
-// groups {{.SimulatedRoles}} or APP_ROLES name.
+// link made through its Workspace carries. In a development build its button opens the
+// development sign-in page, where a person is picked or a name typed, and a script or a
+// test names the person in the address (user/{{.Name}}/login?as=<person>).
 const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to Google for the {{.Name}}
@@ -1175,9 +1175,9 @@ import (
 // {{.Registration}} is the name the {{.Name}} registration goes under on the Auth: the
 // segment of its login and callback routes (user/{{.Name}}/login), and the connection every
 // link made through the provider carries, so it is never changed once people have signed
-// in. In development the simulated provider signs it in as {{.SimulatedUsername}}, or the
-// shared APP_USERNAME when that is unset, with the roles {{.SimulatedRoles}} or APP_ROLES
-// name.
+// in. In a development build its button opens the development sign-in page, where a
+// person is picked or a name typed, and a script or a test names the person in the
+// address (user/{{.Name}}/login?as=<person>).
 const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to the identity provider for the
@@ -1278,9 +1278,9 @@ import (
 
 // {{.Registration}} is the name the {{.Name}} registration goes under on the Auth: the
 // segment of its login and callback routes (user/{{.Name}}/login), and the connection every
-// link made through the persona provider carries. In development the simulated provider
-// signs it in as {{.SimulatedUsername}}, or the shared APP_USERNAME when that is unset, with
-// the roles {{.SimulatedRoles}} or APP_ROLES name.
+// link made through the persona provider carries. In a development build its button opens
+// the development sign-in page, where a person is picked or a name typed, and a script or
+// a test names the person in the address (user/{{.Name}}/login?as=<person>).
 const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to the persona provider for the

@@ -758,6 +758,14 @@ linters:
       - gosec
       path: persona/(.*/)?picker\.go
       text: G710
+    # The development sign-in page's remembered ticks are Secure as every cookie the Auth
+    # writes is, by cookie.SecureCookie(), which is false only in the insecurecookie
+    # development build; they are written with http.SetCookie because the cookie client's
+    # writes fix the path at "/", and the ticks are limited to the login route's path.
+    - linters:
+      - gosec
+      path: session/auth_development_signin_skipAuth\.go
+      text: G124
     # The cookie that ties a sign-in to the browser that started it is Secure wherever the
     # issuer is https; an http issuer, which AllowInsecureIssuer admits for development, can
     # set no Secure cookie, so Secure follows the issuer's scheme and is not a constant.
