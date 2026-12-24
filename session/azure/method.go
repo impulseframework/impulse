@@ -9,6 +9,7 @@ import (
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/httpio"
+	"github.com/impulseframework/impulse/session/internal/simulated"
 	"github.com/impulseframework/impulse/session/oidc"
 	"github.com/impulseframework/impulse/session/sessioninfo"
 	"github.com/impulseframework/impulse/session/signin"
@@ -50,7 +51,10 @@ type Config struct {
 	// LoginURL is where refused and pending sign-ins are sent. (default: /login)
 	LoginURL string
 	// Authenticator replaces the verifier built from the fields above. Tests inject a
-	// fake identity provider through it; production leaves it nil.
+	// fake identity provider through it; production leaves it nil. Under the skipAuth
+	// build tag the simulation stands in only for this package's own verifier (NewOIDC):
+	// a verifier of another type is asked as it stands, with no development sign-in
+	// page in front of it.
 	Authenticator Authenticator
 }
 
@@ -156,14 +160,20 @@ func SignIn[Tx any](auth signin.Core[Tx], name string, rule AccountRule[Tx], cfg
 			authn := cfg.Authenticator
 			if authn == nil {
 				o := NewOIDC(cookies, authority, cfg.Tenants, cfg.ClientID, cfg.ClientSecret, cfg.RedirectURL)
-				o.simulateAs(name)
 				if cfg.LoginURL != "" {
 					o.SetLoginURL(cfg.LoginURL)
 				}
 				authn = o
 			}
+			m := method(authn, roles, authority, cfg.Tenants)
+			if _, own := authn.(*OIDC); own {
+				// The package's own verifier is the simulation in the skipAuth build, whether
+				// the registration built it or the configuration handed it in, and the mark
+				// says so there; elsewhere the mark is the zero value.
+				m.Simulated = simulated.Simulation()
+			}
 
-			return method(authn, roles, authority, cfg.Tenants), nil
+			return m, nil
 		},
 	}
 	h := signin.Register(auth, reg)
@@ -389,6 +399,9 @@ func method(authn Authenticator, roles *signin.RoleReconciler, authority string,
 		}
 		m.RecognizesRoles = func(ctx context.Context, roleNames []string) (bool, error) {
 			return roles.RecognizesAny(ctx, roleNames)
+		}
+		m.ListRoles = func(ctx context.Context) ([]accesstypes.Role, error) {
+			return roles.Roles(ctx)
 		}
 	}
 

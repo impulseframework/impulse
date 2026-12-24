@@ -374,6 +374,7 @@ func TestMethodApply(t *testing.T) {
 			wantSkipped: []string{
 				"pkg/auth/staff/cast.json: name the personas (login, name, email, roles from roles.json); impulse check and bedrock check refuse an empty cast (persona-cast), since a persona sign-in with nobody to sign in as deploys nothing useful",
 				"pkg/deploy/deploy.go: seed the cast under -seed by setting Seeded on the command, a function that calls data.Staff().SeedCast(ctx, out), so the environments that take the seed hold the personas' accounts for the sign-in to link, and one whose cast gives a persona the Super Administrator role invites no first administrator and needs no mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on out, and nothing is taken: a role that left the cast stays on the account",
+				"cmd/bootstrap/main.go: seed the cast in development too by setting AfterLogins on the bootstrap, a function that calls data.Staff().SeedCast(ctx, out), so a development run holds the cast's accounts and the Persona button's page lists them",
 				"cmd/deployment/migrate/main_test.go: once Seeded seeds the cast, the -seed case expects what the run then does. Where the cast gives a persona the Super Administrator role, the staff auth invites nobody, so the run ends 0 (unless another auth still invites its first administrator) and prints the seed's lines, one for each role given, then the line the case for a database where somebody already holds the role expects: the case expects that output in place of the refusal for want of a mailbox. Where the cast gives the role to nobody, the case stands",
 				`placement.json: name the persona provider under persona ({"issuer": the provider's URL, "clientId": the application's client ID root, both from the provider's registration of the application}), so bedrock sets APP_STAFF_PERSONA_ISSUER in the first environment and its pull requests, derives APP_STAFF_PERSONA_CLIENT_ID and APP_STAFF_PERSONA_REDIRECT_URL, and registers each deployment with the provider after traffic; without it the method is registered nowhere`,
 				"pkg/config/data.go: no environment struct (env := &T{}) to add the persona method's variables to; read APP_STAFF_PERSONA_ISSUER, APP_STAFF_PERSONA_CLIENT_ID, APP_STAFF_PERSONA_REDIRECT_URL and pass them in staff.Settings.Persona",
@@ -397,9 +398,11 @@ func TestMethodApply(t *testing.T) {
 						t.Errorf("cast.go lacks %q:\n%s", want, cast)
 					}
 				}
-				if env := read(t, a, ".envrc.template"); !strings.Contains(env, personaEnvHeader) || strings.Contains(env, "The client ID set below is a placeholder") {
+				env := read(t, a, ".envrc.template")
+				if !strings.Contains(env, personaEnvHeader) || strings.Contains(env, "The client ID set below is a placeholder") {
 					t.Errorf(".envrc.template's persona block does not keep its header:\n%s", env)
 				}
+				namesNoPerson(t, env)
 				if got := read(t, a, "pkg/auth/staff/cast.json"); got != "{\n  \"personas\": []\n}\n" {
 					t.Errorf("cast.json = %q", got)
 				}
@@ -493,6 +496,7 @@ func TestMethodApply(t *testing.T) {
 				t.Helper()
 				env := read(t, a, ".envrc.template")
 				for _, want := range []string{
+					"# The Procfile builds with the session library's skipAuth tag, which simulates Google:\n# this registration's button opens the development sign-in page, where you pick a person\n# or type a name (a script or a test names the person in the address), and only\n",
 					"# development the console project's dev server (its development port in angular.json), which\n",
 					"export APP_STAFF_GOOGLE_REDIRECT_URL=http://127.0.0.1:4300/api/user/google/callback\n",
 				} {
@@ -501,6 +505,7 @@ func TestMethodApply(t *testing.T) {
 					}
 				}
 				googleClientIDSet(t, env)
+				namesNoPerson(t, env)
 			},
 		},
 		{
@@ -518,6 +523,7 @@ func TestMethodApply(t *testing.T) {
 					t.Errorf(".envrc.template does not leave the callback to fill in:\n%s", env)
 				}
 				googleClientIDSet(t, env)
+				namesNoPerson(t, env)
 			},
 		},
 		{
@@ -682,9 +688,9 @@ func TestMethodApply_leavesThePackageComment(t *testing.T) {
 const googleAnyHandoff = `test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the google registration is made only where its client ID is set, so give the staff auth's construction in the harness Google: staff.GoogleSettings{ClientID: "staff-dev", RedirectURL: <the URL of the harness's test server> + "/api/user/google/callback"} and set APP_STAFF_GOOGLE_CLIENT_ID=staff-dev where the migrate run's environment is`
 
 // personaEnvHeader is the persona method's block header in the development template, which
-// the client ID's placeholder does not change: the persona method is registered where its
-// issuer is set.
-const personaEnvHeader = "# The Procfile builds with the session library's skipAuth tag, which simulates the persona provider:\n# every sign-in through this registration is APP_PERSONA_USERNAME, or APP_USERNAME when that\n# is unset (the roles in APP_PERSONA_ROLES or APP_ROLES stand in for the directory's), and only\n# the settings marked below are read. Register the application with the persona provider, fill the rest\n# in, and drop the tag to use it.\n"
+// says what the method's button does in a development build and which the client ID's
+// placeholder does not change: the persona method is registered where its issuer is set.
+const personaEnvHeader = "# The Procfile builds with the session library's skipAuth tag, which simulates the persona provider:\n# this registration's button opens the development sign-in page, where you pick a person\n# or type a name (a script or a test names the person in the address), and only\n# the settings marked below are read. Register the application with the persona provider, fill the rest\n# in, and drop the tag to use it.\n"
 
 // googleClientIDSet holds a Google method's block in the development template to its
 // client ID set to the placeholder, under the comment line a set field takes, and to the
@@ -760,7 +766,7 @@ func TestMethodMeaningIdentityProvider(t *testing.T) {
 				"APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL",
 				"Register it with the identity provider",
 				"Role membership stays the application's: the directory proves who someone is and the application decides what they may do. The method is registered only where its client ID is set (the session library registers nothing for an empty client ID, whatever the registration's other settings hold, and the method file holds no check of its own), so an environment whose deployment gives the registration no client has no button for it on the login page and no route, and nothing in the build differs between environments. The data level reads its settings",
-				"or `APP_USERNAME` when that is unset. The environment template sets a placeholder client ID, since the rule holds under the tag too. Every outlet bound to the auth",
+				"which simulates the directory in development: the method's button opens the development sign-in page, where a developer picks a person or types a name, and a script or a test names the person in the address (`<prefix>/user/okta/login?as=<person>`). The environment template sets a placeholder client ID, since the rule holds under the tag too. Every outlet bound to the auth",
 				"1. Look at the login page.",
 				"2. Register it with the identity provider and fill in APP_STAFF_OKTA_ISSUER, APP_STAFF_OKTA_CLIENT_ID, APP_STAFF_OKTA_CLIENT_SECRET, APP_STAFF_OKTA_REDIRECT_URL in the environment template, with the client ID in the placeholder's place and the redirect URL the browser-facing callback under the prefix of the outlet bound to the auth (`<base>/<the outlet's prefix>/user/okta/callback`); drop the `skipAuth` tag to sign in through the directory for real. An environment with no client ID for the registration has no button for the method.\n",
 				"Decide who may open a sign-in method to sign-up. Every method of the staff auth starts invite only",
@@ -787,7 +793,8 @@ func TestMethodMeaningIdentityProvider(t *testing.T) {
 			spec: authpkg.Method{Kind: app.MethodPersona, Name: "persona"},
 			want: []string{
 				"3. Seed the cast in `pkg/deploy/deploy.go`",
-				"4. Bring the migrate command's test (`cmd/deployment/migrate/main_test.go`, where the application has one) up to the seed: once `Seeded` seeds the cast, the `-seed` case expects what the run then does. Where the cast gives a persona the Super Administrator role, the staff auth invites nobody, so the run ends 0 (unless another auth still invites its first administrator) and prints the seed's lines, one for each role given, then the line its case for a database where somebody already holds the role expects: the case expects that output in place of the refusal for want of a mailbox. Where the cast gives the role to nobody, the case stands.",
+				"which simulates the provider in development: the method's button opens the development sign-in page, where a developer picks a person or types a name, and a script or a test names the person in the address (`<prefix>/user/persona/login?as=<person>`). ",
+				"a role that left the cast stays on the account. Seed it in development too: set `AfterLogins` on the bootstrap in `cmd/bootstrap/main.go` to a function that calls `data.Staff().SeedCast(ctx, out)`, so a development run holds the cast's accounts and the Persona button's page lists them.\n4. Bring the migrate command's test (`cmd/deployment/migrate/main_test.go`, where the application has one) up to the seed: once `Seeded` seeds the cast, the `-seed` case expects what the run then does. Where the cast gives a persona the Super Administrator role, the staff auth invites nobody, so the run ends 0 (unless another auth still invites its first administrator) and prints the seed's lines, one for each role given, then the line its case for a database where somebody already holds the role expects: the case expects that output in place of the refusal for want of a mailbox. Where the cast gives the role to nobody, the case stands.",
 				"5. Name the provider in `placement.json`",
 			},
 		},
@@ -796,6 +803,7 @@ func TestMethodMeaningIdentityProvider(t *testing.T) {
 			spec: authpkg.Method{Kind: app.MethodOIDC, Name: "company-sso", Authority: AuthorityDirectory},
 			want: []string{
 				"Role membership is the directory's",
+				"which simulates the directory in development: the method's button opens the development sign-in page, where a developer picks a person or types a name and ticks the roles the person holds, and a script or a test names both in the address (`<prefix>/user/company-sso/login?as=<person>&roles=<role>,<role>`). ",
 				"Have the provider send the roles. The method reads a person's roles from the ID token's `roles` claim",
 			},
 			// The provider decides who its people are: nobody opens the method.

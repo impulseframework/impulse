@@ -16,8 +16,8 @@ const template = "# Development environment for beacon. Copy to .envrc and run `
 	"export APP_ENVIRONMENT=development\n" +
 	"# export GOOGLE_CLOUD_LOGGING_PROJECT=\n" +
 	"[ -s .app-secret-key.dev ] || (umask 077 && head -c 32 /dev/urandom | base64 > .app-secret-key.dev)\n" +
-	"  APP_USERNAME=staff-dev\n" +
-	"#APP_ROLES=SuperAdministrator\n" +
+	"  APP_LOG_LEVEL=debug\n" +
+	"#APP_MAIL_MAILBOX=staff@example.com\n" +
 	"# --- a heading with no colon ---\n" +
 	"\n" +
 	"# --- site: the served site ---\n" +
@@ -36,8 +36,8 @@ func TestReadEnv(t *testing.T) {
 		{Index: 5, Text: "export APP_ENVIRONMENT=development", Kind: Assigned, Name: "APP_ENVIRONMENT", Value: "development", Exported: true},
 		{Index: 6, Text: "# export GOOGLE_CLOUD_LOGGING_PROJECT=", Kind: Offered, Name: "GOOGLE_CLOUD_LOGGING_PROJECT", Exported: true},
 		{Index: 7, Text: "[ -s .app-secret-key.dev ] || (umask 077 && head -c 32 /dev/urandom | base64 > .app-secret-key.dev)", Kind: Other},
-		{Index: 8, Text: "  APP_USERNAME=staff-dev", Kind: Assigned, Name: "APP_USERNAME", Value: "staff-dev"},
-		{Index: 9, Text: "#APP_ROLES=SuperAdministrator", Kind: Offered, Name: "APP_ROLES", Value: "SuperAdministrator"},
+		{Index: 8, Text: "  APP_LOG_LEVEL=debug", Kind: Assigned, Name: "APP_LOG_LEVEL", Value: "debug"},
+		{Index: 9, Text: "#APP_MAIL_MAILBOX=staff@example.com", Kind: Offered, Name: "APP_MAIL_MAILBOX", Value: "staff@example.com"},
 		{Index: 10, Text: "# --- a heading with no colon ---", Kind: Heading},
 		{Index: 11, Text: "", Kind: Blank},
 		{Index: 12, Text: "# --- site: the served site ---", Kind: Heading, Level: "site"},
@@ -115,8 +115,8 @@ func TestEnvReads(t *testing.T) {
 	if value, ok := env.Value("APP_ENVIRONMENT"); !ok || value != "development" {
 		t.Errorf("Value(APP_ENVIRONMENT) = %q, %v, want the first assignment's", value, ok)
 	}
-	if value, ok := env.Value("APP_ROLES"); ok {
-		t.Errorf("Value(APP_ROLES) = %q, want none: the variable is only offered", value)
+	if value, ok := env.Value("APP_MAIL_MAILBOX"); ok {
+		t.Errorf("Value(APP_MAIL_MAILBOX) = %q, want none: the variable is only offered", value)
 	}
 	if index, ok := env.Heading("site"); !ok || index != 12 {
 		t.Errorf("Heading(site) = %d, %v, want 12", index, ok)

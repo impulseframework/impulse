@@ -8,9 +8,9 @@ import (
 
 // DirectoryRegistration is the name the directory registration goes under on the Auth: the
 // segment of its login, callback and front-channel logout routes (user/directory/login).
-// In development the simulated directory signs it in as APP_DIRECTORY_USERNAME, or the
-// shared APP_USERNAME when that is unset, with the roles APP_DIRECTORY_ROLES or APP_ROLES
-// name.
+// In a development build its button opens the development sign-in page, where a person is
+// picked or a name typed, and a script or a test names the person in the address
+// (user/directory/login?as=<person>).
 const DirectoryRegistration = "directory"
 
 // DirectorySettings is how the application is known to Microsoft for the directory

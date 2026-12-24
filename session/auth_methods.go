@@ -427,7 +427,7 @@ func (a *Auth[S, U, Tx]) RegisterExternal(reg *signin.Registration[Tx]) signin.H
 	if m.SyncRoles != nil {
 		a.methods.syncing = reg.Name
 	}
-	h := signin.Handlers{Login: a.serving(a.externalLogin(m)), Callback: a.serving(a.externalCallback(reg.Name, reg.Issuers, m))}
+	h := signin.Handlers{Login: a.serving(a.externalLogin(reg.Name, m)), Callback: a.serving(a.externalCallback(reg.Name, reg.Issuers, m))}
 	if reg.FrontChannelLogout {
 		h.FrontChannelLogout = a.serving(a.frontChannelLogout(reg.Issuers))
 	}

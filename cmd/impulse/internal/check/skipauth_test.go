@@ -45,15 +45,6 @@ func TestSkipAuth(t *testing.T) {
 			wantStatus: Pass, wantSummary: "1 directory method(s); the simulated directory is confined to development and tests",
 		},
 		{
-			name: "application code reads the simulated variable", files: with("app/login.go", "package app\n\nimport \"os\"\n\nvar dev = os.Getenv(\"APP_USERNAME\")\n"),
-			wantStatus: Fail, wantSummary: "1 simulated-directory problem(s)",
-			wantDetails: []string{"app/login.go: reads APP_USERNAME, the simulated directory's variable; only the session library's skipAuth build reads it, and only in development and tests"},
-		},
-		{
-			name: "a test may read it", files: with("test/integration/login_test.go", "package integration\n\nimport \"os\"\n\nvar dev = os.Getenv(\"APP_USERNAME\")\n"),
-			wantStatus: Pass, wantSummary: "1 directory method(s); the simulated directory is confined to development and tests",
-		},
-		{
 			name: "a deployable build carries the tag", files: with("deploy/Dockerfile", "FROM golang\nRUN go build -tags skipAuth -o app .\n"),
 			wantStatus: Fail, wantSummary: "1 simulated-directory problem(s)",
 			wantDetails: []string{"deploy/Dockerfile: a deployable build carries the skipAuth tag, so the built application would accept any name as a directory login; the tag belongs to the Procfile and the test command only"},

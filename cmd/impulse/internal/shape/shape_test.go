@@ -608,14 +608,14 @@ func TestStartsWithoutPassword(t *testing.T) {
 		{shape: "directory-roles", want: []string{
 			"The staff auth has no password sign-in and invites no first administrator",
 			"the directory gives every role, the Super Administrator's included",
-			"the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there",
+			"In a development run the directory's button opens the development sign-in page, where a typed name signs in holding the roles ticked there, all of them the first time.",
 		}},
 		{shape: "tenant-owned-users-by-directory", want: []string{
 			"The staff auth has no password sign-in: every person of a tenant signs in through the tenant's own directory, so a password could enter no tenant",
 			"a Google method open to any Google Workspace and a Microsoft method open to any Microsoft Entra tenant, neither with personal accounts",
 			"Register the application at both providers before it deploys",
 			"its first administrator among them, come by invitation and accept it through either method",
-			"a development run signs its administrator in through it, as the persona admin",
+			"in a development run the Persona button's page lists the persona admin; one click signs in.",
 		}},
 	}
 	for _, tt := range tests {

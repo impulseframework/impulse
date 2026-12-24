@@ -147,10 +147,10 @@ func newServed(ctx context.Context, t *testing.T) *served {
 	auth, err := staff.New(ctx, db.Client, &staff.Settings{
 		Collection: router.Collection(), Signals: svc, CookieKey: testCookieKey, SessionTimeout: time.Minute, Mail: sent, MailLoginURL: "http://solo.test/login", LoginURL: "/login",
 		// The registration admits the suites' one organization, and its callback is the
-		// served one: under the session library's skipAuth build tag the login route sends
-		// the browser straight there (browser.directoryRoundTrip). It is given a client ID,
-		// since a registration with none is not made; nothing reads its value under the
-		// simulated directory.
+		// served one: under the session library's skipAuth build tag a login route that
+		// names the person sends the browser straight there (browser.directoryRoundTrip).
+		// It is given a client ID, since a registration with none is not made; nothing
+		// reads its value under the simulated directory.
 [[- if .Google]]
 		[[.Field]]: staff.[[.Field]]Settings{ClientID: "solo-test", HostedDomain: organization, RedirectURL: "http://" + server.Listener.Addr().String() + "/api/user/[[.Method]]/callback", GroupPrefix: "staff-"},
 [[- else if .Provider]]

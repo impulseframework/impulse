@@ -217,16 +217,17 @@ export const CREW_MANIFEST: Persona[] = [
 
 /**
  * The crew's second way in. Navigator Nova is on no manifest and has no password: the
- * fleet's Google directory signs her in, provisions her under her verified email at the
- * first sign-in, and her roles are the directory's groups (crew-pilot names Pilot). In
- * development the session library's skipAuth build simulates the directory from
- * APP_GOOGLE_USERNAME and APP_GOOGLE_ROLES in .envrc.
+ * fleet's Google directory signs her in and provisions her under her verified email at the
+ * first sign-in, and the application seats her, since the crew's roles are the
+ * application's on every method. In development the session library's skipAuth build
+ * simulates the directory: the Lodestar button opens the development sign-in page, where
+ * navigator is typed the first time and listed after that.
  */
 export const DIRECTORY_PERSONA = {
   login: 'navigator',
   name: 'Navigator Nova',
   proves:
-    'Signs in through the fleet’s directory, no password: provisioned at her first sign-in, seated by her groups at every one.',
+    'Signs in through the fleet’s directory, no password: her first sign-in creates her, seated in the sector whose directory it is.',
 };
 
 /**

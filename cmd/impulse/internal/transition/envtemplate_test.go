@@ -50,17 +50,6 @@ func TestEnvTemplateWholeNames(t *testing.T) {
 			want: "\n# export APP_PUBLIC_URL_PORTAL=\n",
 		},
 		{
-			name:  "the simulated directory's shared pair beside a longer name",
-			extra: longer + "export MYAPP_USERNAME=someone\n",
-			edit: func(t *testing.T, a *app.App, ch *Change) {
-				t.Helper()
-				if err := writeMethodEnv(a, "staff", &authpkg.Method{Kind: app.MethodGoogle, Name: "google"}, nil, ch); err != nil {
-					t.Fatal(err)
-				}
-			},
-			want: "\nexport APP_USERNAME=staff-dev\nexport APP_ROLES=\n",
-		},
-		{
 			name:  "an outlet's bundle directory beside a longer name",
 			extra: longer + "# export MYAPP_PORTAL_DIST=web/dist/other\n",
 			edit: func(t *testing.T, a *app.App, ch *Change) {
@@ -94,6 +83,23 @@ func TestEnvTemplateWholeNames(t *testing.T) {
 				t.Errorf("%s does not hold %q:\n%s", baseEnvTemplate, tt.want, got)
 			}
 		})
+	}
+}
+
+// namesNoPerson holds a development template to naming nobody to sign in as: no line
+// assigns or offers a variable whose name ends in _USERNAME or _ROLES. In a development
+// build a provider's button opens the development sign-in page, and a script or a test
+// names the person in the address, so nothing reads such a variable.
+func namesNoPerson(t *testing.T, env string) {
+	t.Helper()
+
+	for _, l := range lines.ReadEnv(env).Lines() {
+		if l.Kind != lines.Assigned && l.Kind != lines.Offered {
+			continue
+		}
+		if strings.HasSuffix(l.Name, "_USERNAME") || strings.HasSuffix(l.Name, "_ROLES") {
+			t.Errorf("the development template names %s, which nothing reads: %q", l.Name, l.Text)
+		}
 	}
 }
 

@@ -24,7 +24,8 @@ type roleWrite struct {
 // each place, held the memberships the user holds, and writes records every
 // AddUserRoles and DeleteUserRoles in the order they arrive, so a test can see what
 // the sync wrote, where, and in what order. heldErr fails UserRoles, resolveErr fails
-// ResolveRole, addErr fails AddUserRoles and removeErr fails DeleteUserRoles. asked
+// ResolveRole, namesErr fails RoleNames, addErr fails AddUserRoles and removeErr fails
+// DeleteUserRoles. asked
 // records the user each UserRoles call named, so a test can see whom the store was
 // asked for.
 type fakeRoleManager struct {
@@ -32,6 +33,7 @@ type fakeRoleManager struct {
 	held       accesstypes.RoleCollection
 	heldErr    error
 	resolveErr error
+	namesErr   error
 	addErr     error
 	removeErr  error
 	writes     []roleWrite
@@ -76,6 +78,15 @@ func (f *fakeRoleManager) ResolveRole(_ context.Context, scope accesstypes.Polic
 	}
 
 	return "", false, nil
+}
+
+// RoleNames answers the roles the fake was told exist in the place.
+func (f *fakeRoleManager) RoleNames(_ context.Context, scope accesstypes.PolicyScope) ([]accesstypes.Role, error) {
+	if f.namesErr != nil {
+		return nil, f.namesErr
+	}
+
+	return f.roles[scope], nil
 }
 
 func (f *fakeRoleManager) AddUserRoles(_ context.Context, scope accesstypes.PolicyScope, _ accesstypes.User, roles ...accesstypes.Role) error {
@@ -351,6 +362,55 @@ func TestRoleReconciler_RecognizesAny(t *testing.T) {
 			}
 			if len(manager.writes) != 0 {
 				t.Errorf("RecognizesAny() wrote %v, want nothing written", manager.writes)
+			}
+		})
+	}
+}
+
+// TestRoleReconciler_Roles holds the list the development sign-in page draws its boxes
+// from to one name for each role across the two places the sync writes, compared
+// without regard to case, in the store's spelling, sorted by name, with nothing
+// written; and a store that cannot list fails the list.
+func TestRoleReconciler_Roles(t *testing.T) {
+	t.Parallel()
+
+	global, every := accesstypes.GlobalPolicyScope(), accesstypes.EveryDomainPolicyScope()
+	for _, tt := range []struct {
+		name    string
+		manager *fakeRoleManager
+		want    []accesstypes.Role
+		wantErr bool
+	}{
+		{
+			name: "each role of the two places once, the global partition's spelling first, by name",
+			manager: &fakeRoleManager{roles: map[accesstypes.PolicyScope][]accesstypes.Role{
+				global: {accesstypes.SuperAdministrator, "Pilot", "dispatcher"},
+				every:  {"pilot", "Viewer", "Cadet"},
+			}},
+			want: []accesstypes.Role{"Cadet", "dispatcher", "Pilot", accesstypes.SuperAdministrator, "Viewer"},
+		},
+		{
+			name:    "a store with no roles lists none",
+			manager: &fakeRoleManager{},
+		},
+		{
+			name:    "a store that cannot list fails the list",
+			manager: &fakeRoleManager{namesErr: errors.New("store down")},
+			wantErr: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := (&RoleReconciler{manager: tt.manager}).Roles(t.Context())
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Roles() error = %v, want an error %v", err, tt.wantErr)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("Roles() mismatch (-want +got):\n%s", diff)
+			}
+			if len(tt.manager.writes) != 0 {
+				t.Errorf("Roles() wrote %v, want nothing written", tt.manager.writes)
 			}
 		})
 	}

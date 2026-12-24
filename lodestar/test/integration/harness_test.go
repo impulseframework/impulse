@@ -75,7 +75,8 @@ const (
 	personaPassword = "follow-the-lodestar-home"
 
 	// The portal's client: a member of the members auth who signs in through the
-	// simulated directory; its roles are the groups the directory names (APP_ROLES).
+	// simulated directory; its roles are the groups the directory names, which the
+	// sign-in's address gives under the simulated directory.
 	clientUser = "client"
 	// The console's Google sign-in: a crew member the fleet's directory admits who is on
 	// no manifest, so the password personas and the directory's people stay apart; the

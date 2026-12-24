@@ -80,9 +80,8 @@ const (
 // suiteData is what a start's tests are written from.
 type suiteData struct {
 	// Method is the registration of the one directory method of a start whose directory
-	// gives the roles, Field its name as the auth's Settings carry it, and Upper its name
-	// as the simulated directory's variables carry it (APP_<Upper>_USERNAME).
-	Method, Field, Upper string
+	// gives the roles, and Field its name as the auth's Settings carry it.
+	Method, Field string
 	// Google reports that method a Google one and Provider another identity provider's
 	// (oidc); it is a Microsoft one otherwise. Kind is the method's kind as the methods
 	// route names it, and Label the words the login page shows for it.
@@ -126,7 +125,7 @@ func (d *DirectoryStart) suiteSet() (set string, data *suiteData) {
 		m := d.methods()[0]
 
 		return directoryRolesSuites, &suiteData{
-			Method: m.Name, Field: m.Pascal(), Upper: m.Upper(),
+			Method: m.Name, Field: m.Pascal(),
 			Google: m.Kind == app.MethodGoogle, Provider: m.Kind == app.MethodOIDC, Kind: m.Kind, Label: methodLabel(&m),
 			MethodEnvironment: strings.TrimSuffix(methodEnvironment(skeleton.PlaceholderAuth, &m), "\n"),
 		}

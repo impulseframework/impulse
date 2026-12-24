@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/httpio"
@@ -28,14 +29,11 @@ type OIDC struct {
 	workspaces  WorkspaceSet
 	cookies     signin.StateCookies
 	loginURL    string
-	// registration names the registration the simulated sign-in serves, which selects
-	// the environment it reads the person from (internal/simulated).
-	registration string
 }
 
 // NewOIDC returns a new OIDC Authenticator. The scopes are accepted and unused: the
-// simulated Verify hands back no access token, and the simulated group lookup reads
-// APP_ROLES instead.
+// simulated Verify hands back no access token, and the simulated group lookup reads the
+// roles the login route's address named instead.
 func NewOIDC(cookies signin.StateCookies, _, _, redirectURL string, workspaces WorkspaceSet, _ ...string) *OIDC {
 	return &OIDC{
 		redirectURL: redirectURL,
@@ -49,12 +47,6 @@ func (o *OIDC) SetLoginURL(url string) {
 	o.loginURL = url
 }
 
-// simulateAs names the registration this simulated sign-in serves: it signs in
-// APP_<NAME>_USERNAME when the variable is set, APP_USERNAME otherwise.
-func (o *OIDC) simulateAs(registration string) {
-	o.registration = registration
-}
-
 // LoginURL returns the URL to redirect to when an error occurs during the OIDC authentication process
 func (o *OIDC) LoginURL() string {
 	if o.loginURL == "" {
@@ -64,10 +56,18 @@ func (o *OIDC) LoginURL() string {
 	return o.loginURL
 }
 
-// AuthCodeURL returns the URL to redirect to in order to initiate the OIDC
-// authentication process. The login options are accepted and unused: nothing is chosen.
-func (o *OIDC) AuthCodeURL(_ context.Context, w http.ResponseWriter, returnURL string, _ signin.LoginOptions) (string, error) {
+// AuthCodeURL writes the state cookie, holding the return address and the pick the
+// login route put into ctx (the person and the roles its address named), and sends the
+// browser straight to the callback: Google is not asked. A login that carries no pick
+// writes a state cookie with no person, which the callback refuses. The login options
+// are accepted and unused: nothing is chosen.
+func (o *OIDC) AuthCodeURL(ctx context.Context, w http.ResponseWriter, returnURL string, _ signin.LoginOptions) (string, error) {
 	cval := cookie.NewValues().SetString(internalcookie.ReturnURL, returnURL)
+	if pick, ok := simulated.PickFrom(ctx); ok {
+		if err := pick.WriteTo(cval); err != nil {
+			return "", errors.Wrap(err, "simulated.Pick.WriteTo()")
+		}
+	}
 
 	o.cookies.WriteStateCookie(w, cval)
 
@@ -75,10 +75,11 @@ func (o *OIDC) AuthCodeURL(_ context.Context, w http.ResponseWriter, returnURL s
 }
 
 // Verify performs the necessary verification and processing of the OIDC callback request.
-// It populates 'claims' with simulated ID Token claims and returns the URL to redirect
-// to following successful authentication. Nothing was exchanged, so there is no access
-// token: in its place the simulated lookup is handed the registration's name, which it
-// reads the person's groups by (APP_<NAME>_ROLES, else APP_ROLES).
+// It populates 'claims' with simulated ID Token claims for the person the state cookie's
+// pick names and returns the URL to redirect to following successful authentication. A
+// state cookie that holds no person is refused as a missing one is. Nothing was
+// exchanged, so there is no access token: in its place the simulated lookup is handed
+// the roles the pick named, joined with commas, which it answers the person's groups by.
 func (o *OIDC) Verify(_ context.Context, w http.ResponseWriter, r *http.Request, claims any) (returnURL, accessToken string, err error) {
 	type claimsSimulated struct {
 		Iss           string `json:"iss"`
@@ -87,7 +88,20 @@ func (o *OIDC) Verify(_ context.Context, w http.ResponseWriter, r *http.Request,
 		Hd            string `json:"hd"`
 		Sub           string `json:"sub"`
 	}
-	username := simulated.Username(o.registration)
+	cval, cookieName, err := o.cookies.ReadStateCookie(r)
+	if err != nil {
+		return "", "", errors.Wrap(err, "cookie.Client.ReadStateCookie()")
+	}
+	if cookieName == "" {
+		return "", "", sessioninfo.NewLoginRefusal(sessioninfo.RefusedNoOIDCCookie, httpio.NewForbiddenMessage("No OIDC cookie"))
+	}
+	o.cookies.DeleteStateCookie(w, cookieName)
+	pick, ok := simulated.PickIn(cval)
+	if !ok {
+		return "", "", sessioninfo.NewLoginRefusal(sessioninfo.RefusedNoOIDCCookie, httpio.NewForbiddenMessage("No OIDC cookie"))
+	}
+
+	username := pick.Person
 	c := claimsSimulated{
 		Iss:           IssuerURL,
 		Email:         username,
@@ -105,17 +119,8 @@ func (o *OIDC) Verify(_ context.Context, w http.ResponseWriter, r *http.Request,
 		return "", "", errors.Wrap(err, "json.Unmarshal()")
 	}
 
-	cval, cookieName, err := o.cookies.ReadStateCookie(r)
-	if err != nil {
-		return "", "", errors.Wrap(err, "cookie.Client.ReadStateCookie()")
-	}
-	if cookieName == "" {
-		return "", "", sessioninfo.NewLoginRefusal(sessioninfo.RefusedNoOIDCCookie, httpio.NewForbiddenMessage("No OIDC cookie"))
-	}
-	o.cookies.DeleteStateCookie(w, cookieName)
-
 	returnURL, _ = cval.GetString(internalcookie.ReturnURL)
 	returnURL = internalcookie.SanitizeReturnURL(returnURL)
 
-	return returnURL, o.registration, nil
+	return returnURL, strings.Join(pick.Roles, ","), nil
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/httpio"
+	"github.com/impulseframework/impulse/session/internal/simulated"
 	"github.com/impulseframework/impulse/session/internal/vouch"
 	"github.com/impulseframework/impulse/session/oidc"
 	"github.com/impulseframework/impulse/session/sessioninfo"
@@ -48,7 +49,11 @@ type Config struct {
 	// Authenticator replaces the verifier built from the fields above. Tests inject a
 	// fake identity provider through it; production leaves it nil. A verifier the
 	// application sets here is trusted as Google's: what it says of an address is kept
-	// as Google's own word.
+	// as Google's own word, and with RoleSync the access token it returns is the one
+	// the person's groups are read from Google with, in every build. Under the skipAuth
+	// build tag the simulation stands in only for this package's own verifier (NewOIDC):
+	// a verifier of another type is asked as it stands, with no development sign-in
+	// page in front of it.
 	Authenticator Authenticator
 }
 
@@ -158,14 +163,26 @@ func SignIn[Tx any](auth signin.Core[Tx], name string, rule AccountRule[Tx], cfg
 					scopes = []string{cloudIdentityScope}
 				}
 				o := NewOIDC(cookies, cfg.ClientID, cfg.ClientSecret, cfg.RedirectURL, cfg.Workspaces, scopes...)
-				o.simulateAs(name)
 				if cfg.LoginURL != "" {
 					o.SetLoginURL(cfg.LoginURL)
 				}
 				authn = o
 			}
+			// The package's own verifier is the simulation in the skipAuth build, whether
+			// the registration built it or the configuration handed it in. A verifier of
+			// any other type is asked as it stands, and its token is the one the
+			// person's groups are read from Google with, in that build too.
+			_, own := authn.(*OIDC)
+			if !own {
+				groups = groups.withoutSimulation()
+			}
+			m := method(authn, groups, cfg.Workspaces)
+			if own {
+				// The mark says so in the skipAuth build; elsewhere it is the zero value.
+				m.Simulated = simulated.Simulation()
+			}
 
-			return method(authn, groups, cfg.Workspaces), nil
+			return m, nil
 		},
 	}
 	h := signin.Register(auth, reg)
@@ -357,6 +374,9 @@ func method(authn Authenticator, groups *groupSync, workspaces WorkspaceSet) *si
 		}
 		m.RecognizesRoles = func(ctx context.Context, roleNames []string) (bool, error) {
 			return groups.roles.RecognizesAny(ctx, roleNames)
+		}
+		m.ListRoles = func(ctx context.Context) ([]accesstypes.Role, error) {
+			return groups.roles.Roles(ctx)
 		}
 	}
 

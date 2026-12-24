@@ -886,10 +886,10 @@ impulse new ./fleet --module example.com/fleet --auth staff --shape directory-ro
   to answer. It is written as the development value of the setting
   `APP_<AUTH>_<METHOD>_ISSUER`, and each deployment names its own.
 
-A development run of such an application signs a person in through a simulated
-directory: the person the setting `APP_USERNAME` names, with the roles the setting
-`APP_ROLES` names, both in the environment template. The development logins hold no
-password account.
+In a development build of such an application the directory's button opens the
+development sign-in page: pick a person or type a name, and tick the roles they hold,
+all of them ticked the first time. A script or a test names the person and the roles in
+the address instead. The development logins hold no password account.
 
 An application that already has a first auth gets this shape as an auth of its own, on
 an outlet of its own. The first auth stays beside it, with its password method, on the
@@ -1569,8 +1569,8 @@ impulse new ./depot --module example.com/depot --auth staff --shape tenant-owned
   [Which sign-in methods each shape can use](#which-sign-in-methods-each-shape-can-use)
   describes.
 - The command also registers the persona method, the sign-in of the test environments,
-  and writes a cast of one persona, `admin`. A development run signs its administrator in
-  as that persona. The development logins hold no password account.
+  and writes a cast of one persona, `admin`. In a development build the Persona button's
+  page lists `admin`; one click signs in. The development logins hold no password account.
 
 `impulse add tenancy --shape tenant-owned-users-by-directory` gives an application that
 has no tenants yet the same shape. On an auth with neither a Google nor a Microsoft

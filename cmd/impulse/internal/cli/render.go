@@ -228,9 +228,9 @@ type composition struct {
 
 // developmentSignIn is how a development run signs a person in where the application
 // starts with no password sign-in: the registration of the sign-in method the person
-// goes through, and who the run answers that sign-in as.
+// goes through, and a sentence saying what its button opens in a development build.
 type developmentSignIn struct {
-	method, as string
+	method, page string
 }
 
 // webWorkspace is one Angular workspace in the rendered tree.
@@ -358,8 +358,8 @@ func (r *renderReport) writeSteps(w io.Writer) {
 // signs in once it listens: where says where the person signs in, the login page of the
 // first browser app a dev server serves, or nothing for an application without one. The
 // base's development login is admin with a password; an application that starts with no
-// password sign-in names the method a person goes through and who a development run
-// answers it as (signIn).
+// password sign-in names the method a person goes through and what its button opens in a
+// development run (signIn).
 func (r *renderReport) signInNotes(note func(format string, args ...any), where string) {
 	if r.signIn == nil {
 		note("then sign in%s as admin with the password \"open-the-console-first\".", where)
@@ -367,7 +367,7 @@ func (r *renderReport) signInNotes(note func(format string, args ...any), where 
 		return
 	}
 	note("then sign in%s through the %s method.", where, r.signIn.method)
-	note("A development run answers that sign-in as %s.", r.signIn.as)
+	note("%s", r.signIn.page)
 }
 
 // portsNote says the development ports the environment template names, under the step

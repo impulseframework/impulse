@@ -448,6 +448,21 @@ func (u *userManager) Roles(ctx context.Context, scope accesstypes.PolicyScope) 
 	return listedOnce(roles), nil
 }
 
+// RoleNames returns the names of the roles that exist in scope: Roles' list,
+// in its order, without the descriptions.
+func (u *userManager) RoleNames(ctx context.Context, scope accesstypes.PolicyScope) ([]accesstypes.Role, error) {
+	roles, err := u.Roles(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]accesstypes.Role, 0, len(roles))
+	for _, role := range roles {
+		names = append(names, role.Name)
+	}
+
+	return names, nil
+}
+
 // listedOnce keeps the first entry of each name, in the order the places
 // were asked, and sorts the result by name.
 func listedOnce(roles []RoleInfo) []RoleInfo {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/shape"
 )
 
@@ -698,6 +699,27 @@ func holdsNoPassword(t *testing.T, made *authoredApplication, wantMethods []stri
 	}
 }
 
+// directoryRoles are the roles a development run of Directory roles signs its person in
+// with: the Super Administrator role and the first administrator's, every box the
+// development sign-in page ticks the first time.
+var directoryRoles = []string{"SuperAdministrator", "Administrator", "FeatureAdministrator"}
+
+// namesNoPerson holds a development template to naming nobody to sign in as: no line
+// assigns or offers a variable whose name ends in _USERNAME or _ROLES, since nothing reads
+// one.
+func namesNoPerson(t *testing.T, env string) {
+	t.Helper()
+
+	for _, l := range lines.ReadEnv(env).Lines() {
+		if l.Kind != lines.Assigned && l.Kind != lines.Offered {
+			continue
+		}
+		if strings.HasSuffix(l.Name, "_USERNAME") || strings.HasSuffix(l.Name, "_ROLES") {
+			t.Errorf(".envrc.template names %s, which nothing reads: %q", l.Name, l.Text)
+		}
+	}
+}
+
 // directoryRolesChecks are the lines impulse check says of an application that started
 // from Directory roles, whichever directory gives the roles: the one method through it,
 // and nobody of the auth invited as its first administrator.
@@ -710,10 +732,11 @@ var directoryRolesChecks = []string{
 // whichever directory gives the roles: impulse audit reads the staff auth as the shape,
 // with the one method wanted and nothing of a password (holdsNoPassword); nobody is
 // invited and nothing in the application gives a role, so the auth has no foothold and
-// its generated management neither gives a role nor makes or invites a person; a
-// development run signs in the person the environment template names, with the roles it
-// lists there, in the one organization the author named, which the template sets as
-// wanted; and the brief says nobody is invited.
+// its generated management neither gives a role nor makes or invites a person; the
+// environment template names nobody to sign in as and no roles, since a development run
+// signs in whoever the development sign-in page or its address names, with the roles
+// ticked there, and it names the one organization the author named as wanted; and the
+// brief says nobody is invited.
 func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wantOrganization string) {
 	t.Helper()
 
@@ -730,11 +753,10 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 		}
 	}
 	env := made.read(t, ".envrc.template")
-	for _, want := range []string{"\nexport APP_ROLES=SuperAdministrator,", "\nexport " + wantOrganization + "\n"} {
-		if !strings.Contains(env, want) {
-			t.Errorf(".envrc.template does not hold %q", want)
-		}
+	if want := "\nexport " + wantOrganization + "\n"; !strings.Contains(env, want) {
+		t.Errorf(".envrc.template does not hold %q", want)
 	}
+	namesNoPerson(t, env)
 	if want := "nobody is invited"; !strings.Contains(made.newBrief, want) {
 		t.Errorf("the brief impulse new left does not say %q", want)
 	}
@@ -950,11 +972,9 @@ func TestAuthoredApplication(t *testing.T) {
 			"google: the accounts of any Google Workspace; the application gives the roles",
 			"persona: the personas of the test environments' persona provider; the application gives the roles",
 		})
-		// A development run signs its administrator in as the cast's persona, whose
-		// account the bootstrap seeds.
-		if env, want := made.read(t, ".envrc.template"), "\nexport APP_PERSONA_USERNAME=admin\n"; !strings.Contains(env, want) {
-			t.Errorf(".envrc.template does not name the development administrator's persona (%q)", want)
-		}
+		// The Persona button's development sign-in page lists the cast's persona, whose
+		// account the bootstrap seeds: the template names nobody to sign in as.
+		namesNoPerson(t, made.read(t, ".envrc.template"))
 		if bootstrap, want := made.read(t, "cmd/bootstrap/main.go"), "data.Staff().SeedCast(ctx, out)"; !strings.Contains(bootstrap, want) {
 			t.Errorf("cmd/bootstrap/main.go does not seed the cast (%s)", want)
 		}
@@ -977,14 +997,14 @@ func TestAuthoredApplication(t *testing.T) {
 		made := author(t, checkout, "pier", "directory-roles", []string{"--method", "google", "--organization", "fleet.example"}, nil)
 		holdsDirectoryRoles(t, made, "google: the accounts of one Google Workspace; the directory gives the roles", "APP_STAFF_GOOGLE_HOSTED_DOMAIN=fleet.example")
 		everyStepAsMade(t, made, directoryRolesChecks)
-		signsInAsDeveloped(t, made, "google", "staff-dev")
+		signsInAsDeveloped(t, made, "google", "staff-dev", directoryRoles...)
 	})
 
 	t.Run("roles from a Microsoft Entra tenant, with no password sign-in", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says
 		made := author(t, checkout, "dock", "directory-roles", []string{"--method", "azure", "--organization", "3f2504e0-4f89-11d3-9a0c-0305e82c3301"}, nil)
 		holdsDirectoryRoles(t, made, "azure: the accounts of one Microsoft Entra tenant; the directory gives the roles", "APP_STAFF_AZURE_TENANT_ID=3f2504e0-4f89-11d3-9a0c-0305e82c3301")
 		everyStepAsMade(t, made, directoryRolesChecks)
-		signsInAsDeveloped(t, made, "azure", "staff-dev")
+		signsInAsDeveloped(t, made, "azure", "staff-dev", directoryRoles...)
 	})
 
 	t.Run("a second browser application and a machine outlet", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says
@@ -1150,7 +1170,7 @@ func TestAuthoredApplication(t *testing.T) {
 		made := author(t, checkout, "berth", "directory-roles", []string{"--method", "oidc:okta", "--organization", "https://id.fleet.example"}, nil)
 		holdsDirectoryRoles(t, made, "okta: the accounts of one organization's identity provider; the directory gives the roles", "APP_STAFF_OKTA_ISSUER=https://id.fleet.example")
 		everyStepAsMade(t, made, directoryRolesChecks)
-		signsInAsDeveloped(t, made, "okta", "staff-dev")
+		signsInAsDeveloped(t, made, "okta", "staff-dev", directoryRoles...)
 	})
 }
 

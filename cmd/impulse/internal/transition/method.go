@@ -238,6 +238,7 @@ func (m *Method) writeCast(a *app.App, pkg *app.AuthPackage, pkgSpec *authpkg.Sp
 	ch.didf("%s/%s and %s/%s: the cast of the persona sign-in, empty, and the file that embeds it, reads it (Cast) and seeds its accounts (SeedCast)", pkg.Dir, cast.CastFile, pkg.Dir, authpkg.CastGoFile)
 	ch.skipf("%s/%s: name the personas (login, name, email, roles from roles.json); impulse check and bedrock check refuse an empty cast (persona-cast), since a persona sign-in with nobody to sign in as deploys nothing useful", pkg.Dir, cast.CastFile)
 	ch.skipf("pkg/deploy/deploy.go: seed the cast under -seed by setting Seeded on the command, a function that calls data.%s().SeedCast(ctx, out), so the environments that take the seed hold the personas' accounts for the sign-in to link, and one whose cast gives a persona the Super Administrator role invites no first administrator and needs no mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on out, and nothing is taken: a role that left the cast stays on the account", names.Pascal(m.Auth))
+	ch.skipf("%s: seed the cast in development too by setting AfterLogins on the bootstrap, a function that calls data.%s().SeedCast(ctx, out), so a development run holds the cast's accounts and the Persona button's page lists them", bootstrapMain, names.Pascal(m.Auth))
 	if exists(a, migrateTest) {
 		ch.skipf("%s: %s", migrateTest, m.seedCaseNote("Seeded", "-seed", "the case for a database where somebody already holds the role"))
 	}
@@ -599,7 +600,7 @@ func (m *Method) Meaning() string {
 	switch {
 	case spec.Persona():
 		b.WriteString("It is the sign-in of the test environments: the method is registered only where the persona provider is configured (an empty issuer leaves it unregistered, so a later environment never offers it and nothing in the build differs between environments), the application is a public client of the provider with PKCE and no secret, a person who signed in to the provider picks a persona of this deployment's cast and comes back as that persona, and the method is left invite only, linking the persona's identity to the account the migrate command seeded under its login. Role membership stays the application's: the provider says which persona signed in and the cast says what it may do. ")
-		fmt.Fprintf(&b, "The data level reads its settings from the environment under the registration's variables (%s), which bedrock sets in the first environment and its pull requests from the placement's persona block and leaves empty beyond them, and the Procfile builds with the session library's `skipAuth` tag, which simulates the provider in development: a sign-in through this registration is `APP_%s_USERNAME`, or `APP_USERNAME` when that is unset. ", strings.Join(methodVariables(m.Auth, spec), ", "), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")))
+		fmt.Fprintf(&b, "The data level reads its settings from the environment under the registration's variables (%s), which bedrock sets in the first environment and its pull requests from the placement's persona block and leaves empty beyond them, and the Procfile builds with the session library's `skipAuth` tag, %s", strings.Join(methodVariables(m.Auth, spec), ", "), developmentPage("the provider", spec))
 	case spec.Directory():
 		if spec.Kind == app.MethodOIDC {
 			fmt.Fprintf(&b, "It signs in through %s, a provider known by its issuer alone, such as Okta or Keycloak: the provider is named in the registration's settings and its registration in the method file, so it serves the whole application and changes with a release. A sign-in whose token says a second factor was used (its `amr` claim names `mfa`) carries that proof, and any other is asked for the sign-in code the Auth mails. ", slotSentence(spec))
@@ -612,7 +613,7 @@ func (m *Method) Meaning() string {
 			b.WriteString("Role membership stays the application's: the directory proves who someone is and the application decides what they may do. ")
 		}
 		b.WriteString("The method is registered only where its client ID is set (the session library registers nothing for an empty client ID, whatever the registration's other settings hold, and the method file holds no check of its own), so an environment whose deployment gives the registration no client has no button for it on the login page and no route, and nothing in the build differs between environments. ")
-		fmt.Fprintf(&b, "The data level reads its settings from the environment under the registration's variables (%s), the convention bedrock supplies them under per environment, and the Procfile builds with the session library's `skipAuth` tag, which simulates the directory in development: a sign-in through this registration is `APP_%s_USERNAME`, or `APP_USERNAME` when that is unset. ", strings.Join(methodVariables(m.Auth, spec), ", "), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")))
+		fmt.Fprintf(&b, "The data level reads its settings from the environment under the registration's variables (%s), the convention bedrock supplies them under per environment, and the Procfile builds with the session library's `skipAuth` tag, %s", strings.Join(methodVariables(m.Auth, spec), ", "), developmentPage("the directory", spec))
 		b.WriteString("The environment template sets a placeholder client ID, since the rule holds under the tag too. ")
 	}
 	b.WriteString("Every outlet bound to the auth declares the method on its `Auth` option, so the generated router mounts its routes and the methods route the login page renders from offers it; a person is one user whichever way they sign in, linked to the identity the directory verifies.\n\nLeft to wire:\n\n")
@@ -623,7 +624,7 @@ func (m *Method) Meaning() string {
 	case spec.Persona():
 		items = append(items,
 			fmt.Sprintf("Name the cast in `pkg/auth/%s/cast.json`: each persona's login, name, email and roles (roles the role file defines; a global role is held in the global partition, a domain role in every tenant domain). The deploy registers the cast with the provider, the picker shows it, and the migrate command seeds its accounts.", m.Auth),
-			fmt.Sprintf("Seed the cast in `pkg/deploy/deploy.go`: set `Seeded` on the command to a function that calls `data.%s().SeedCast(ctx, out)`. The migrate command runs it under `-seed`, once the data level is open and before it invites a first administrator, so the environments that take the seed hold the personas' accounts for the sign-in to link. The first administrator is invited while nobody of the auth holds the Super Administrator role, so an environment whose cast gives a persona that role invites nobody and needs no mailbox; one whose cast gives it to nobody invites, and needs the address and the mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on `out`, and nothing is taken: a role that left the cast stays on the account.", names.Pascal(m.Auth)),
+			fmt.Sprintf("Seed the cast in `pkg/deploy/deploy.go`: set `Seeded` on the command to a function that calls `data.%[1]s().SeedCast(ctx, out)`. The migrate command runs it under `-seed`, once the data level is open and before it invites a first administrator, so the environments that take the seed hold the personas' accounts for the sign-in to link. The first administrator is invited while nobody of the auth holds the Super Administrator role, so an environment whose cast gives a persona that role invites nobody and needs no mailbox; one whose cast gives it to nobody invites, and needs the address and the mailbox. A persona seeded earlier is given the roles its entry names that it does not hold, each said on `out`, and nothing is taken: a role that left the cast stays on the account. Seed it in development too: set `AfterLogins` on the bootstrap in `cmd/bootstrap/main.go` to a function that calls `data.%[1]s().SeedCast(ctx, out)`, so a development run holds the cast's accounts and the Persona button's page lists them.", names.Pascal(m.Auth)),
 			"Bring the migrate command's test (`"+migrateTest+"`, where the application has one) up to the seed: "+m.seedCaseNote("`Seeded`", "`-seed`", "its case for a database where somebody already holds the role")+".",
 			"Name the provider in `placement.json`: a `persona` block with `issuer` (the provider's URL) and `clientId` (the application's client ID root), both from the provider's registration of the application. bedrock sets the issuer in the first environment and its pull requests and derives the deployment's client ID and the callback; the method is registered nowhere without the block, and `bedrock check` says so.",
 			fmt.Sprintf("Prove it under `-tags skipAuth` with the library's simulated sign-in (`sessiontest.Browser.SignInThroughDirectory`), naming the %s registration and a persona's login; in a pull-request environment, open the login page, sign in through the provider as a persona, and read the persona's roles on the user page.", spec.Name),
@@ -939,10 +940,23 @@ func servedLoginPage(a *app.App, authPath string) (string, bool) {
 	return pages[0], true
 }
 
+// developmentPage says what a registration's button does in a development build, after
+// the words that name the skipAuth tag: the tag simulates the provider or the directory
+// (simulated), and the button opens the development sign-in page, where a developer
+// picks a person or types a name, and where the directory gives the roles ticks the
+// roles too; a script or a test names them in the login route's address.
+func developmentPage(simulated string, spec *authpkg.Method) string {
+	if spec.Authority == AuthorityDirectory {
+		return fmt.Sprintf("which simulates %s in development: the method's button opens the development sign-in page, where a developer picks a person or types a name and ticks the roles the person holds, and a script or a test names both in the address (`<prefix>/user/%s/login?as=<person>&roles=<role>,<role>`). ", simulated, spec.Name)
+	}
+
+	return fmt.Sprintf("which simulates %s in development: the method's button opens the development sign-in page, where a developer picks a person or types a name, and a script or a test names the person in the address (`<prefix>/user/%s/login?as=<person>`). ", simulated, spec.Name)
+}
+
 // writeMethodEnv adds a directory method's variables to the development environment
-// template, with the simulated directory's shared pair when the template has none. The
-// callback variable is set to the development callback when the surface bound to the
-// auth has one, and left to fill in otherwise.
+// template, under a header that says what the registration's button does in a
+// development build. The callback variable is set to the development callback when the
+// surface bound to the auth has one, and left to fill in otherwise.
 func writeMethodEnv(a *app.App, auth string, spec *authpkg.Method, callback *devCallback, ch *Change) error {
 	if a.EnvTemplate == "" {
 		ch.skipf("no environment template (.envrc.template, .env.template, .env.example) to add the %s method's variables to (%s)", spec.Name, strings.Join(methodVariables(auth, spec), ", "))
@@ -956,16 +970,18 @@ func writeMethodEnv(a *app.App, auth string, spec *authpkg.Method, callback *dev
 	env := lines.ReadEnv(string(data))
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n# --- %s auth, %s method: %s over OpenID Connect (pkg/auth/%s/%s.go) ---\n", auth, spec.Name, spec.Provider(), auth, spec.Name)
-	fmt.Fprintf(&b, "# The Procfile builds with the session library's skipAuth tag, which simulates %s:\n# every sign-in through this registration is APP_%s_USERNAME, or APP_USERNAME when that\n# is unset (the roles in APP_%s_ROLES or APP_ROLES stand in for the directory's), and only\n", spec.Provider(), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")), strings.ToUpper(strings.ReplaceAll(spec.Name, "-", "_")))
+	fmt.Fprintf(&b, "# The Procfile builds with the session library's skipAuth tag, which simulates %s:\n# this registration's button opens the development sign-in page, where you pick a person\n", spec.Provider())
+	if spec.Authority == AuthorityDirectory {
+		b.WriteString("# or type a name and tick the roles they hold (a script or a test names both in the\n# address), and only\n")
+	} else {
+		b.WriteString("# or type a name (a script or a test names the person in the address), and only\n")
+	}
 	if spec.Persona() {
 		fmt.Fprintf(&b, "# the settings marked below are read. Register the application with %s, fill the rest\n# in, and drop the tag to use it.\n", spec.Provider())
 	} else {
 		// The method is registered only where its client ID is set, so the client ID the
 		// simulated directory never reads is set to a placeholder, and the header says why.
 		fmt.Fprintf(&b, "# the settings marked below are read. The client ID set below is a placeholder: with none,\n# the method is not registered and the login page has no button for it. Register the\n# application with %s, put its client ID and the rest in, and drop the tag to use it.\n", spec.Provider())
-	}
-	if !env.Names("APP_USERNAME") {
-		fmt.Fprintf(&b, "export APP_USERNAME=%s-dev\nexport APP_ROLES=\n", auth)
 	}
 	callbackNote := ""
 	fields := spec.Fields()

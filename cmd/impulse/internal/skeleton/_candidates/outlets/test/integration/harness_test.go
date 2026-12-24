@@ -228,15 +228,15 @@ func newServed(ctx context.Context, t *testing.T) *served {
 	server := httptest.NewUnstartedServer(nil)
 	t.Cleanup(server.Close)
 
-	// The members auth: under the skipAuth build tag the directory is simulated and the
-	// login returns straight to the callback, so the callback is the registration detail
-	// that matters, beside a well-formed tenant id, which the method validates at
-	// registration whether or not the directory is simulated. The tenant is declared as
-	// one the deployment administers, so a sign-in through the directory carries the
-	// tenant's own second factor and opens its session at the callback, with no sign-in
-	// code asked, once the person's account holds a confirmed address: the directory
-	// vouches for none, so their first sign-in waits for the code that confirms one,
-	// mailed to the members auth's own recorder (served.membersMail).
+	// The members auth: under the skipAuth build tag the directory is simulated and a
+	// login that names the person returns straight to the callback, so the callback is
+	// the registration detail that matters, beside a well-formed tenant id, which the
+	// method validates at registration whether or not the directory is simulated. The
+	// tenant is declared as one the deployment administers, so a sign-in through the
+	// directory carries the tenant's own second factor and opens its session at the
+	// callback, with no sign-in code asked, once the person's account holds a confirmed
+	// address: the directory vouches for none, so their first sign-in waits for the code
+	// that confirms one, mailed to the members auth's own recorder (served.membersMail).
 	membersSent := &mail.Recorder{}
 	membersAuth, err := members.New(ctx, db.Client, &members.Settings{
 		Collection:     router.Collection(),

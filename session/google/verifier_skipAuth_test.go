@@ -9,12 +9,17 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/impulseframework/impulse/session/internal/oidctest"
+	"github.com/impulseframework/impulse/session/internal/simulated"
+	"github.com/impulseframework/impulse/session/sessioninfo"
 	"github.com/impulseframework/impulse/session/signin"
 )
 
 // The simulated login is what every developer runs against; the claims it fabricates
-// must be the ones the login handler and role sync expect from a real Google token.
+// must be the ones the login handler and role sync expect from a real Google token, for
+// the person the pick the login carried names.
 func TestOIDC_Verify_simulatedClaims(t *testing.T) {
+	t.Parallel()
+
 	type claims struct {
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
@@ -65,13 +70,13 @@ func TestOIDC_Verify_simulatedClaims(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("APP_USERNAME", tt.username)
+			t.Parallel()
 
 			o := NewOIDC(oidctest.NewCookieClient(t).ForRegistration("google"), "", "", "/auth/callback", Workspace("test", tt.hostedDomain))
 
 			ctx := t.Context()
 			rec := httptest.NewRecorder()
-			redirect, err := o.AuthCodeURL(ctx, rec, tt.returnURL, signin.LoginOptions{})
+			redirect, err := o.AuthCodeURL(simulated.WithPick(ctx, simulated.Pick{Person: tt.username}), rec, tt.returnURL, signin.LoginOptions{})
 			if err != nil {
 				t.Fatalf("OIDC.AuthCodeURL() error = %v", err)
 			}
@@ -98,30 +103,30 @@ func TestOIDC_Verify_simulatedClaims(t *testing.T) {
 	}
 }
 
-// Two registrations in one process sign in two people: a registration reads its own
-// username variable first, and hands the simulated groups lookup its name in place of
+// The person comes from the pick the login carried and from nothing else, and the pick's
+// roles, joined with commas, are what the simulated groups lookup is handed in place of
 // an access token.
-func TestOIDC_Verify_simulatedRegistration(t *testing.T) {
+func TestOIDC_Verify_simulatedPick(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
-		name         string
-		registration string
-		wantEmail    string
+		name      string
+		pick      simulated.Pick
+		wantEmail string
+		wantToken string
 	}{
-		{name: "a registration with a username variable of its own signs that person in", registration: "google", wantEmail: "navigator"},
-		{name: "a registration without one signs APP_USERNAME in", registration: "directory", wantEmail: "client"},
-		{name: "no registration signs APP_USERNAME in", registration: "", wantEmail: "client"},
+		{name: "the pick's person, with its roles for the lookup", pick: simulated.Pick{Person: "navigator", Roles: []string{"CrewCommon", "Headquarters"}}, wantEmail: "navigator", wantToken: "CrewCommon,Headquarters"},
+		{name: "a pick with no roles hands the lookup none", pick: simulated.Pick{Person: "client"}, wantEmail: "client"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("APP_USERNAME", "client")
-			t.Setenv("APP_GOOGLE_USERNAME", "navigator")
+			t.Parallel()
 
 			o := NewOIDC(oidctest.NewCookieClient(t).ForRegistration("google"), "", "", "/auth/callback", Workspace("test", "example.com"))
-			o.simulateAs(tt.registration)
 
 			ctx := t.Context()
 			rec := httptest.NewRecorder()
-			if _, err := o.AuthCodeURL(ctx, rec, "/app", signin.LoginOptions{}); err != nil {
+			if _, err := o.AuthCodeURL(simulated.WithPick(ctx, tt.pick), rec, "/app", signin.LoginOptions{}); err != nil {
 				t.Fatalf("OIDC.AuthCodeURL() error = %v", err)
 			}
 			callback := httptest.NewRequestWithContext(ctx, http.MethodGet, "/auth/callback", http.NoBody)
@@ -140,22 +145,39 @@ func TestOIDC_Verify_simulatedRegistration(t *testing.T) {
 			if got.Email != tt.wantEmail || got.Sub != "skipauth-"+tt.wantEmail {
 				t.Errorf("OIDC.Verify() claims = %+v, want %s signed in", got, tt.wantEmail)
 			}
-			if token != tt.registration {
-				t.Errorf("OIDC.Verify() token = %q, want the registration %q for the simulated groups lookup", token, tt.registration)
+			if token != tt.wantToken {
+				t.Errorf("OIDC.Verify() token = %q, want %q, the pick's roles, for the simulated groups lookup", token, tt.wantToken)
 			}
 		})
 	}
 }
 
+// A callback without the login's state cookie is refused, and so is one whose cookie
+// names no person, from a login that carried no pick: each as a missing state cookie.
 func TestOIDC_Verify_requiresTheOIDCCookie(t *testing.T) {
-	t.Setenv("APP_USERNAME", "dev@example.com")
+	t.Parallel()
 
 	o := NewOIDC(oidctest.NewCookieClient(t).ForRegistration("google"), "", "", "/auth/callback", Workspace("test", "example.com"))
-	callback := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/auth/callback", http.NoBody)
+	ctx := t.Context()
+	callback := httptest.NewRequestWithContext(ctx, http.MethodGet, "/auth/callback", http.NoBody)
 
 	var got map[string]any
-	if _, _, err := o.Verify(t.Context(), httptest.NewRecorder(), callback, &got); err == nil {
-		t.Error("OIDC.Verify() without the OIDC cookie error = nil, want error")
+	_, _, err := o.Verify(ctx, httptest.NewRecorder(), callback, &got)
+	if code := sessioninfo.LoginRefusalCodeOf(err); code != sessioninfo.RefusedNoOIDCCookie {
+		t.Errorf("OIDC.Verify() without the OIDC cookie: refusal = %q (error %v), want %q", code, err, sessioninfo.RefusedNoOIDCCookie)
+	}
+
+	rec := httptest.NewRecorder()
+	if _, err := o.AuthCodeURL(ctx, rec, "/app", signin.LoginOptions{}); err != nil {
+		t.Fatalf("OIDC.AuthCodeURL() error = %v", err)
+	}
+	callback = httptest.NewRequestWithContext(ctx, http.MethodGet, "/auth/callback", http.NoBody)
+	for _, c := range rec.Result().Cookies() {
+		callback.AddCookie(c)
+	}
+	_, _, err = o.Verify(ctx, httptest.NewRecorder(), callback, &got)
+	if code := sessioninfo.LoginRefusalCodeOf(err); code != sessioninfo.RefusedNoOIDCCookie {
+		t.Errorf("OIDC.Verify() after a login with no pick: refusal = %q (error %v), want %q", code, err, sessioninfo.RefusedNoOIDCCookie)
 	}
 }
 
@@ -163,6 +185,8 @@ func TestOIDC_Verify_requiresTheOIDCCookie(t *testing.T) {
 // asserts per shape of the slot: a named Workspace's first domain, a reserved name under
 // any Workspace, and none under any Google account.
 func TestOIDC_Verify_simulatedHostedDomain(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name       string
 		workspaces WorkspaceSet
@@ -175,9 +199,10 @@ func TestOIDC_Verify_simulatedHostedDomain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("APP_USERNAME", "dev@example.com")
+			t.Parallel()
+
 			o := NewOIDC(oidctest.NewCookieClient(t).ForRegistration("google"), "", "", "/auth/callback", tt.workspaces)
-			ctx := t.Context()
+			ctx := simulated.WithPick(t.Context(), simulated.Pick{Person: "dev@example.com"})
 			rec := httptest.NewRecorder()
 			if _, err := o.AuthCodeURL(ctx, rec, "/", signin.LoginOptions{}); err != nil {
 				t.Fatalf("OIDC.AuthCodeURL() error = %v", err)

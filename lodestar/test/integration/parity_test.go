@@ -109,8 +109,8 @@ type demoIdentities struct {
 	ServiceAccounts []demoAccount `json:"serviceAccounts"`
 }
 
-// clientRoles is what the directory assigns Client Cleo: the groups APP_ROLES names in
-// development, the global role held in the global partition and the domain role held in
+// clientRoles is what the directory assigns Client Cleo: the groups her development
+// sign-in names, the global role held in the global partition and the domain role held in
 // every sector, as role synchronization writes them. The parity world assigns them
 // directly, since no login runs here.
 var clientRoles = demoRoles{

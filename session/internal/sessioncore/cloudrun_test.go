@@ -31,7 +31,7 @@ func TestSimulatedOnCloudRun(t *testing.T) {
 
 			continue
 		}
-		const want = "this build carries the skipAuth development switch, which is refused on Cloud Run: it asks no sign-in provider and signs in whoever the environment names; build the service without the skipAuth tag"
+		const want = "this build carries the skipAuth development switch, which is refused on Cloud Run: it asks no sign-in provider and signs in whoever the login route's address names (?as=); build the service without the skipAuth tag"
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: simulatedOnCloudRun() error = %v, want it to say %q", tt.name, err, want)
 		}

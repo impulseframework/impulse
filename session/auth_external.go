@@ -13,10 +13,14 @@ import (
 	"github.com/impulseframework/impulse/tracer"
 )
 
-// externalLogin redirects the browser to the provider. A returnUrl that
-// internalcookie.SanitizeReturnURL would change is refused with 400 rather than
-// carried, so a crafted login link can't become an open redirect.
-func (a *Auth[S, U, Tx]) externalLogin(m *signin.Method) http.HandlerFunc {
+// externalLogin redirects the browser to the provider of the registration named name. A
+// returnUrl that internalcookie.SanitizeReturnURL would change is refused with 400
+// rather than carried, so a crafted login link can't become an open redirect. The
+// development sign-in hook (developmentSignIn) is asked next, before the method's
+// Begin: in the skipAuth build it answers the development sign-in page on a simulated
+// method, or hands Begin the person the address names; in every other build it does
+// nothing.
+func (a *Auth[S, U, Tx]) externalLogin(name string, m *signin.Method) http.HandlerFunc {
 	return a.baseSession.Handle(func(w http.ResponseWriter, r *http.Request) error {
 		ctx, span := tracer.Start(r.Context())
 		defer span.End()
@@ -24,6 +28,13 @@ func (a *Auth[S, U, Tx]) externalLogin(m *signin.Method) http.HandlerFunc {
 		returnURL := r.URL.Query().Get("returnUrl")
 		if returnURL != "" && internalcookie.SanitizeReturnURL(returnURL) != returnURL {
 			return httpio.NewEncoder(w).ClientMessage(ctx, httpio.NewBadRequestMessage("returnUrl must be a path in this application"))
+		}
+		ctx, answered, err := a.developmentSignIn(ctx, w, r, name, m)
+		if err != nil {
+			return httpio.NewEncoder(w).ClientMessage(ctx, errors.Wrap(err, string(m.Name)+": the development sign-in"))
+		}
+		if answered {
+			return nil
 		}
 
 		providerURL, err := m.Begin(ctx, w, r, returnURL)

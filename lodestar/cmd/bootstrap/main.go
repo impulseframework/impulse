@@ -86,9 +86,9 @@ type devIdentities struct {
 	// Members are the portal's people whom a row of the demo world names: the contact a
 	// client company's record belongs to, the client who filed a distress call. The
 	// directory proves who they are and names their roles at every sign-in (under the
-	// skipAuth build tag, APP_USERNAME and APP_ROLES do), so a member here is an account
-	// without a password and without roles, under the name the directory presents, which
-	// the member's first sign-in links to.
+	// skipAuth build tag, the development sign-in page or its address does), so a member
+	// here is an account without a password and without roles, under the name the
+	// directory presents, which the member's first sign-in links to.
 	Members []devMember `json:"members"`
 	// ServiceAccounts are machine identities: they hold roles like any user but get no
 	// login. The droids outlet's token check binds requests to them through the
@@ -264,7 +264,8 @@ func run(ctx context.Context, reset bool) error {
 	// check reports the role file's warnings and anything the store holds that this
 	// release cannot use. The members roles say what a client may do; who holds them is
 	// the directory's business (RoleSync), so no member's role is seeded here, and in
-	// development APP_ROLES names the groups every simulated login is in.
+	// development a simulated login is in the groups of the roles ticked on the
+	// development sign-in page, or named in its address.
 	if err := deployment.CheckRoles(ctx, data.Crew().Access(), crew.Name); err != nil {
 		return errors.Wrap(err, "deployment.CheckRoles(crew)")
 	}

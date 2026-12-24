@@ -38,9 +38,11 @@ type groupSync struct {
 	lookupFailure string
 }
 
-// groupsReader is what the lookup runs through: cloudIdentityGroups in production, the
-// APP_ROLES simulation under the skipAuth build tag, and a fake in the tests. Unexported,
-// since nothing outside the package chooses it.
+// groupsReader is what the lookup runs through: cloudIdentityGroups in production; under
+// the skipAuth build tag the simulation of the roles the development sign-in named
+// where the registration's verifier is the package's own, and cloudIdentityGroups where
+// the configuration set another; and a fake in the tests. Unexported, since nothing
+// outside the package chooses it.
 type groupsReader interface {
 	DirectGroups(ctx context.Context, token, member string) ([]string, error)
 	NestedGroups(ctx context.Context, token, member string) ([]string, error)

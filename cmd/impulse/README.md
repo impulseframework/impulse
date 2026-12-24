@@ -387,8 +387,9 @@ audit` names it in a sentence. The application is registered at both providers b
 it deploys, since each method needs a client id and a secret of its own. The
 application's own people, its first administrator among them, come by invitation and
 accept it through either method. The command also registers the persona method, the
-sign-in of the test environments, with a cast of one persona, `admin`: a development run
-signs its administrator in as that persona, and the bootstrap seeds no password account.
+sign-in of the test environments, with a cast of one persona, `admin`, whose account the
+bootstrap seeds: in a development run the Persona button's page lists `admin`; one click
+signs in. The bootstrap seeds no password account.
 
 `--shape directory-roles` writes the first auth with one sign-in method, a directory's,
 with the directory giving every role, and no password method. `--method` names the
@@ -412,9 +413,11 @@ Microsoft or another identity provider each person's first sign-in waits for one
 the directory says, since no provider but Google vouches for an address and the code is
 what proves the one the person gives. So each deployed environment needs its mailbox,
 and the brief says so: a deployed environment does not start without its mailbox
-(`APP_MAIL_MAILBOX`, with the secret `APP_MAIL_APP_PASSWORD`). A
-development run signs in the person `APP_USERNAME` names with the roles `APP_ROLES`
-names, both in the environment template, through the simulated directory. The shape has
+(`APP_MAIL_MAILBOX`, with the secret `APP_MAIL_APP_PASSWORD`). In a
+development run the directory's button opens the development sign-in page, where a typed
+name signs in holding the roles ticked there, all of them the first time, and a script
+or a test names the person and the roles in the address
+(`<prefix>/user/<method>/login?as=<person>&roles=<role>,<role>`). The shape has
 no tenants, so it is refused beside `--tenancy` and the tenants' flags, and `--method`
 and `--organization` are refused with any other start.
 
@@ -723,7 +726,7 @@ the Go tool's rule about names is no rule of the browser's build.
 | `second-factor` | No auth package still carries `requireSecondFactor`. Whether everyone is asked for a second factor is a setting of the running application: an administrator changes it on the Sign-in page, the auth's sign-in settings table keeps it, and the session library reads it at every sign-in. An auth package whose `New` still gives `SetSignInPolicy` the function `requireSecondFactor`, alone or chained with `.Then`, asks everyone for the code whatever the setting says, so the check names the call and the function and says to remove both. The check rewrites nothing. |
 | `change-signal` | Every permission engine constructed outside tests (`access.New`) is handed a change signal: an `access.WithChangeSignal` option among the call's arguments, the skeletons' being `identity.PolicySignal(signals)`, the library's signal over the live service's `policy` kind. Without it a role, grant or membership written on one instance reaches the others at the engine's next heartbeat alone. A package constructing an engine without the option fails on its own line, naming each construction by file and line; a call forwarding its options (`opts...`) fails too, since the signal cannot be read there. Skipped when the application constructs no engine. |
 | `conditions-proven` | Every conditional grant in a role file the release hands to the permission engine (`pkg/auth/<auth>/roles.json`, the `<auth>.Roles()` an `access.WithDefaultRoles` call takes) is named by a test case calling the access package's test helper `accesstest.ProvesGrant(t, <auth>.Roles(), role, permission, resource, condition)` with literal coordinates. The generated authorization matrix runs a fake engine with unconditional grants and the deploy-time validation reads the grammar, so whether a condition does what its author meant on real rows is proven only by a case over seeded rows: a row the condition admits answers, a row it refuses is refused. The check reads the call; the helper parses the role file when the test runs and fails when the grant is gone or its condition reads differently, so the case and the file hold each other from both sides. A grant no case names fails the check on its own line; a call naming a grant the file does not carry, or one the check cannot read, is a finding too; a file with no conditional grant reads "0 conditional grants". Unconditional grants need no case: the generic test `test/integration/grants_test.go` parses the auths' role files and proves the engine serves every one of them. A case may still pin an unconditional grant its suite depends on, by an `accesstest.ProvesGrant` call with an empty condition: the helper fails when the file puts a condition on that grant or drops it, and the check takes the call while the file carries the grant with no condition, and reports it once the file does not. When the check fails under `impulse handoff`, the brief carries the pattern a case follows. |
-| `skipauth` | When an auth registers a directory method (azure, google, oidc), the simulated directory stays in development and tests: no application code reads `APP_USERNAME`, `APP_ROLES` or a registration's `APP_<REGISTRATION>_USERNAME` and `_ROLES` (only the session library's `skipAuth` build does), and no build description (Dockerfile, cloudbuild, Makefile) carries the tag, which would let a deployed build accept any name as a login. |
+| `skipauth` | When an auth registers a directory method (azure, google, oidc), the simulated directory stays in development and tests: no build description (Dockerfile, cloudbuild, Makefile) carries the session library's `skipAuth` tag, under which a provider's button opens the development sign-in page and the login route's address names who signs in, so a deployed build that carried it would accept any name as a login. |
 | `emulator-version` | The generator option, the process files' image tags, and the test harnesses name one Spanner emulator version; the process files and test harnesses that start the Firestore emulator (the Cloud SDK emulators image, `google-cloud-cli:<version>-emulators`, or the `db` package's `NewFirestoreContainer`, which takes the same version) name one version of it. The summary states both; an application whose process files and test harnesses name no Firestore emulator fails, since development cannot start without it: the data level refuses to start with neither `APP_FIRESTORE_DATABASE` nor `FIRESTORE_EMULATOR_HOST` set. |
 | `prettier-ignore` | Each browser app's `.prettierignore` excludes the generated TypeScript. Prettier reflowing generated files breaks generate idempotence. `--fix` adds the entry. |
 | `eslint-ignore` | Each browser app receiving generated TypeScript ignores it in its eslint flat config (`ignores: ['**/zz_gen_*.ts']`) or `.eslintignore`. Generated shapes trip stylistic rules, and the output is not the developer's to change. |
@@ -1968,12 +1971,15 @@ generated management reads the same authority the registration enforces), so the
 generated router mounts its routes and the login
 page, which renders from the methods route, offers it; and for a directory method the
 Procfile builds with the session library's `skipAuth` tag, which simulates the directory
-until the application is registered with it (every sign-in through the registration is
-`APP_<REGISTRATION>_USERNAME`, or `APP_USERNAME` when that is unset, with the roles of
-`APP_<REGISTRATION>_ROLES` or `APP_ROLES`; where a `go run` there carries a `-tags` of its
+until the application is registered with it (the registration's button opens the
+development sign-in page, where a developer picks a person or types a name, and ticks the
+roles the person holds where the directory gives them, and a script or a test names the
+person, and those roles, in the address, `<prefix>/user/<registration>/login?as=<person>`
+with `&roles=<role>,<role>`; where a `go run` there carries a `-tags` of its
 own without the tag, the command leaves the Procfile and the brief hands the agent adding
 it, since a second `-tags` would leave the go command with only the last), and the
-environment template gains the registration's variables.
+environment template gains the registration's variables, under a comment that says what
+the button does.
 
 A `google`, `azure` or `oidc` method is registered only where its client ID is set. The
 rule is the session library's, not the method file's: `Register<Registration>` hands the
@@ -2135,7 +2141,11 @@ cast gives a persona that role invites nobody and needs no mailbox, and one whos
 gives it to nobody invites and needs the address and the mailbox. A persona who holds no
 such role stops no invitation. A persona seeded earlier is given the roles its entry names
 that it does not hold, each said on a line of the migrate command's output, and nothing is
-taken: a role that left the cast stays on the account. Where the application has the migrate
+taken: a role that left the cast stays on the account. The did lines also say to set
+`AfterLogins` on the bootstrap in `cmd/bootstrap/main.go` to a function that calls the same
+seed, so a development run holds the cast's accounts and the Persona button's page lists
+them; the command edits neither file, since the cast starts empty and the seed refuses an
+empty cast. Where the application has the migrate
 command's test (`cmd/deployment/migrate/main_test.go`), the hand-off names its `-seed` case,
 which the seed changes and the command does not edit, since what it must expect depends on
 the cast: where the cast gives a persona the Super Administrator role, the run ends 0 (unless
@@ -2155,7 +2165,8 @@ that owns the OAuth client). `_GROUP_LOOKUP` is how far the lookup reaches: `dir
 default when unset) reads the groups the person is a direct member of; `nested` climbs
 from those to the groups they are in. A group whose member list the person may not view is
 left out, which is not an error. Under `skipAuth` the lookup is simulated: every sign-in
-is in the groups the roles variable names.
+is in the groups of the roles ticked on the development sign-in page, or named in the
+address.
 
 ```sh
 impulse add method members azure directory --authority application --agent
