@@ -1317,8 +1317,8 @@ type {{.SettingsType}} struct {
 // own: a seeded account has no password and has never signed in, so nothing but its
 // login ties it to a sign-in, and without it an application whose tenants have
 // directories links such an account only through the directory of the one tenant it
-// belongs to, or with its own invitation, and a persona holds its roles in every tenant
-// or in none.
+// belongs to, or with its own invitation, and a persona may hold its roles in every
+// tenant, in several (tenantRoles in cast.json) or in none.
 {{if .Opened}}func (s *Settings) Register{{.Pascal}}(authSession *Session, accessClient *access.Client) {{else}}func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) {{end}}{
 	_ = accessClient
 
@@ -1352,7 +1352,8 @@ import (
 // castFile is the cast of the persona sign-in: the personas a test environment seeds and
 // the persona provider offers, declared beside this package in cast.json (login, name,
 // address and roles, each role one the role file defines or the framework's Super
-// Administrator). The deploy registers the cast
+// Administrator, and roles in one tenant each, a tenant's roles under the tenant's name
+// in tenantRoles). The deploy registers the cast
 // with the provider after traffic (bedrock deploy persona register), and the migrate command
 // seeds its accounts in the environments that take the seed (SeedCast).
 //
@@ -1380,10 +1381,13 @@ func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error) {
 // (cast.ReadCast): a password-less user under each persona's login, with the persona's
 // name and address, holding the roles its entry names, a global role in the global
 // partition and a domain role in every tenant domain, as the first administrator's
-// roles are; a persona its entry names a super administrator holds the framework's role
-// (accesstypes.SuperAdministrator) in the global partition. See identity.CastSeed.Seed.
+// roles are, and a role its entry names in one tenant in that tenant alone, found by its
+// name among the auth's tenant names (the application's tenant roster, which the data
+// level sets with SetTenantNames); a persona its entry names a super administrator holds
+// the framework's role (accesstypes.SuperAdministrator) in the global partition. See
+// identity.CastSeed.Seed.
 func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {
-	created, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)
+	created, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager(), Tenants: a.handlers.API().TenantNames()}).Seed(ctx, out, file)
 	if err != nil {
 		return created, errors.Wrap(err, "identity.CastSeed.Seed()")
 	}

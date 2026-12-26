@@ -118,6 +118,17 @@ func (p *AuthAPI[S, U, Tx]) TenantName(tenant accesstypes.Domain) string {
 	return p.auth.tenantName(string(tenant))
 }
 
+// TenantNames answers what the application set to name its tenants (SetTenantNames): the
+// application's tenant roster where the data level set it, nil where it set none. The
+// seed of a persona cast finds the tenant a persona's entry names its roles in among
+// them, by its name (identity.CastSeed.Tenants).
+func (p *AuthAPI[S, U, Tx]) TenantNames() TenantNamer {
+	p.auth.methods.mu.Lock()
+	defer p.auth.methods.mu.Unlock()
+
+	return p.auth.tenantNames
+}
+
 // SessionTimeout answers how long a session of the Auth may sit idle before it times out:
 // what the application set (WithSessionTimeout), and ten minutes where it set none. A list
 // that says which sessions are live reads it, so the list and a request are judged by one

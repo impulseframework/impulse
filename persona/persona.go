@@ -22,8 +22,11 @@ package persona
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -91,6 +94,27 @@ type Persona struct {
 	// Roles are the roles the seed gives the persona, shown on the picker so the
 	// person knows what they are choosing; the provider never asserts them.
 	Roles []string `json:"roles"`
+	// TenantRoles are the roles the seed gives the persona in one tenant each, keyed by the
+	// tenant's name, shown on the picker after Roles; the provider never asserts them.
+	TenantRoles map[string][]string `json:"tenantRoles,omitempty"`
+}
+
+// rolesShown is what the picker says of the persona's roles: its roles, then its roles in
+// each tenant, in the order of the tenants' names, each tenant's after its name, a
+// semicolon between each part ("Administrator; TenantAdministrator, DeviceOperator in
+// North"). It is empty for a persona that names none.
+func (p *Persona) rolesShown() string {
+	var parts []string
+	if len(p.Roles) > 0 {
+		parts = append(parts, strings.Join(p.Roles, ", "))
+	}
+	for _, tenant := range slices.Sorted(maps.Keys(p.TenantRoles)) {
+		if roles := p.TenantRoles[tenant]; len(roles) > 0 {
+			parts = append(parts, strings.Join(roles, ", ")+" in "+tenant)
+		}
+	}
+
+	return strings.Join(parts, "; ")
 }
 
 // Registration is what a deploy registers: the deployment, where the provider may send

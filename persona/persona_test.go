@@ -706,6 +706,40 @@ func TestSignIn_hostSession(t *testing.T) {
 	}
 }
 
+// TestPicker_rolesInATenant holds what the picker says of each persona's roles: its roles,
+// then its roles in each tenant after them, each tenant's after its name, in the order of
+// the tenants' names, a semicolon between each part; and the roles in a tenant alone for a
+// persona that names no other.
+func TestPicker_rolesInATenant(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	th := newTestHost(ctx, t)
+	body := lanternsRegistration()
+	body.Cast = []persona.Persona{
+		{Login: "member", Name: "Member Example", Roles: []string{"Administrator"}, TenantRoles: map[string][]string{"South": {"DeviceOperator"}, "North": {"TenantAdministrator", "DeviceOperator"}}},
+		{Login: "operator", Name: "Operator Example", TenantRoles: map[string][]string{"North": {"DeviceOperator"}}},
+	}
+	if status, answer := th.register(ctx, t, clientID, "deployer:"+deployer, &body); status != http.StatusOK {
+		t.Fatalf("register = %d %s, want 200", status, answer)
+	}
+	b := th.browser(t)
+	b.signInToHost(ctx, th, "u-pat")
+
+	authURL, _ := th.application(clientID).begin(ctx, t, signin.LoginOptions{})
+	resp, page := b.get(ctx, authURL)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "Pick who to sign in as") {
+		t.Fatalf("the walk ended at %s with %d, want the picker; page:\n%s", resp.Request.URL, resp.StatusCode, page)
+	}
+	for _, want := range []string{
+		"member · Administrator; TenantAdministrator, DeviceOperator in North; DeviceOperator in South",
+		"operator · DeviceOperator in North",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the picker does not say %q; page:\n%s", want, page)
+		}
+	}
+}
+
 // TestSignIn_refusals proves the refusals: a person the host does not admit, a client no
 // deploy registered, and a deployment deregistered since.
 func TestSignIn_refusals(t *testing.T) {

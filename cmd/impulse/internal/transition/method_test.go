@@ -393,7 +393,7 @@ func TestMethodApply(t *testing.T) {
 					t.Errorf("persona.go checks its own issuer, where the rule is the session library's:\n%s", file)
 				}
 				cast := read(t, a, "pkg/auth/staff/cast.go")
-				for _, want := range []string{"//go:embed cast.json", "func Cast() (*cast.Cast, error)", "func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error)", "identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}"} {
+				for _, want := range []string{"//go:embed cast.json", "func Cast() (*cast.Cast, error)", "func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error)", "identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager(), Tenants: a.handlers.API().TenantNames()}"} {
 					if !strings.Contains(cast, want) {
 						t.Errorf("cast.go lacks %q:\n%s", want, cast)
 					}

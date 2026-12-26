@@ -205,7 +205,7 @@ func (s *Service) renderPicker(w http.ResponseWriter, req *Request, reg *Registr
 	}
 	personas := make([]pickerPersona, 0, len(reg.Cast))
 	for _, p := range reg.Cast {
-		personas = append(personas, pickerPersona{Login: p.Login, Name: p.Name, Roles: strings.Join(p.Roles, ", ")})
+		personas = append(personas, pickerPersona{Login: p.Login, Name: p.Name, Roles: p.rolesShown()})
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

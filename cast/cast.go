@@ -51,6 +51,14 @@ type Persona struct {
 	// defines them: a global role is held in the global partition, a domain role in
 	// every tenant domain. The picker shows them beside the persona.
 	Roles []string `json:"roles,omitempty"`
+	// TenantRoles are the roles the seeded account holds in one tenant each, keyed by the
+	// tenant's name, since a tenant's key is an id nobody types: each a role the auth's
+	// role file defines as a tenant's (a domain role), held in that tenant alone. Tenants
+	// are data, so the seed finds each by its name in the environment it runs in, and
+	// refuses the entry when no tenant is named so, or when more than one is. An empty
+	// name is no tenant's, and ReadCast refuses it. The picker shows them after Roles,
+	// each tenant's after its name.
+	TenantRoles map[string][]string `json:"tenantRoles,omitempty"`
 }
 
 // Cast is the cast file's content.
@@ -65,7 +73,7 @@ var loginRE = regexp.MustCompile(`^[a-z][a-z0-9._-]*$`)
 const maxLogin = 64
 
 // ReadCast reads a cast file and checks it: at least one persona, each with a well-formed
-// login no other persona has.
+// login no other persona has and no tenant named by an empty name.
 func ReadCast(data []byte) (*Cast, error) {
 	var cast Cast
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -86,6 +94,9 @@ func ReadCast(data []byte) (*Cast, error) {
 			return nil, errors.Newf("the login %q names two personas: each persona has its own", p.Login)
 		}
 		seen[p.Login] = true
+		if _, unnamed := p.TenantRoles[""]; unnamed {
+			return nil, errors.Newf("the persona %s has an empty tenant name under tenantRoles: key each list of roles by its tenant's name", p.Login)
+		}
 		if p.Name == "" {
 			p.Name = p.Login
 		}

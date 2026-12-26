@@ -450,7 +450,7 @@ DML what a later rule must read.
   links such an account on the name. It is for the provider a deployment runs for the
   accounts it seeds, never for an organization's directory, whose names are the
   organization's to assert. An account an application's seed creates with no password
-  and with roles in every tenant or in none, as the cast of the persona sign-in is,
+  and with roles in every tenant or in none, as a persona of the cast may be,
   signs in through such a registration; through any other it has no tenant whose
   directory could vouch for it and is linked only with its own invitation. An
   application whose

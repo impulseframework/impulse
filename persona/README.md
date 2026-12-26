@@ -135,10 +135,16 @@ instances and the applications must keep their clocks synchronized.
   "redirectUris": ["https://lanterns-pr12.example.com/api/user/persona/callback"],
   "cast": [
     {"login": "cadet", "name": "Cadet Example", "email": "cadet@example.com", "roles": ["Cadet"]},
-    {"login": "navigator", "name": "Navigator Example", "email": "navigator@example.com", "roles": ["Navigator", "Crew"]}
+    {"login": "navigator", "name": "Navigator Example", "email": "navigator@example.com", "roles": ["Navigator", "Crew"]},
+    {"login": "member", "name": "Member Example", "roles": ["Administrator"], "tenantRoles": {"North": ["TenantAdministrator", "DeviceOperator"]}}
   ]
 }
 ```
+
+Each persona's `roles` and `tenantRoles` (its roles in one tenant each, keyed by the tenant's
+name) are the ones the application's seed gives it. The picker shows them so the person knows
+whom they pick, the roles in each tenant after the others: "Administrator;
+TenantAdministrator, DeviceOperator in North". The provider never asserts them.
 
 The client ID in the path is the deployment's: the application's root with the pull
 request number appended (`lanterns-pr12`), or with the environment (`lanterns-tst`) for
