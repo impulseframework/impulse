@@ -1190,17 +1190,20 @@ type PendingHandlers struct {
 // current pending identity, and for one that waits for MFA and may take the library's
 // email code, the code's state under "emailCode": the masked address the code goes to
 // ("codeEmail"), whether one is standing ("codeSent", "codeExpiresAt") and whether
-// the user must first give an address ("enrollEmail"); see "The second factor" in the
-// README. It answers 404 when there is none, and 401 with {"message", "code":
+// the person must first give an address ("enrollEmail"), which is so only where the
+// account holds none and the sign-in vouched for none the code can go to; see "The
+// second factor" in the README. It answers 404 when there is none, and 401 with {"message", "code":
 // "pending_expired"} when it has expired.
 func (h *PendingHandlers) Status() http.HandlerFunc { return h.status }
 
 // SendCode mails the pending identity's user a one-time code for the second factor,
-// to the address the user holds, and answers {"codeEmail", "codeSent",
+// to the address the user holds, or, where the user holds none, to the address Google
+// vouched for in that same sign-in, and answers {"codeEmail", "codeSent",
 // "codeExpiresAt"}: the masked address and when the code stops being accepted. A code
 // already standing is replaced. It answers 409 when the pending identity does not
 // wait for MFA, when the sign-in policy does not accept the email code, or when the
-// user holds no address (the page then asks for one and posts it to EnrollEmail());
+// code has nowhere to go (the page then asks for an address and posts it to
+// EnrollEmail());
 // an address sent five codes within fifteen minutes and using none is refused with
 // too_many_emails and the wait; a code that is used resets the count. Route it
 // behind StartSession and ValidateXSRFToken.
@@ -1227,8 +1230,10 @@ func (h *PendingHandlers) VerifyCode() http.HandlerFunc {
 // EnrollEmail accepts {"email"} from a pending identity whose user holds no address,
 // and mails that address the code as SendCode does; the address is written on the user,
 // verified, as the session the code completes starts. It answers as SendCode does, and
-// 409 when the user already holds an address: the code goes there, and an administrator
-// changes it. An address another account holds is answered as sent and told so by mail
+// 409 where the code has a destination nobody gives: the address the user holds, where
+// an administrator changes it, or the one the sign-in vouched for (Google's word alone,
+// as at a person's first sign-in through Google), which the code then confirms. An
+// address another account holds is answered as sent and told so by mail
 // to that address, as the add-address step does, so the screen reveals nothing. Route
 // it as SendCode.
 func (h *PendingHandlers) EnrollEmail() http.HandlerFunc {

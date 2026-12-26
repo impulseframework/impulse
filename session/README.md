@@ -1646,12 +1646,14 @@ whatever a tenant says.
    person who knows an account's password and does not read its mail could otherwise
    have a new code mailed every few minutes and guess for as long as they liked, and so
    could a first sign-in under the account's name that nothing vouches for. The wrong
-   codes entered at this step for an account that holds an address are counted
+   codes entered at this step for an account that holds an address, or holds none and
+   the code was mailed to the address Google vouched for in that sign-in, are counted
    together, in however many sign-ins, and no time resets the count. The wrong code
    that takes the twenty-fifth place, and every code asked for or entered for that
    account after it, is `401 {"code": "codes_spent"}`; nothing more is mailed to the
    account from this step. The right code resets the count, once the sign-in has held it
-   to the address the account holds (a right code that was mailed to another address is
+   to the address the account holds, or, where the account holds none, to the address
+   Google vouched for in that sign-in (a right code that was mailed to another address is
    dead and resets nothing), and so does a password chosen at a reset link, which shows
    the mailbox's reader as the code does and ends the password the codes were guessed
    behind. An administrator resets it by clearing the count's row, as a name's lock is
@@ -1681,11 +1683,18 @@ whatever a tenant says.
    the user holds it verified as the session its code completes starts. A code is good only for the
    address the user holds when it is entered: one mailed to an address the account no
    longer holds is dead (`code_expired`), nothing is written, and the next code goes to
-   the address the account holds now. A user who holds no address
-   gives one at the step (`Pending().EnrollEmail()`, `{"email"}`), which is written on
-   the user verified as the session its code completes starts; an address another account holds is
-   answered as sent and told so by mail to that address, as the add-address step does,
-   so the screen reveals nothing. An address that an invitation which stands was mailed
+   the address the account holds now. A user who holds no address, in a sign-in
+   through Google that vouched for one, is sent the code at that address and gives
+   none (`Pending().EnrollEmail()` answers `409`), except where another account holds
+   the address or an invitation which stands was mailed to it. That code is the
+   account's own in every count: the codes sent are counted with its sign-in codes
+   (`CODE:`), and the wrong codes entered under the account (`CODE-GUESS:`), so what
+   anybody types and enters for that address at a step of their own (`MAIL:`,
+   `ADDRESS-GUESS:`) holds up nothing of it. Any other user who holds
+   no address gives one at the step (`Pending().EnrollEmail()`, `{"email"}`), which is
+   written on the user verified as the session its code completes starts; an address
+   another account holds is answered as sent and told so by mail to that address, as
+   the add-address step does, so the screen reveals nothing. An address that an invitation which stands was mailed
    to is treated the same way: no code is made, the mailbox is sent a message that says
    to open the invitation's link, and the screen is answered as sent. The step takes an
    address only from a sign-in that is already the account's: a password's, or an
@@ -2254,10 +2263,17 @@ How an address gets onto a user:
   accounts itself.
 - **Google writes its own**: a Google sign-in writes the address Google verified
   onto the user, verified at the time of the sign-in, when the user holds no verified
-  address yet and no other user holds it. Google's word counts only where Google is
-  the address's authority: a Gmail address (`gmail.com`, `googlemail.com`) and the
-  address of a Workspace account (the token carries `hd`). A Google account made with
-  an address from anywhere else is treated as another provider's. Where another user
+  address yet and no other user holds it. A Google sign-in held for the sign-in code,
+  by the sign-in settings or the policy, while the account holds no address, as a
+  person's first is, writes it through the code instead: the code is mailed to the
+  address Google vouched for, nobody types one, and the code confirms it as the
+  session starts. Where another
+  account holds that address, or an invitation which stands was mailed to it, the step
+  asks for an address, as it does after any other method. Google's word counts only
+  where Google is the address's authority: a Gmail address (`gmail.com`,
+  `googlemail.com`) and the address of a Workspace account (the token carries `hd`). A
+  Google account made with an address from anywhere else is treated as another
+  provider's. Where another user
   holds the address verified and the user the sign-in reaches holds no verified
   address, the address would be written on nobody and the person signed in to an
   account with no confirmed address, so the sign-in is refused (`identity_rejected`;
@@ -3745,7 +3761,7 @@ table is the wire contract:
 | `invitation_expired` | `RefusedInvitationExpired` | Auth: through a sign-in method that is invite only, the invitation the sign-in carried, which alone admitted the person, had expired or been used by the time the sign-in accepted it; nothing is provisioned. It is also the answer to a sign-in code mailed for an invitation, and to the sign-in that entered it, once that invitation was used, withdrawn or ran out: the code accepts nothing. |
 | `invitation_spent` | `RefusedInvitationSpent` | Auth: a sign-in code asked for, or entered, to accept an invitation that takes no more codes: twenty-five were entered for it and none accepted it. The count is the invitation's, across every sign-in that carried it, and never starts again, so nothing more is mailed for it and no code is compared. The person asks whoever invited them for a new invitation (see "The second factor"). |
 | `address_spent` | `RefusedAddressSpent` | Auth: a sign-in code asked for, or entered, for an address a person typed at the code step, once twenty-five wrong codes were entered for that address. The count is the address's, across every account and sign-in that typed it; no time resets it, only the right code does. Nothing more is mailed to the address from this step and no code is compared. The person asks an administrator to put the address on their account (see "The second factor"). |
-| `codes_spent` | `RefusedCodesSpent` | Auth: a sign-in code asked for, or entered, for an account that holds an address, once twenty-five wrong codes were entered for the account. The count is the account's, across every sign-in that waited on the account's own code; no other account's codes are in it, and no time resets it. Nothing more is mailed to the account from this step and no code is compared. The right code resets the count while it is not spent; after that a password chosen at a reset link does, or an administrator who clears the count's row (see "The second factor"). |
+| `codes_spent` | `RefusedCodesSpent` | Auth: a sign-in code asked for, or entered, for an account's own code (the one mailed to the address the account holds, or, where it holds none, to the address Google vouched for in that sign-in), once twenty-five wrong codes were entered for the account. The count is the account's, across every sign-in that waited on the account's own code; no other account's codes are in it, and no time resets it. Nothing more is mailed to the account from this step and no code is compared. The right code resets the count while it is not spent; after that a password chosen at a reset link does, or an administrator who clears the count's row (see "The second factor"). |
 | `invitation_not_open` | `RefusedInvitationNotOpen` | Auth: a sign-in code mailed for an invitation, entered in a browser that carries no invitation or another one. The code is not compared, nothing is written, and it takes its place in the invitation's count. The person opens the invitation's link again and enters the code. |
 | `invitation_address` | `RefusedInvitationAddress` | Auth: a sign-in or an acceptance by hand carried an invitation mailed to another address than the one it answers for (the one the method verified, or the account's own); refused before anything is read or written, the invitation left standing. A sign-in through an identity that asserts no address, or one its method did not verify, which accepts by a mailed code, is refused with it once the accounts are read and before anything is written: the account it is linked to, or would be linked to, is not the one that holds the invited address. An account that names itself and has not confirmed the invited address is not refused at a sign-in, which waits for the code mailed to the invited address; its acceptance by hand, where nothing can wait, is refused with this code and a sentence that says to sign in again from the invitation's link. The login page names the invited address and asks for a sign-in with that account. |
 | `organization_account_required` | `RefusedOrganizationAccountRequired` | Auth: a sign-in, a sign-up with a password or an acceptance by hand carried an invitation that makes a tenant entered through its directory only, and came through no organization's directory (a password, a personal account, a session established any other way); refused before anything is read or written, no account made and the invitation left standing. The login page asks for a sign-in with the organization's account. |

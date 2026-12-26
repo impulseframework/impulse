@@ -45,13 +45,15 @@ import (
 // but its own reader, by a link mailed to it (Email()), so a code is never sent where an
 // administrator, or anyone but the person, pointed it. An account that has confirmed no
 // address yet confirms one at this step, and it is the one way such an account is mailed
-// anything: the code goes to the address it was created with, or to the one the person
-// gives here when it has none (EnrollEmail), and entering the code writes the address on
-// the account, confirmed. A person who comes through a directory that does not vouch for
-// their address is held for this step at their first sign-in whatever the policy asks
-// (signinflow.addressHold). An invitation's link only opens the invitation, so its
-// acceptance is held here wherever the sign-in does not itself prove the invited
-// address, and the code goes to the invited address and to no other (codeDestination).
+// anything: the code goes to the address it was created with; where it has none, to the
+// address Google vouched for in this same sign-in, which nobody types
+// (codeDestination); and otherwise to the one the person gives here (EnrollEmail).
+// Entering the code writes the address on the account, confirmed. A person who comes
+// through a directory that does not vouch for their address is held for this step at
+// their first sign-in whatever the policy asks (signinflow.addressHold). An
+// invitation's link only opens the invitation, so its acceptance is held here wherever
+// the sign-in does not itself prove the invited address, and the code goes to the
+// invited address and to no other (codeDestination).
 // Two such waits name no account, and nobody is made, linked or changed before the code
 // is entered: an invitation accepted through an identity that asserts no address, or
 // one its method did not verify, and a sign-up with a password through an invitation
@@ -125,10 +127,12 @@ func offersEmailCode(factors []sessioninfo.AuthMethod) bool {
 
 // emailCodeAnswer is the email code's state as the pending status reports it.
 type emailCodeAnswer struct {
-	// CodeEmail is the masked address the code goes to, "" when the user holds none.
+	// CodeEmail is the masked address the code goes to, "" when there is none: the
+	// account holds no address, and the sign-in vouched for none that can take the
+	// code (codeDestination).
 	CodeEmail string `json:"codeEmail,omitempty"`
-	// EnrollEmail says the user holds no address: the page asks for one and posts it
-	// to EnrollEmail().
+	// EnrollEmail says the code has nowhere to go: the page asks for an address and
+	// posts it to EnrollEmail().
 	EnrollEmail bool `json:"enrollEmail,omitempty"`
 	// CodeSent says a code stands, and CodeExpiresAt when it stops being accepted.
 	CodeSent      bool       `json:"codeSent"`
@@ -212,12 +216,16 @@ func (a *Auth[S, U, Tx]) waitsUser(ctx context.Context, p *pendingState) (*sessi
 // does not accept, and the code is what shows the invited address to be the person's
 // (signinflow's namedCodeWait).
 //
-// An account that holds no address in a browser that carries no invitation has no
+// An account that holds no address, in a browser that carries no invitation, is sent
+// its code at the address the wait's own sign-in vouched for (vouchedDestination): the
+// address Google vouched for in that same sign-in, which the code confirms. Nobody
+// types it, and the code is the account's own, counted with its sign-in codes. Where
+// the sign-in vouched for none, or for one that cannot take the code, there is no
 // destination: the person gives an address (enrollEmail).
 func (a *Auth[S, U, Tx]) codeDestination(ctx context.Context, p *pendingState) (email string, inv *sessioninfo.Invitation, err error) {
+	var user *sessionstorage.SessionUser
 	if p.UserID.Valid {
-		user, err := a.waitsUser(ctx, p)
-		if err != nil {
+		if user, err = a.waitsUser(ctx, p); err != nil {
 			return "", nil, err
 		}
 		if user.Email != nil {
@@ -228,15 +236,98 @@ func (a *Auth[S, U, Tx]) codeDestination(ctx context.Context, p *pendingState) (
 	if err != nil {
 		return "", nil, err
 	}
-	if inv == nil {
-		if !p.UserID.Valid {
-			return "", nil, errPendingExpired()
-		}
-
-		return "", nil, nil
+	if inv != nil {
+		return inv.Email, inv, nil
+	}
+	if user == nil {
+		return "", nil, errPendingExpired()
+	}
+	if email, err = a.vouchedDestination(ctx, p, user); err != nil {
+		return "", nil, err
 	}
 
-	return inv.Email, inv, nil
+	return email, nil, nil
+}
+
+// vouchedDestination is where the code of the pending MFA wait p goes when its account,
+// user, holds no address and the browser carries no invitation: the address the wait's
+// own sign-in vouched for, "" for none. It is that address where all of this holds:
+//
+//   - The wait came through a registration, and its sign-in is already the account's
+//     (signInIsTheUsers): its identity is linked to the account, as a directory's person
+//     is from their first sign-in. A sign-in that waits to be linked on the account's
+//     code is sent nothing here.
+//   - The library keeps the method's word for an address a message can be sent to
+//     (vouchedFor): Google's method alone, for a Gmail address and a Workspace
+//     account's. A method that vouches for none leaves the address to the person, as
+//     before.
+//   - The address can take the code (vouchedAddressTakesCode).
+//
+// The code mailed there is the account's own: it is counted with the account's sign-in
+// codes (limitCode), the wrong codes entered for it are counted under the account
+// (ownCode, vouchedCode), and none of the limits kept for an address somebody typed
+// applies, since nobody typed it: what anybody types and enters for that address at a
+// step of their own holds up nothing here. It is good while no other account holds the
+// address (codeStands), and the address is written on the account, confirmed, in the
+// transaction that starts the session the code completes. Where any of this fails, the
+// person gives an address at the step, as a person whose method vouches for none does.
+func (a *Auth[S, U, Tx]) vouchedDestination(ctx context.Context, p *pendingState, user *sessionstorage.SessionUser) (string, error) {
+	if p.Registration == "" {
+		return "", nil
+	}
+	vouched, ok := vouchedFor(&p.Identity)
+	if !ok {
+		return "", nil
+	}
+	theirs, err := a.signInIsTheUsers(ctx, p)
+	if err != nil || !theirs {
+		return "", err
+	}
+	takes, err := a.vouchedAddressTakesCode(ctx, user, vouched)
+	if err != nil || !takes {
+		return "", err
+	}
+
+	return vouched, nil
+}
+
+// vouchedAddressTakesCode reports whether vouched, the address a wait's sign-in vouched
+// for, can take the code of the wait's account, user, which holds no address. It cannot
+// where another account holds it, confirmed or not, nor where an invitation that stands
+// was mailed to it (invitationStandsFor). These are the two cases where the same
+// address typed at the step is mailed no code (enrollEmail): its mailbox is told that
+// the address is another account's, or to open the invitation's link. So the step
+// answers them as it does for a method that vouches for no address, and asks the
+// person for one.
+func (a *Auth[S, U, Tx]) vouchedAddressTakesCode(ctx context.Context, user *sessionstorage.SessionUser, vouched string) (bool, error) {
+	holder, err := a.storage.UserByEmail(ctx, vouched)
+	if err != nil && !httpio.HasNotFound(err) {
+		return false, errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
+	}
+	if holder != nil && holder.ID != user.ID {
+		return false, nil
+	}
+	invited, err := a.invitationStandsFor(ctx, vouched)
+	if err != nil {
+		return false, err
+	}
+
+	return !invited, nil
+}
+
+// vouchedFor is the address identity's method vouched for, bare, and whether there is
+// one a message can be sent to: the identity carries the method's word for it
+// (Identity.EmailVerified, as pending reads it through onlyGoogleVouches), and the value
+// reads as an address. A vouched value that is no address counts as none, as it does
+// for holdsAddress: the simulated build's Google directory vouches for a person under
+// their login name.
+func vouchedFor(identity *sessioninfo.Identity) (string, bool) {
+	if !identity.EmailVerified {
+		return "", false
+	}
+	bare, err := address(identity.Email)
+
+	return bare, err == nil
 }
 
 // standingCodeStands reports whether a code mailed to email is still good for the
@@ -283,6 +374,9 @@ func (a *Auth[S, U, Tx]) standingCodeStands(ctx context.Context, p *pendingState
 // The code that accepts an invitation for an account that holds no address
 // (codeDestination) is held the same way: it was mailed to the invited address, and is
 // good on the account's own person's sign-in while no other account holds that address.
+// So is the code mailed to the address the sign-in vouched for (vouchedDestination),
+// which nobody gave: it is good on that sign-in, which is already the account's, while
+// no other account holds the address.
 func (a *Auth[S, U, Tx]) codeStands(ctx context.Context, p *pendingState, user *sessionstorage.SessionUser, email string) (bool, error) {
 	if user.Email != nil {
 		return sameAddress(*user.Email, email), nil
@@ -402,14 +496,16 @@ func errNoAddress() error {
 }
 
 // sendCodeToUser mails the pending wait's user the code at the address they hold, or,
-// for a wait that accepts an invitation, at the invited address (codeDestination).
-// Nobody types that address. Only a person past the account's first step is sent the
-// account's own code, which is held to the count of the address's sign-in codes
-// (limitCode). The holder of an invitation's link is sent the invitation's, which is
-// held to that invitation's count (limitInvitationCode): a link can be forwarded, and
-// what its holder asks for uses up nothing of the invited person's own sign-in codes.
-// The invitation's code comes in a mail of its own (invitationCodeMessage), which says
-// that it accepts an invitation and what to do if the person did not open it.
+// for a wait that accepts an invitation, at the invited address, or, where the account
+// holds no address, at the one its sign-in vouched for (codeDestination). Nobody types
+// that address. Only a person past the account's first step is sent the account's own
+// code, which is held to the count of the address's sign-in codes (limitCode): so is
+// the code mailed to the address the sign-in vouched for, which nobody typed. The
+// holder of an invitation's link is sent the invitation's, which is held to that
+// invitation's count (limitInvitationCode): a link can be forwarded, and what its
+// holder asks for uses up nothing of the invited person's own sign-in codes. The
+// invitation's code comes in a mail of its own (invitationCodeMessage), which says that
+// it accepts an invitation and what to do if the person did not open it.
 func (a *Auth[S, U, Tx]) sendCodeToUser(ctx context.Context, p *pendingState) (*emailCodeAnswer, error) {
 	m := a.settings.mail
 	email, inv, err := a.codeDestination(ctx, p)
@@ -441,25 +537,28 @@ func (a *Auth[S, U, Tx]) sendCodeToUser(ctx context.Context, p *pendingState) (*
 // mail somebody asked for by typing an address, and are held
 // to that address's count of such mail (limitMail), never to the count of its own
 // sign-in codes. A wait that accepts an invitation takes no address: its code goes to
-// the invited one (codeDestination), whatever is typed. A sign-in that is not yet the
-// account's gives none (identityIsTheUsers). An address for which twenty-five wrong
-// codes were entered at this step takes no more (addressGuessLimit): it is refused with
-// address_spent before anything is asked of it, and nothing is mailed or counted.
+// the invited one (codeDestination), whatever is typed. Nor does a wait whose code has
+// a destination that nobody types: the address the account holds, or the one its
+// sign-in vouched for (vouchedDestination), where the code goes whatever is typed. A
+// sign-in that is not yet the account's gives none (identityIsTheUsers). An address
+// for which twenty-five wrong codes were entered at this step takes no more
+// (addressGuessLimit): it is refused with address_spent before anything is asked of it,
+// and nothing is mailed or counted.
 func (a *Auth[S, U, Tx]) enrollEmail(ctx context.Context, p *pendingState, email string) (*emailCodeAnswer, error) {
 	m := a.settings.mail
 	bare, err := address(email)
 	if err != nil {
 		return nil, err
 	}
-	held, inv, err := a.codeDestination(ctx, p)
+	destination, inv, err := a.codeDestination(ctx, p)
 	if err != nil {
 		return nil, err
 	}
 	if inv != nil {
 		return nil, errInvitedCodeAddress()
 	}
-	if held != "" {
-		return nil, httpio.NewConflictMessage("the user already holds an email address: the code goes there")
+	if destination != "" {
+		return nil, httpio.NewConflictMessage("the code goes to the address the account holds or the sign-in vouched for: no address is given for it")
 	}
 	if err := a.identityIsTheUsers(ctx, p); err != nil {
 		return nil, err
@@ -579,7 +678,9 @@ func errCodeExpired() error {
 // in the account's count of codes entered before it is judged (countCodeGuess), in
 // every sign-in that waits on it: twenty-five wrong codes are judged between two proofs
 // of the mailbox, and the wrong one that took the last place is answered, as every code
-// after it is, with codes_spent.
+// after it is, with codes_spent. So does the code mailed, for an account that holds no
+// address, to the address its sign-in vouched for (vouchedCode): nobody typed that
+// address, and its code takes no place in the address's count.
 //
 // A guess takes its attempt before it is judged: the store counts it on the code's row
 // in one statement and answers which attempt it was, and a guess past the limit is not
@@ -602,12 +703,12 @@ func (a *Auth[S, U, Tx]) verifyEmailCode(
 		return nil, err
 	}
 	var lastOfAddress, lastOfAccount bool
-	if typedAddressCode(before, standing) {
+	if typedAddressCode(p, before, standing) {
 		if lastOfAddress, err = a.countAddressGuess(ctx, standing.Email); err != nil {
 			return nil, err
 		}
 	}
-	if ownCode(before, standing) {
+	if ownCode(p, before, standing) {
 		if lastOfAccount, err = a.countCodeGuess(ctx, before.ID); err != nil {
 			return nil, err
 		}
@@ -631,20 +732,48 @@ func (a *Auth[S, U, Tx]) verifyEmailCode(
 }
 
 // typedAddressCode reports whether code was mailed to an address a person typed at the
-// step: it names no invitation, and the account of the wait, as it was read before the
-// code was judged (before), holds no address. A wait that names no account (before is
-// nil) types none.
-func typedAddressCode(before *sessionstorage.SessionUser, code *sessionstorage.FactorCode) bool {
-	return before != nil && before.Email == nil && code != nil && !code.InvitationID.Valid
+// step of the wait p: it names no invitation, the account of the wait, as it was read
+// before the code was judged (before), holds no address, and the code is not the one
+// mailed to the address the wait's own sign-in vouched for (vouchedCode), which nobody
+// typed. A wait that names no account (before is nil) types none.
+func typedAddressCode(p *pendingState, before *sessionstorage.SessionUser, code *sessionstorage.FactorCode) bool {
+	return before != nil && before.Email == nil && code != nil && !code.InvitationID.Valid && !vouchedCode(p, before, code)
 }
 
-// ownCode reports whether code is the account's own: it names no invitation, and the
-// account of the wait, as it was read before the code was judged (before), holds an
-// address, confirmed or not. Its wrong guesses are counted under the account
-// (countCodeGuess), whatever address the code was mailed to. A wait that names no
-// account (before is nil) has none.
-func ownCode(before *sessionstorage.SessionUser, code *sessionstorage.FactorCode) bool {
-	return before != nil && before.Email != nil && code != nil && !code.InvitationID.Valid
+// ownCode reports whether code is the own code of the account of the wait p: it names
+// no invitation, and the account, as it was read before the code was judged (before),
+// holds an address, confirmed or not, or holds none and the code was mailed to the
+// address the wait's own sign-in vouched for (vouchedCode). Its wrong guesses are
+// counted under the account (countCodeGuess), whatever address the code was mailed to.
+// A wait that names no account (before is nil) has none.
+func ownCode(p *pendingState, before *sessionstorage.SessionUser, code *sessionstorage.FactorCode) bool {
+	if before == nil || code == nil || code.InvitationID.Valid {
+		return false
+	}
+
+	return before.Email != nil || vouchedCode(p, before, code)
+}
+
+// vouchedCode reports whether code is the one mailed, for an account that holds no
+// address (before), to the address the sign-in of the wait p vouched for
+// (vouchedDestination): it names no invitation, the wait came through a registration,
+// and the code was mailed to the address the library keeps that sign-in's word for
+// (vouchedFor). The code's row does not record that nobody typed its address, and need
+// not. In a wait whose sign-in vouched for an address, the step takes a typed address
+// only while the vouched one cannot take the code (vouchedAddressTakesCode), and the
+// vouched address typed then is mailed no code (enrollEmail): its mailbox is told that
+// the address is another account's, or to open the invitation's link. So a code that
+// stands at the vouched address was mailed there as the vouched one. The one exception
+// is a typed request during which the other account lets the address go, or the
+// invitation ends, between that request's two reads: its code is counted here as the
+// vouched one, under the account of the person Google vouched the address for.
+func vouchedCode(p *pendingState, before *sessionstorage.SessionUser, code *sessionstorage.FactorCode) bool {
+	if before == nil || before.Email != nil || code == nil || code.InvitationID.Valid || p.Registration == "" {
+		return false
+	}
+	vouched, ok := vouchedFor(&p.Identity)
+
+	return ok && sameAddress(vouched, code.Email)
 }
 
 // judgeEmailCode compares code with standing, the code standing for p (nil for none),
@@ -725,7 +854,7 @@ func (a *Auth[S, U, Tx]) completeWithEmailCode(ctx context.Context, w http.Respo
 	a.clearCodeLimit(ctx, email)
 	a.clearMailLimit(ctx, email)
 	a.clearInvitationCodeOf(ctx, email)
-	if typedAddressCode(before, entered) {
+	if typedAddressCode(p, before, entered) {
 		a.clearAddressGuesses(ctx, email)
 	}
 
@@ -735,10 +864,12 @@ func (a *Auth[S, U, Tx]) completeWithEmailCode(ctx context.Context, w http.Respo
 	}
 	// The code was mailed to the address the account holds, and was right: the mailbox the
 	// account's codes go to has shown its reader, and the account's count of wrong codes
-	// starts again. A right code that was mailed elsewhere, to an address the account held
-	// before or one its person typed while it held none, is dead (codeHolder) and starts
-	// nothing again.
-	if ownCode(before, entered) {
+	// starts again. So it does after the right code of the address the sign-in vouched
+	// for, where the account holds none: it shows that mailbox's reader, as the account's
+	// own code does. A right code that was mailed elsewhere, to an address the
+	// account held before or one its person typed while it held none, is dead (codeHolder)
+	// and starts nothing again.
+	if ownCode(p, before, entered) {
 		a.clearCodeGuesses(ctx, before.ID)
 	}
 	outcome, err := a.signIn(ctx, w, at)
@@ -1180,10 +1311,11 @@ func (a *Auth[S, U, Tx]) pendingVerifyCode() http.HandlerFunc {
 }
 
 // SendEmailCode mails the pending identity's user a one-time code for the second
-// factor, to the address the user holds, replacing a code standing, and returns the
+// factor, to the address the user holds, or, where the user holds none, to the address
+// Google vouched for in that same sign-in, replacing a code standing, and returns the
 // masked address and when the code stops being accepted. The pending identity must wait
-// for MFA and the policy accept the email code (Conflict otherwise), and the user must
-// hold an address (Conflict: EnrollEmail takes one). An account for which twenty-five
+// for MFA and the policy accept the email code (Conflict otherwise), and the code must
+// have somewhere to go (Conflict: EnrollEmail takes an address). An account for which twenty-five
 // wrong codes were entered is refused with a *sessioninfo.LoginRefusal carrying
 // RefusedCodesSpent, and nothing is mailed. It reads the pending identity StartSession
 // found.
@@ -1205,7 +1337,9 @@ func (p *AuthAPI[S, U, Tx]) SendEmailCode(ctx context.Context) (codeEmail string
 
 // EnrollEmail mails the code to email for a pending identity whose user holds no
 // address; the address is written on the user, verified, as the session the code
-// completes starts. A user who holds an address is refused (Conflict). An address
+// completes starts. A user who holds an address is refused (Conflict), and so is a
+// sign-in through Google whose code goes to the address Google vouched for
+// (SendEmailCode). An address
 // another account holds is told so by mail, and the call returns as if sent. An
 // address that an invitation which stands was mailed to is mailed no code either: its
 // mailbox is sent a message that says to open the invitation's link, and the call

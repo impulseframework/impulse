@@ -258,8 +258,11 @@ func rulesAppOver[Tx any](t *testing.T, be backend[Tx], shape *rulesShape, db ap
 	t.Cleanup(server.Close)
 
 	return &rulesApp[Tx]{
-		authApp: &authApp[Tx]{db: db, rows: be.rows, server: server, api: auth.API(), hooks: h, mail: recorder, verified: store.VerifyUserEmail, setEmail: store.SetUserEmail},
-		entra:   entraIDP, google: googleIDP, provider: providerIDP, store: store,
+		authApp: &authApp[Tx]{
+			db: db, rows: be.rows, server: server, api: auth.API(), hooks: h, mail: recorder, verified: store.VerifyUserEmail, setEmail: store.SetUserEmail,
+			signInAttempts: store.SignInAttempts, clearSignInAttempts: store.ClearSignInAttempts,
+		},
+		entra: entraIDP, google: googleIDP, provider: providerIDP, store: store,
 	}
 }
 

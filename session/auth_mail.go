@@ -111,7 +111,9 @@ func mailLimitKey(email string) string {
 // its own. It is not folded as mailLimitKey folds an address. That fold is for a count
 // anybody can run up by typing an address. Nobody runs this one up by typing: a code is
 // counted here only under the address an account holds (limitCode), and one account
-// holds it. Under that fold an account whose address only reads like another's was
+// holds it, or, for an account that holds none, under the address its linked sign-in
+// vouched for (vouchedDestination), where only that sign-in's person is sent a code.
+// Under that fold an account whose address only reads like another's was
 // counted with it, and five codes asked for at its own step left the other account
 // refused a code. A right code clears the row of the address it was mailed to, a typed
 // or an invited address among them (clearCodeLimit): under this key that is the row of
@@ -196,7 +198,8 @@ func errAddressSpent() error {
 }
 
 // codeGuessLimit is the budget of wrong codes entered for an account's own sign-in
-// code, the one mailed to the address the account holds: twenty-five, and then the
+// code, the one mailed to the address the account holds, or, where it holds none, to
+// the address its sign-in vouched for (vouchedCode): twenty-five, and then the
 // account takes no more. A person past the account's first step who does not read its
 // mail (one who holds its password, or a first sign-in under its name that nothing
 // vouches for) can have a new code mailed every few minutes, and mailLimit with a
@@ -706,7 +709,8 @@ func (a *Auth[S, U, Tx]) limitMail(ctx context.Context, email string) error {
 	return a.limitSent(ctx, mailLimitKey(email))
 }
 
-// limitCode bounds the sign-in codes sent to the address an account holds, as limitMail
+// limitCode bounds the sign-in codes sent to the address an account holds, or, where it
+// holds none, to the address its sign-in vouched for (vouchedDestination), as limitMail
 // bounds the address's other mail, in a count of its own (codeLimitKey): what a person
 // who has not reached the account's code step asks for in the address's name never uses
 // up the codes its person signs in with. A first sign-in under the account's name that
@@ -867,7 +871,8 @@ func (a *Auth[S, U, Tx]) countAddressGuess(ctx context.Context, email string) (l
 }
 
 // countCodeGuess takes the place of a code entered for the own code of the account with
-// userID, the one mailed to the address it holds, in the account's count
+// userID, the one mailed to the address it holds or, where it holds none, to the
+// address its sign-in vouched for (ownCode), in the account's count
 // (codeGuessLimit), before the code is judged, and reports whether it took the last
 // place. The store counts it in one transaction and says whether it was counted: a code
 // that was not, the account being at its limit already, is refused with codes_spent and
@@ -956,8 +961,9 @@ func (a *Auth[S, U, Tx]) clearAddressGuesses(ctx context.Context, email string) 
 
 // clearCodeGuesses resets the count of the wrong codes entered for the account with
 // userID once a proof of its mailbox was given: the account's own right code, once the
-// sign-in held it to the address the account holds, or a password chosen at a reset
-// link mailed to the account's address. It is bookkeeping after the proof: a failure is
+// sign-in held it to the address the account holds (or, where the account holds none,
+// to the address its sign-in vouched for), or a password chosen at a reset link mailed
+// to the account's address. It is bookkeeping after the proof: a failure is
 // logged, and the request goes on.
 func (a *Auth[S, U, Tx]) clearCodeGuesses(ctx context.Context, userID impulse.UUID) {
 	if err := a.storage.ClearSignInAttempts(ctx, codeGuessKey(userID)); err != nil {

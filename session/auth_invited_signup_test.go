@@ -620,11 +620,15 @@ func invitedSignUpAttemptRefusals(t *testing.T) {
 // held to. The account's own address comes first: a person past the account's first
 // step is sent the account's code. A wait whose account holds no address, or that names
 // no account, in a browser that carries a live invitation is sent the invitation's
-// code, at the invited address, which nobody types.
+// code, at the invited address, which nobody types. An account that holds no address,
+// in a browser that carries no invitation, is sent its own code at the address its
+// sign-in vouched for only where that sign-in came through a registration and is
+// already linked to the account.
 func TestAuth_codeDestination(t *testing.T) {
 	t.Parallel()
 
-	const invited = "pat@lakeside.edu"
+	const invited, vouched = "pat@lakeside.edu", "pat@workspace.example"
+	googles := sessioninfo.Identity{Method: sessioninfo.MethodGoogle, Connection: "google", Subject: "g-1", SignInName: vouched, Email: vouched, EmailVerified: true}
 	for _, tt := range []struct {
 		name string
 		// held is the address the wait's account holds; named says the wait names one.
@@ -632,6 +636,12 @@ func TestAuth_codeDestination(t *testing.T) {
 		held  string
 		// carried says the browser carries a live invitation.
 		carried bool
+		// identity is the identity of the wait's sign-in, and registration the
+		// registration it came through, "" for a sign-in that came through none; linked
+		// says the identity is linked to the wait's account.
+		identity     sessioninfo.Identity
+		registration string
+		linked       bool
 		// wantEmail is where the code goes, and wantInvitation whether it is the
 		// invitation's. wantErr is the refusal of a wait that has nowhere to send one.
 		wantEmail      string
@@ -642,6 +652,18 @@ func TestAuth_codeDestination(t *testing.T) {
 		{name: "an account that holds an address and carries no invitation is sent its own code there", named: true, held: "own@lakeside.edu", wantEmail: "own@lakeside.edu"},
 		{name: "an account with no address that carries an invitation is sent the invitation's code at the invited address", named: true, carried: true, wantEmail: invited, wantInvitation: true},
 		{name: "an account with no address and no invitation has nowhere to send a code: it gives an address", named: true},
+		{
+			name:  "an account with no address whose Google sign-in vouched for one, and is linked to it, is sent its own code at that address",
+			named: true, identity: googles, registration: "google", linked: true, wantEmail: vouched,
+		},
+		{
+			name:  "an account with no address whose Google sign-in vouched for one, and is not linked to it yet, is sent nothing there",
+			named: true, identity: googles, registration: "google",
+		},
+		{
+			name:  "an account with no address is sent nothing at the address its password's sign-in carries from the account's own row: that sign-in came through no registration, and no provider vouched for it",
+			named: true, identity: sessioninfo.Identity{Method: sessioninfo.MethodPassword, Email: "own@lakeside.edu", EmailVerified: true},
+		},
 		{name: "a wait that names nobody is sent the invitation's code at the invited address", carried: true, wantEmail: invited, wantInvitation: true},
 		{name: "a wait that names nobody in a browser with no live invitation has run out", wantErr: sessioninfo.RefusedPendingExpired},
 	} {
@@ -661,7 +683,7 @@ func TestAuth_codeDestination(t *testing.T) {
 				}
 				ctx = context.WithValue(ctx, invitationCtxKey{}, hash)
 			}
-			pending := &pendingState{ID: impulse.Must(impulse.NewUUID()), Step: sessioninfo.PendingMFA}
+			pending := &pendingState{ID: impulse.Must(impulse.NewUUID()), Step: sessioninfo.PendingMFA, Identity: tt.identity, Registration: tt.registration}
 			if tt.named {
 				user := &sessionstorage.SessionUser{ID: impulse.Must(impulse.NewUUID()), Username: "pat"}
 				if tt.held != "" {
@@ -669,6 +691,12 @@ func TestAuth_codeDestination(t *testing.T) {
 				}
 				f.store.EXPECT().User(gomock.Any(), user.ID).Return(user, nil).AnyTimes()
 				pending.UserID = impulse.NullUUIDFromUUID(user.ID)
+				if tt.linked {
+					link := &sessionstorage.SessionIdentity{UserID: user.ID, Method: tt.identity.Method, Connection: tt.identity.Connection, Subject: tt.identity.Subject}
+					f.store.EXPECT().Identity(gomock.Any(), tt.identity.Method, tt.identity.Connection, tt.identity.Subject).Return(link, nil).AnyTimes()
+				} else {
+					f.store.EXPECT().Identity(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, httpio.NewNotFoundMessage("no identity link")).AnyTimes()
+				}
 			}
 
 			email, inv, err := f.auth.codeDestination(ctx, pending)

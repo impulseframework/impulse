@@ -724,16 +724,19 @@ A sign-in held for a second factor, by the Auth's sign-in settings or by the sig
 waits with the reason `mfa`, and when the hold accepts the mailed code the status carries
 `emailCode`, the step this client drives: the masked address the code goes to (`codeEmail`,
 `n•••@fleet.example`), whether a code stands (`codeSent`, `codeExpiresAt`) and whether the
-account holds no address yet (`enrollEmail`). `rememberOffered`
+code has nowhere to go yet (`enrollEmail`): the account holds no address, and the sign-in
+vouched for none the code can go to (a sign-in through Google is sent the code at the address
+Google vouched for, where that address can take it, and asked for none). `rememberOffered`
 says the page may offer to remember the browser; it is false while an administrator has turned
 remembering off. `sendCode()` has
 the code mailed, replacing one standing, and answers `sent` with the address and the expiry, or
-the refusal (409 when the sign-in does not wait for the code or the account holds no address;
+the refusal (409 when the sign-in does not wait for the code or the code has nowhere to go;
 `too_many_emails` with the wait when the address was sent five codes within fifteen minutes and
 used none; a code that is used resets the count; `invitation_spent` when the code would accept an
 invitation that twenty-five codes were entered for already, which takes no more and mails none);
 `enrollEmail(email)` gives the address of an account that holds none and has the code mailed to
-it, and the address is written on the account, verified, once its code is entered (an address
+it (409 where the code goes to the address the sign-in vouched for), and the address is written
+on the account, verified, once its code is entered (an address
 another account holds is answered as sent and that account told by mail, and an address an
 invitation is waiting for is answered as sent and its mailbox told to open the invitation's link,
 so the screen reveals nothing); `verifyCode(code, rememberDevice)` enters the code and resolves
