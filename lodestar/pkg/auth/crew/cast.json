@@ -2,6 +2,16 @@
   "personas": [
     {"login": "hq", "name": "Fleet Headquarters", "email": "hq@example.com", "roles": ["Headquarters"]},
     {"login": "warden", "name": "Sector Warden", "email": "warden@example.com", "roles": ["SectorMarshal", "CrewCommon", "ClientBrowser", "BriefingClerk"]},
-    {"login": "rookie", "name": "Rookie Pilot", "email": "rookie@example.com", "roles": ["Cadet"]}
+    {"login": "rookie", "name": "Rookie Pilot", "email": "rookie@example.com", "roles": ["Cadet"]},
+    {"login": "surveyor", "name": "Surveyor Shen", "email": "surveyor@example.com", "roles": ["CrewCommon", "Surveyor", "SectorCrew"]},
+    {"login": "salvor", "name": "Salvor Sable", "email": "salvor@example.com", "roles": ["CrewCommon", "SalvageDesk"], "tenantRoles": {"Anvil": ["SectorCrew"]}},
+    {"login": "yeoman", "name": "Yeoman Yael", "email": "yeoman@example.com", "roles": ["CrewCommon", "OrdersDesk"], "tenantRoles": {"Anvil": ["SectorCrew"]}},
+    {"login": "purser", "name": "Purser Priya", "email": "purser@example.com", "roles": ["CrewCommon"], "tenantRoles": {"Anvil": ["Purser", "SectorCrew"]}},
+    {"login": "registrar", "name": "Registrar Rhea", "email": "registrar@example.com", "roles": ["CrewCommon"], "tenantRoles": {"Anvil": ["Registrar", "SectorCrew"]}},
+    {"login": "photographer", "name": "Photographer Petra", "email": "photographer@example.com", "roles": ["CrewCommon"], "tenantRoles": {"Anvil": ["Photographer", "SectorCrew"]}},
+    {"login": "assessor", "name": "Assessor Asa", "email": "assessor@example.com", "roles": ["CrewCommon"], "tenantRoles": {"Anvil": ["Assessor"]}},
+    {"login": "harbormaster", "name": "Harbormaster Hollis", "email": "harbormaster@example.com", "roles": ["CrewCommon"], "tenantRoles": {"Anvil": ["Harbormaster", "MusterClerk", "SectorCrew"]}},
+    {"login": "adjutant", "name": "Adjutant Alba", "email": "adjutant@example.com", "roles": ["CrewCommon", "Adjutant", "FeatureAdministrator"], "tenantRoles": {"Anvil": ["SectorCrew"]}},
+    {"login": "liaison", "name": "Liaison Lark", "email": "liaison@example.com", "roles": ["CrewCommon", "BriefingClerk"], "tenantRoles": {"Anvil": ["Cadet", "SectorCrew"], "Cinder": ["Archivist"]}}
   ]
 }

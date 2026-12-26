@@ -234,6 +234,9 @@ func TestRunTimeTenant_chartedSectorReachesSecondInstance(t *testing.T) {
 	if err := provisionDemoAccess(ctx, crewEngine, membersEngine); err != nil {
 		t.Fatal(err)
 	}
+	if err := seedCastPersonas(ctx, db, crewEngine); err != nil {
+		t.Fatal(err)
+	}
 
 	// The personas' accounts, rows of the one database: the list of the roles held in a
 	// sector shows the people who have one. One live service, two instances, each with a

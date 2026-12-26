@@ -74,9 +74,6 @@ func TestDirectoryOnly_theSwitchIsHeldToItsRules(t *testing.T) {
 
 	ctx := t.Context()
 	s := newServedWith(ctx, t, servedOptions{persona: &auth.Persona{Issuer: "https://persona.example.com", ClientID: "lodestar-pr12"}})
-	if _, err := s.crew.SeedCast(ctx, io.Discard); err != nil {
-		t.Fatalf("SeedCast() error = %v", err)
-	}
 
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
@@ -777,25 +774,4 @@ func firstPasswordCode(ctx context.Context, t *testing.T, b *browser) string {
 	t.Fatalf("no code for a first password was mailed after the request (%d messages before)", before)
 
 	return ""
-}
-
-// signInAsPersona signs the browser in on the console as a persona of the cast through
-// the simulated persona provider: the login route, the persona named in its address,
-// sends the browser to the callback, which signs that persona in. The provider attests
-// to the person's second factor, so no sign-in code follows, and its accounts are the
-// ones the cast seeded, so the sign-in does not wait for a code that confirms an address
-// either: the provider's word confirms none, and the persona signs in holding the cast's
-// address unconfirmed.
-func (b *browser) signInAsPersona(ctx context.Context, login string) {
-	b.t.Helper()
-
-	if status, body := b.Do(ctx, http.MethodGet, b.prefix+"/user/session", nil); status != http.StatusOK {
-		b.t.Fatalf("GET session before %s's login: status %d: %s", login, status, body)
-	}
-	if status, location := b.DirectoryRoundTrip(ctx, crew.PersonaRegistration, login, consolePage); status != http.StatusFound || location != consolePage {
-		b.t.Fatalf("%s's persona login: status %d to %q, want %d to %q", login, status, location, http.StatusFound, consolePage)
-	}
-	if sess := b.session(ctx); sess["authenticated"] != true || sess["username"] != login {
-		b.t.Fatalf("the session after %s's persona login = %v, want authenticated as the persona", login, sess)
-	}
 }

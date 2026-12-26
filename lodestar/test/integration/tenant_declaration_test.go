@@ -222,7 +222,7 @@ func TestTenantDeclaration_whoMayEnterASector(t *testing.T) {
 		t.Errorf("the sectors a super administrator's chart lists as not available = %v, want none", got)
 	}
 	status, body = takeDirectoryOf(navigator, bastion)
-	if want := "This sector already has a directory, OpenID Connect provider persona. A sector has one directory: remove it first to set another."; status != http.StatusConflict || !strings.Contains(string(body), want) {
+	if want := "This sector already has a directory, OpenID Connect provider Persona. A sector has one directory: remove it first to set another."; status != http.StatusConflict || !strings.Contains(string(body), want) {
 		t.Errorf("setting a second directory on Bastion: status %d, want 409 saying %q: %s", status, want, body)
 	}
 	if rows := directories(ctx, t, governor, bastion); len(rows) != 1 || rows[0].ID != bastionRows[0].ID {

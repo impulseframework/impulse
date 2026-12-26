@@ -585,18 +585,6 @@ export class LoginMethodsComponent implements OnInit {
     void this.tracked(() => this.arrive());
   }
 
-  /**
-   * Fills the password form for the person, who still presses Sign in: a page that offers
-   * its people as cards calls this with the one picked. The form's fields are bound to its
-   * inputs, and the component is drawn again when something of its own changes, so a field
-   * set from outside would not reach its input. This sets both and has the form drawn.
-   */
-  prefill(username: string, password: string): void {
-    this.username = username;
-    this.password = password;
-    this.changes.markForCheck();
-  }
-
   /** Try again: runs the arrival again, the card held back meanwhile as on a first load. */
   retry(): void {
     void this.tracked(() => this.arrive());

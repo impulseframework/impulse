@@ -175,6 +175,9 @@ func TestSelfServiceSector_pioneerChartsHerOwn(t *testing.T) {
 	if err := provisionDemoAccess(ctx, crewEngine, membersEngine); err != nil {
 		t.Fatal(err)
 	}
+	if err := seedCastPersonas(ctx, db, crewEngine); err != nil {
+		t.Fatal(err)
+	}
 
 	// The pioneer's account, as the sign-up registration leaves it: a row of the crew's
 	// users table and nothing else. The seat the route gives her is held by its id. Her
@@ -281,6 +284,9 @@ func TestSelfServiceSector_theSessionsOwnMethod(t *testing.T) {
 	if err := provisionDemoAccess(ctx, crewEngine, membersEngine); err != nil {
 		t.Fatal(err)
 	}
+	if err := seedCastPersonas(ctx, db, crewEngine); err != nil {
+		t.Fatal(err)
+	}
 	makeCrewAccount(ctx, t, db, pioneerUser)
 	signedInThrough(t, pioneerUser, &signedUpWithGoogle)
 	makeCrewAccount(ctx, t, db, homesteaderUser)
@@ -371,6 +377,9 @@ func TestSelfServiceSector_twoAtOnce(t *testing.T) {
 		}
 	})
 	if err := provisionDemoAccess(ctx, crewEngine, membersEngine); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedCastPersonas(ctx, db, crewEngine); err != nil {
 		t.Fatal(err)
 	}
 	pioneer := makeCrewAccount(ctx, t, db, pioneerUser)

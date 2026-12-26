@@ -44,7 +44,7 @@ func TestOwnTenants_aPersonLeavesASector(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 	hazards := newBrowser(t, s, consoleAPI)
 	hazards.signIn(ctx, "hazards")
 
@@ -133,7 +133,7 @@ func TestOwnTenants_aPersonLeavesASector(t *testing.T) {
 		t.Fatalf("writing the loner's sign-in identity: %v", err)
 	}
 	lonerBrowser := newBrowser(t, s, consoleAPI)
-	lonerBrowser.signIn(ctx, loner)
+	lonerBrowser.SignInWithPassword(ctx, loner, personaPassword)
 	lonersAnvil := `{"tenants":[{"domain":"` + anvil + `","name":"Anvil","roles":["Sector crew"]}]}`
 	if got := ownTenantsAnswer(ctx, t, lonerBrowser, routes.List); got != lonersAnvil {
 		t.Fatalf("the loner's sectors = %s, want %s", got, lonersAnvil)
@@ -185,8 +185,9 @@ func leaveTenant(ctx context.Context, t *testing.T, b *browser, leave, sector st
 }
 
 // seedSignInAccount makes an account of the crew's on the served stack through the
-// session library's API, as the stack makes the cast's: holding nothing, with the cast's
-// password, so the person signs in as a persona does. It answers the account's id.
+// session library's API, as the stack makes the cast's: holding nothing, with the
+// password the crew who keep one share, so the person signs in with it
+// (sessiontest.Browser.SignInWithPassword). It answers the account's id.
 func seedSignInAccount(ctx context.Context, t *testing.T, s *served, username string) impulse.UUID {
 	t.Helper()
 

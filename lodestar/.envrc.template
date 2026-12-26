@@ -108,8 +108,9 @@ export OVERMIND_NO_PORT=1
 # The Procfile builds with the session library's skipAuth tag, which simulates every
 # directory: a provider's button opens the development sign-in page, which lists the
 # people who have signed in with that button and those who hold a password and have
-# signed in through no provider, and takes a name typed under Someone else; a script or a
-# test names the person in the address (walkthrough.sh does). Only the redirect URL, the
+# signed in through no provider, and takes a name typed under Someone else; the Persona
+# button's page also lists, apart, those who hold no password, most of the crew among
+# them. A script or a test names the person in the address (walkthrough.sh does). Only the redirect URL, the
 # hosted domain, and the group prefix below are read. Each directory's client ID below is
 # a placeholder: with none, its sign-ins are not registered and the login page has no
 # button for them. Register the application in a directory, put its client ID and the
@@ -156,10 +157,10 @@ export APP_MEMBERS_OIDC_GROUP_PREFIX=members-
 # The crew auth's directory (pkg/auth/crew), the second way into the console beside the
 # password, registered as "google": the console's Lodestar button. The crew's roles are the
 # application's on every method, so its page shows no boxes. Navigator Nova is navigator,
-# a login on no manifest: type navigator under Someone else the first time; after that she
-# is listed. A Google sign-in provisions a name on no manifest under the verified email,
-# holding nothing, and a name a password persona already holds waits for that persona's
-# password instead.
+# a login in no file of the cast: type navigator under Someone else the first time; after
+# that she is listed. A Google sign-in provisions a name in no file of the cast under the
+# verified email, holding nothing, and a name a persona who keeps a password already holds
+# waits for that persona's password instead.
 # APP_CREW_OIDC_CLIENT_ID is the OAuth client's id, which the sign-up registration shares.
 # An empty one leaves both of the crew's Google sign-ins unregistered, so the simulated
 # directory needs a placeholder.
@@ -170,19 +171,19 @@ export APP_CREW_OIDC_CLIENT_ID=crew-dev
 export APP_CREW_OIDC_REDIRECT_URL=http://127.0.0.1:4300/console/api/user/google/callback
 # APP_CREW_OIDC_CONNECTION names the crew's Google Workspace the same way, and
 # APP_CREW_OIDC_ADMINISTERED says the fleet administers it, as the members' flag does: the
-# navigator's sign-in carries the Workspace's second factor, while a password persona and
-# the pioneer (any Google account, which nobody here administers) enter the code the log
-# shows, or sign in from a browser they asked to be remembered.
+# navigator's sign-in carries the Workspace's second factor, while a persona who signs in
+# with a password and the pioneer (any Google account, which nobody here administers) enter
+# the code the log shows, or sign in from a browser they asked to be remembered.
 export APP_CREW_OIDC_CONNECTION=example
 export APP_CREW_OIDC_HOSTED_DOMAIN=example.com
 export APP_CREW_OIDC_ADMINISTERED=true
 #
 # The crew auth's sign-up registration, the third way into the console: any Google account,
-# open sign-up, no roles (the application is the authority), for a person on no manifest and
-# in no directory, whose one way to a sector is to chart their own (Sectors declares
+# open sign-up, no roles (the application is the authority), for a person in no file of the
+# cast and in no directory, whose one way to a sector is to chart their own (Sectors declares
 # @tenant(creation: both)). The console's Google button opens its page: the pioneer is
-# pioneer, a name on no manifest, typed under Someone else once the governor has opened the
-# registration to sign-up. The client is the directory's and the callback is its own.
+# pioneer, a name in no file of the cast, typed under Someone else once the governor has
+# opened the registration to sign-up. The client is the directory's and the callback is its own.
 export APP_CREW_SIGN_UP_REDIRECT_URL=http://127.0.0.1:4300/console/api/user/sign-up/callback
 #
 # The crew auth's persona registration, the sign-in of the test environments: the persona
@@ -191,9 +192,12 @@ export APP_CREW_SIGN_UP_REDIRECT_URL=http://127.0.0.1:4300/console/api/user/sign
 # and nowhere else; deployed, bedrock sets it in a pull-request environment and the first
 # environment alone, from the placement's persona block, and derives the client ID and the
 # callback. Here the simulated provider stands in: the console's Persona button opens the
-# development sign-in page, where a login of the cast (hq, warden, rookie, whose accounts
-# the bootstrap seeds after the demo logins) is picked from the page's lists or typed
-# under Someone else.
+# development sign-in page, where anyone of the crew who holds no password is picked from
+# the page's lists or typed under Someone else: the cast (hq, warden, rookie and ten of the
+# crew, whose accounts the bootstrap seeds after the demo logins) and the crew of the
+# bootstrap's file but the seven who keep a password (README, "The personas"). The persona
+# provider is Bastion's directory in the demo world, so a person who signs in through it
+# is one of Bastion's people from then on.
 export APP_CREW_PERSONA_ISSUER=https://persona.example.com
 export APP_CREW_PERSONA_CLIENT_ID=lodestar-dev
 export APP_CREW_PERSONA_REDIRECT_URL=http://127.0.0.1:4300/console/api/user/persona/callback

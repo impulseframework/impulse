@@ -65,6 +65,9 @@ func newIdentityWorldWithLive(t *testing.T, svc live.Service) *identityWorld {
 	if err := provisionDemoAccess(ctx, crewEngine, membersEngine); err != nil {
 		t.Fatal(err)
 	}
+	if err := seedCastPersonas(ctx, db, crewEngine); err != nil {
+		t.Fatal(err)
+	}
 	a := app.New(&testConfigurer{db: db, access: crewEngine, membersAccess: membersEngine, live: svc})
 
 	return &identityWorld{db: db, app: a, h: withHandWrittenRoutes(a), engine: crewEngine}

@@ -54,8 +54,8 @@ func TestSignUpChoice_openedAndClosedAtRunTime(t *testing.T) {
 	// Invite only, as every method starts: one row for each method the crew registers,
 	// each with who it could admit.
 	methods := crewSignInMethods(ctx, t, hq)
-	if names := slices.Sorted(maps.Keys(methods)); !slices.Equal(names, []string{"google", "password", "sign-up"}) {
-		t.Fatalf("the crew's sign-in methods = %v, want google, password and sign-up", names)
+	if names := slices.Sorted(maps.Keys(methods)); !slices.Equal(names, []string{"google", "password", "persona", "sign-up"}) {
+		t.Fatalf("the crew's sign-in methods = %v, want google, password, persona and sign-up", names)
 	}
 	for _, method := range methods {
 		if cell[bool](t, method, "openSignUp") || cell[string](t, method, "says") != crewInviteOnlySays {

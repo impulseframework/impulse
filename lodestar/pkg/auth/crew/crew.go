@@ -10,8 +10,10 @@
 // carries its name. The package is named for the population, never for the method: the
 // crew gained a directory sign-in beside the password without the package moving.
 //
-// Three ways in, one population. The password method checks a persona's password, and the
-// personas' roles are the bootstrap's (cmd/bootstrap/users.json); it is registered with
+// Three ways in, one population. The password method checks the password of a person
+// who has one: in development the few whose proof needs it (cmd/bootstrap/users.json),
+// while everyone else signs in through the persona sign-in of development and the test
+// environments (RegisterPersona); it is registered with
 // open sign-up, so a stranger with an address may create a crew login with a password
 // from a mailed link, holding no role, as the Google sign-up registration admits one with
 // a Google account. The Google method
@@ -22,7 +24,7 @@
 // users table, one session table and one cookie, so a session opened either way is a
 // crew session. In development the directory is simulated: its button opens the
 // development sign-in page, where the person is picked or typed. The sign-up registration
-// is the third way, for a person on no manifest and in no directory: any Google account,
+// is the third way, for a person in no file and in no directory: any Google account,
 // open sign-up, so the first sign-in makes a crew login holding no role and no sector.
 // Such a person's one way to a sector is to chart their own, the Sector record's
 // self-service creation shape; in development the sign-up's own button opens the same
@@ -482,7 +484,7 @@ func (*Settings) RegisterPassword(crewSession *Session, _ *access.Client) {
 // ranks its people. A verified email that is a username a password persona already holds
 // links the identity to that persona once their password confirms it (the directory's
 // word alone is not enough), so the person a development run signs in through it, the
-// navigator, is one who is not on the manifest. The session library makes the registration only where
+// navigator, is one no file names. The session library makes the registration only where
 // the deployment gives the directory a client: an empty client ID leaves it unregistered,
 // and the Auth answers nil handlers under its name (session.Auth.SignInHandlers), so an
 // environment with no client offers it nowhere and nothing in the build differs.
@@ -531,7 +533,8 @@ func (s *Settings) RegisterSignUp(crewSession *Session, _ *access.Client) {
 // and has never signed in, so nothing but its name ties it to a sign-in, and a sector's
 // directory asserts the names it likes: without the declaration such a login is linked
 // only through the directory of the one sector it belongs to, or with its own
-// invitation, and the cast holds its roles in every sector or in none. The library
+// invitation, and a persona of the cast holds its roles in every sector, in several or
+// in none. The library
 // registers nothing for a registration that declares seeded users where its issuer is
 // empty, and the Auth answers nil handlers under its name (session.Auth.SignInHandlers),
 // so a later environment never offers the method and nothing in the build differs.

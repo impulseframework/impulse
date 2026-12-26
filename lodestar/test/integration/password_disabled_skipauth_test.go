@@ -4,7 +4,6 @@ package integration
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -42,9 +41,6 @@ func TestPasswordDisabled_followsTheSectorsSwitch(t *testing.T) {
 
 	ctx := t.Context()
 	s := newServedWith(ctx, t, servedOptions{persona: &auth.Persona{Issuer: "https://persona.example.com", ClientID: "lodestar-pr12"}})
-	if _, err := s.crew.SeedCast(ctx, io.Discard); err != nil {
-		t.Fatalf("SeedCast() error = %v", err)
-	}
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
 	rookieID := crewUserID(ctx, t, governor, "rookie").String()

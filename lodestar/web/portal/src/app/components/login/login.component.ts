@@ -4,20 +4,6 @@ import { Router } from '@angular/router';
 import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';
 import { ReleaseComponent } from '@impulseframework/resource-angular/ui-release';
 
-/**
- * The portal's manifest lists the client the development sign-in page signs in: one
- * card, Client Cleo, typed there as client the first time, with only ClientPortal and
- * ClientAccount ticked, and listed after that.
- */
-export const CLIENT_MANIFEST = [
-  {
-    login: 'client',
-    name: 'Client Cleo',
-    company: 'Halvard Freight',
-    proves: 'Tracks her company’s missions page by page, stands one down, files distress calls, reads the statement.',
-  },
-];
-
 /** The portal's own words for the directory method, keyed by its registration name; the server's label is the default. */
 export const METHOD_LABELS: Readonly<Record<string, string>> = { directory: 'your company directory' };
 
@@ -33,14 +19,15 @@ export const METHOD_LABELS: Readonly<Record<string, string>> = { directory: 'you
  * where the person is picked or typed and their groups ticked, so no Google tenant is
  * needed. A refused login comes back here with the reason as a code in the query
  * (?code=), never text; the component shows the sentence the library holds for the code and
- * nothing for a code it does not know, so a crafted URL renders nothing.
+ * nothing for a code it does not know, so a crafted URL renders nothing. The page names
+ * nobody: who signs in, and how, is the README's.
  *
  * The page ends no session: the component's first request, the methods list, primes the
  * XSRF cookie the sign-in's post needs, and a session the browser arrives with is the
  * component's to offer Continue or Sign out, or to accept a mailed link with. Signing out
  * is the sign-out route's.
  *
- * Demonstrates: auth.directory-roles, auth.skipauth-directory, auth.login-methods, login-manifest, auth.login-refusal-code, client.login-component.
+ * Demonstrates: auth.directory-roles, auth.skipauth-directory, auth.login-methods, auth.login-refusal-code, client.login-component.
  */
 @Component({
   selector: 'app-login',
@@ -51,7 +38,6 @@ export const METHOD_LABELS: Readonly<Record<string, string>> = { directory: 'you
 export class LoginComponent {
   private router = inject(Router);
 
-  readonly manifest = CLIENT_MANIFEST;
   readonly labels = METHOD_LABELS;
 
   /** Signed in and the session checked: the browser moves to the page the guard turned away from, else the home the page hands the sign-in component. */

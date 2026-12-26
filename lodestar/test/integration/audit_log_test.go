@@ -225,7 +225,7 @@ func giveAuditedRole(ctx context.Context, t *testing.T, b *browser, userID, role
 func TestAuditLog_actingAsSomeoneNamesBoth(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
@@ -270,7 +270,7 @@ func TestAuditLog_actingAsSomeoneNamesBoth(t *testing.T) {
 func TestAuditLog_aSectorReadsItsOwnRowsAndNothingChangesOne(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
@@ -355,7 +355,7 @@ func TestAuditLog_aSectorReadsItsOwnRowsAndNothingChangesOne(t *testing.T) {
 func TestAuditLog_aRowKeepsItsPartsAndTheNamesOfItsDay(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
@@ -446,7 +446,7 @@ func TestAuditLog_aRowKeepsItsPartsAndTheNamesOfItsDay(t *testing.T) {
 func TestAuditLog_filtersAndPages(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")

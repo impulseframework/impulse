@@ -69,11 +69,14 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 	hq.signIn(ctx, "adjutant")
 
 	signedIn := map[string]*browser{"the governor": governor}
-	for name, username := range map[string]string{"the liaison": "liaison", "the marshal": "marshal", "the surveyor": "surveyor", "the cadet": cadet} {
+	for name, username := range map[string]string{"the liaison": "liaison", "the marshal": "marshal", "the surveyor": "surveyor"} {
 		b := newBrowser(t, s, consoleAPI)
 		b.signIn(ctx, username)
 		signedIn[name] = b
 	}
+	// The cadet this suite made signs in with the password it was made with.
+	signedIn["the cadet"] = newBrowser(t, s, consoleAPI)
+	signedIn["the cadet"].SignInWithPassword(ctx, cadet, password)
 	wings := sectorPath(anvil, "wings")
 	for name, b := range signedIn {
 		if status, body := b.Do(ctx, http.MethodGet, wings, nil); status != http.StatusOK {
@@ -149,7 +152,7 @@ func TestTenantDisabled_aDisabledSectorShutsItsCrewOut(t *testing.T) {
 
 	// A person whose every sector is disabled signs in as a person who holds none.
 	again := newBrowser(t, s, consoleAPI)
-	again.signIn(ctx, cadet)
+	again.SignInWithPassword(ctx, cadet, password)
 	if got := again.domains(ctx); len(got) != 0 {
 		t.Errorf("the cadet's chart at a sign-in once Anvil is disabled = %v, want none", got)
 	}

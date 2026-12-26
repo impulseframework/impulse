@@ -127,7 +127,7 @@ func offeredReset(ctx context.Context, t *testing.T, b *browser) (request, open 
 func TestPasswordResetLink(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 	sessions := s.crew.Session().API()
 	const (
 		resetPath   = consoleAPI + "/user/password-reset"
@@ -441,7 +441,7 @@ func TestPasswordResetLink_closingWaitsForIt(t *testing.T) {
 func TestAccountMail(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 	const newAddress = "cadet.new@mail.example"
 	address := "cadet@mail.example"
 

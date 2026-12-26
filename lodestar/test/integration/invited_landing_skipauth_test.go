@@ -45,10 +45,10 @@ func invitedSectorOf(ctx context.Context, b *browser) (sector string, named bool
 //     directory;
 //   - as they are: the pilot, signed in, follows a link into Cinder and accepts it
 //     without signing in again;
-//   - into a sector the invitation makes: the veteran, seated at Anvil, is invited to
-//     found a sector, follows the link and signs in with her password. The invitation
-//     names no sector, since none exists until she accepts, so the read names the
-//     sector her acceptance made.
+//   - into a sector the invitation makes: the marshal, seated at Anvil, is invited to
+//     found a sector, follows the link and signs in with the marshal's password. The
+//     invitation names no sector, since none exists until it is accepted, so the read
+//     names the sector the acceptance made.
 //
 // Demonstrates: auth.invitation.
 func TestInvitedLanding(t *testing.T) {
@@ -159,21 +159,21 @@ func TestInvitedLanding(t *testing.T) {
 	t.Run("into a sector the invitation makes", func(t *testing.T) {
 		t.Parallel()
 
-		const veteran = "veteran"
-		status, body, _ := inviteSector(ctx, t, hq, map[string]any{"email": veteran + "@mail.example", "sectorName": "Drydock", "sectorRegion": "Near frontier", "sectorEstablished": "2226-11-20"})
+		const marshal = "marshal"
+		status, body, _ := inviteSector(ctx, t, hq, map[string]any{"email": marshal + "@mail.example", "sectorName": "Drydock", "sectorRegion": "Near frontier", "sectorEstablished": "2226-11-20"})
 		assertStatus(t, status, http.StatusOK, body)
-		_, token := lastMailTo(t, s, veteran+"@mail.example", "invitation")
+		_, token := lastMailTo(t, s, marshal+"@mail.example", "invitation")
 
 		invited := newBrowser(t, s, consoleAPI)
 		openInvitation(ctx, t, invited, token)
-		status, body = invited.PasswordLogin(ctx, veteran, personaPassword)
+		status, body = invited.PasswordLogin(ctx, marshal, personaPassword)
 		if status != http.StatusOK {
-			t.Fatalf("the veteran's password sign-in at the invitation: status %d: %s", status, body)
+			t.Fatalf("the marshal's password sign-in at the invitation: status %d: %s", status, body)
 		}
 		if !sessiontest.HeldForFactor(t, body) {
-			t.Fatal("the veteran's sign-in on a browser nobody remembered did not wait for the sign-in code")
+			t.Fatal("the marshal's sign-in on a browser nobody remembered did not wait for the sign-in code")
 		}
-		invited.SecondFactor(ctx, veteran, false)
+		invited.SecondFactor(ctx, marshal, false)
 		made := sectorNamed(ctx, t, hq, "Drydock")
 		if made == nil {
 			t.Fatal("no sector Drydock after its invitation was accepted")
@@ -181,6 +181,6 @@ func TestInvitedLanding(t *testing.T) {
 		drydock := cell[string](t, made, "id")
 		want := []string{anvil, drydock}
 		slices.Sort(want)
-		toldOnce(t, invited, "the veteran", drydock, want)
+		toldOnce(t, invited, "the marshal", drydock, want)
 	})
 }

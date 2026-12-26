@@ -5,20 +5,24 @@
 # simulated directory. Prints PASS/FAIL per check and a summary line, and exits 1 when
 # a check failed.
 #
-# Run it against a FRESHLY bootstrapped stack (overmind start, or the Procfile's spanner +
-# server commands, both under -tags skipAuth) with the .envrc variables exported here
-# too (APP_DROIDS_API_KEY opens the droid channel). Each simulated directory's sign-in
-# names its person, and the client's roles, in the login route's address, as a script
-# does in a development build. Single-shot: several checks move workflow state, so
-# a rerun needs a fresh bootstrap: a new emulator, or `go run -tags skipAuth
-# ./cmd/bootstrap -reset` against a database that already carries the schema (the real
-# instance case; README, "Running against a real Spanner instance"), run with the server
-# stopped and the server started again after it. The overdue flip waits for the seeded
-# three-minute mission unless LODESTAR_SKIP_FLIP=1.
+# Run it against a FRESHLY bootstrapped stack (overmind start, or the Procfile's spanner,
+# firestore and server commands, the server under -tags skipAuth) with the .envrc
+# variables exported here too (APP_DROIDS_API_KEY opens the droid channel). Without the
+# Firestore emulator the live pages are skipped and the second instance never starts.
+# Each simulated directory's sign-in names its person, and the client's roles, in the
+# login route's address, as a script does in a development build. Single-shot: several
+# checks move workflow state, so a rerun needs a fresh bootstrap: a new emulator, or
+# `go run -tags skipAuth ./cmd/bootstrap -reset` against a database that already carries
+# the schema (the real instance case; README, "Running against a real Spanner instance"),
+# run with the server stopped and the server started again after it. The overdue flip
+# waits for the seeded three-minute mission unless LODESTAR_SKIP_FLIP=1.
 #
-# LODESTAR_LOG names the file the server's output goes to. Every password sign-in waits for
-# a sign-in code the crew auth mails (auth.RequireSecondFactor), and in development the
-# mail is the log, so the walkthrough reads each code there as a person reads their mail.
+# Each person of the crew signs in the way they sign in: the seven whom the bootstrap's
+# file gives a password (cmd/bootstrap/users.json) with it, and everyone else through the
+# persona sign-in, as a developer's click on its button does (login). LODESTAR_LOG names
+# the file the server's output goes to. Every password sign-in waits for a sign-in code
+# the crew auth mails (auth.RequireSecondFactor), and in development the mail is the log,
+# so the walkthrough reads each code there as a person reads their mail.
 # Keep the output in a file when starting the stack: overmind start 2>&1 | tee stack.log,
 # then LODESTAR_LOG=stack.log ./walkthrough.sh.
 #
@@ -39,9 +43,24 @@ PORTAL=$B/portal/api
 DROIDS=$B/droids
 KEY=${APP_DROIDS_API_KEY:-}
 fails=0
+# The bootstrap's file of the crew and the persona sign-in's cast, beside this script.
+USERS_FILE=$(dirname "$0")/cmd/bootstrap/users.json
+CAST_FILE=$(dirname "$0")/pkg/auth/crew/cast.json
+# The crew whom the bootstrap's file gives a password: they sign in with it, and everyone
+# else of the crew through the persona sign-in.
+PASSWORD_CREW=$(python3 -c 'import json, sys; print(" ".join(u["user"] for u in json.load(open(sys.argv[1]))["users"] if u.get("password")))' "$USERS_FILE")
 
-login() { # login <persona>: the crew's password method under the console prefix
+keeps_password() { # keeps_password <persona>: whether the bootstrap's file gives the persona a password
+  case " $PASSWORD_CREW " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+login() { # login <persona>: the persona signed in on the console the way they sign in: the crew's password method for the crew who keep a password, the persona sign-in for everyone else
   local p=$1
+  if ! keeps_password "$p"; then
+    login_persona "$p"
+    return
+  fi
   rm -f "$S/$p.jar"
   # The sign-in's POST sits behind the XSRF guard like every POST: the session read primes
   # the auth's XSRF cookie (-L follows its 307 set-and-retry; -c saves the jar), and the
@@ -130,8 +149,8 @@ second_factor() { # second_factor <persona> <api> <address> <log>: the sign-in c
     -d "{\"code\":\"$code\"}" "$api/user/pending/code/verify"
 }
 
-login_through() { # login_through <persona> <login url> <session url>: a redirect sign-in, simulated under skipAuth
-  local p=$1 login=$2 session=$3
+login_through() { # login_through <persona> <login url> <session url> [base]: a redirect sign-in, simulated under skipAuth, on the instance at base (the first one's by default)
+  local p=$1 login=$2 session=$3 base=${4:-$B}
   rm -f "$S/$p.jar"
   # The login URL names the person (as=), so the login route sends the browser to the
   # directory, which returns it to the registered callback (the dev proxy's host in .envrc);
@@ -139,13 +158,17 @@ login_through() { # login_through <persona> <login url> <session url>: a redirec
   # own host.
   local location
   location=$(curl -s -D - -o /dev/null -c "$S/$p.jar" -b "$S/$p.jar" "$login" | awk 'tolower($1)=="location:" {print $2}' | tr -d '\r')
-  location="$B/${location#*://*/}"
+  location="$base/${location#*://*/}"
   curl -s -L -c "$S/$p.jar" -b "$S/$p.jar" -o /dev/null "$location"
   curl -s -L -c "$S/$p.jar" -b "$S/$p.jar" -o /dev/null "$session"
 }
 
 login_portal() { # login_portal <persona>: the members auth's directory, the address naming the person and the groups the directory gives Client Cleo
   login_through "$1" "$PORTAL/user/directory/login?as=$1&roles=ClientPortal,ClientAccount&returnUrl=/portal/tracker" "$PORTAL/user/session"
+}
+
+login_persona() { # login_persona <persona>: the crew auth's persona sign-in, the address naming the person, as the Persona button's page does for the person clicked; the provider attests for its people, so no code follows
+  login_through "$1" "$API/user/persona/login?as=$1&returnUrl=/console/dashboard" "$API/user/session"
 }
 
 login_google() { # login_google <persona>: the crew auth's Google method, the address naming the person
@@ -254,19 +277,29 @@ BEACON_CALL=d0000000-0000-4000-8000-000000000001
 # username, which may change: every role is held under the id, a row that says whose it is
 # or who wrote it carries the id (with the username beside it where a page shows who), a
 # role method and a view-as session take the id, and a live page's set is keyed by it. The
-# bootstrap creates each account of the cast under a fixed id (cmd/bootstrap/users.json):
+# bootstrap creates each account of its file under a fixed id (cmd/bootstrap/users.json):
 # the crew's accounts, the droid service account among them, are numbered under one
-# prefix in the order they joined the cast, and the members' under another. A person a sign-in
+# prefix in the order they joined the cast, and the members' under another. The persona
+# sign-in's cast (pkg/auth/crew/cast.json) makes the rest of the crew, each under the id
+# its seed chooses from the auth's name and the login (session.SeedUserID: a name-based
+# id, UUID version 5, in the library's namespace of seeded users). A person a sign-in
 # creates during the run (the navigator, the pioneer) has a generated id, read from the
 # list that names them.
-CAST="governor marshal cadet pilot veteran lead dispatcher overseer booking wingco engineer quartermaster supercargo salvor yeoman purser registrar photographer archivist assessor hazards dock watch harbormaster adjutant surveyor rigger bosun armorer droid-r7 liaison"
-account() { # account <persona>: the fixed id of a crew account of the cast, by the persona's place in the cast file
-  local n=0 p
-  for p in $CAST; do
-    n=$((n + 1))
-    if [ "$p" = "$1" ]; then printf 'f0000000-0000-4000-8000-%012d\n' "$n"; return 0; fi
-  done
-  echo "walkthrough: $1 is not a crew account of the cast" >&2; return 1
+account() { # account <persona>: the id of a crew account of the cast: the bootstrap's fixed id, or the id the cast's seed chooses
+  python3 - "$1" "$USERS_FILE" "$CAST_FILE" <<'PY'
+import json, sys, uuid
+login, users, cast = sys.argv[1:4]
+crew = json.load(open(users))
+for account in crew["users"] + crew["serviceAccounts"]:
+    if account["user"] == login:
+        print(account["id"])
+        sys.exit(0)
+if any(persona["login"] == login for persona in json.load(open(cast))["personas"]):
+    seeded = uuid.uuid5(uuid.UUID(int=0), "github.com/impulseframework/impulse/session: a seeded user")
+    print(uuid.uuid5(seeded, "crew\0" + login))
+    sys.exit(0)
+sys.exit("walkthrough: " + login + " is not a crew account of the cast")
+PY
 }
 GOVERNOR_ID=$(account governor)
 MARSHAL_ID=$(account marshal)
@@ -296,7 +329,7 @@ login_google navigator
 # registration, and only then does the pioneer, whom the fleet has never seen, get in.
 r=$(req governor POST "$API/open-crew-sign-up" '{"name":"sign-up"}'); check "the governor opens the sign-up registration to anyone with a Google account" 204 "$r"
 login_sign_up pioneer
-echo "--- personas logged in (crew by password, the navigator through the fleet's directory, the pioneer by signing up with any Google account once the governor has opened that registration, the client through the company directory; every directory simulated) ---"
+echo "--- personas logged in (the crew who keep a password by password and the rest of the crew through the persona sign-in, the navigator through the fleet's directory, the pioneer by signing up with any Google account once the governor has opened that registration, the client through the company directory; every directory simulated) ---"
 
 # ---- what each login page is told ----
 # Each outlet's methods route lists the sign-in methods its auth offers, in the order the
@@ -684,8 +717,12 @@ if [ -n "$FS" ]; then
   ( cd "$(dirname "$0")" && go build -tags skipAuth -o "$S/lodestar-second" . && exec env PORT="$SECOND_PORT" "$S/lodestar-second" ) >"$S/second.log" 2>&1 &
   SECOND_PID=$!
 fi
-login_second() { # login_second <persona>: the persona signed in on the second instance, its jar kept apart (the instances share no cookie key)
+login_second() { # login_second <persona>: the persona signed in on the second instance the way they sign in, its jar kept apart (the instances share no cookie key)
   local p=$1
+  if ! keeps_password "$p"; then
+    login_through "$p.2" "$API2/user/persona/login?as=$p&returnUrl=/console/dashboard" "$API2/user/session" "$B2"
+    return
+  fi
   rm -f "$S/$p.2.jar"
   curl -s -L -c "$S/$p.2.jar" -b "$S/$p.2.jar" -o /dev/null "$API2/user/session"
   curl -s -c "$S/$p.2.jar" -b "$S/$p.2.jar" -o /dev/null -H "X-XSRF-TOKEN: $(awk '$6=="crew-xsrf" {print $7}' "$S/$p.2.jar" | tail -1)" -H 'Content-Type: application/json' \
@@ -817,7 +854,7 @@ fi
 # serves Dawn at its next request, its roster reloaded on the signal rather than at the
 # five-minute backstop.
 # Demonstrates: tenancy.run-time-tenant, tenancy.invited-tenant, tenancy.creator-seat.
-r=$(req surveyor GET "$API/user-domains"); assert_py "the surveyor's chart lights the charted sectors that are not directory only: SectorCrew held in every sector, and Bastion, directory only, listed as not available" "$r" "$OPEN == ['$ANVIL_ID','$CINDER_ID'] and $UNAVAILABLE == {'$BASTION_ID': '$BY_PASSWORD'}"
+r=$(req surveyor GET "$API/user-domains"); assert_py "the surveyor's chart lights every charted sector: SectorCrew held in every sector, and Bastion, directory only, admits her, since she signed in through the persona sign-in, Bastion's directory" "$r" "$OPEN == sorted(['$ANVIL_ID','$BASTION_ID','$CINDER_ID']) and $UNAVAILABLE == {}"
 r=$(req surveyor GET "$API/sectors"); assert_py "Dawn is not on the chart yet: the sector list carries the three seeded sectors" "$r" "[s['name'] for s in rows]==['Anvil','Bastion','Cinder']"
 if [ -n "$SECOND_PID" ]; then
   login_second surveyor
@@ -859,7 +896,7 @@ r=$(req founder GET "$DAWN/crew-sector-user-roles"); check "the acceptance made 
 assert_py "and carries her SectorMarshal" "$r" "[h['role'] for h in rows if h['username']=='founder']==['SectorMarshal']"
 r=$(req founder GET "$DAWN/sector-directories"); assert_py "Dawn has no directory: she accepted with a password, which is no organization's" "$r" "rows==[]"
 r=$(req surveyor GET "$API/crew-invited-sectors"); assert_py "the accepted invitation no longer waits" "$r" "rows==[]"
-r=$(req surveyor GET "$API/user-domains"); assert_py "the surveyor's chart lights Dawn at once: no restart, no migrate job, no new login" "$r" "$OPEN == sorted(['$ANVIL_ID','$CINDER_ID','$DAWN_ID'])"
+r=$(req surveyor GET "$API/user-domains"); assert_py "the surveyor's chart lights Dawn at once: no restart, no migrate job, no new login" "$r" "$OPEN == sorted(['$ANVIL_ID','$BASTION_ID','$CINDER_ID','$DAWN_ID'])"
 r=$(req surveyor GET "$DAWN/wings"); check "Dawn's wings answer her: SectorCrew, held in every sector, reached Dawn with nothing written" 200 "$r"
 assert_py "an empty wing list: Dawn is charted, not yet crewed" "$r" "rows == []"
 r=$(req surveyor PATCH "$API/resources" '[{"op":"patch","path":"/sectors/'"$DAWN_ID"'","value":{"region":"Far frontier"}}]'); check "the surveyor corrects Dawn's region (Update on Sectors)" 200 "$r"
@@ -874,7 +911,7 @@ r=$(req client GET "$PORTAL/sectors/$DAWN_ID/missions"); check "Dawn's tracker o
 if [ -n "$SECOND_PID" ]; then
   tries=0; for i in $(seq 1 40); do tries=$i; r=$(req surveyor.2 GET "$API2/sectors/$DAWN_ID/wings"); [ "${r##*$'\n'}" = 200 ] && break; sleep 0.25; done
   check "the second process serves Dawn at its next request: the tenants kind's signal, not the five-minute backstop (answered on try $tries)" 200 "$r"
-  r=$(req surveyor.2 GET "$API2/user-domains"); assert_py "and her chart there lights Dawn" "$r" "$OPEN == sorted(['$ANVIL_ID','$CINDER_ID','$DAWN_ID'])"
+  r=$(req surveyor.2 GET "$API2/user-domains"); assert_py "and her chart there lights Dawn" "$r" "$OPEN == sorted(['$ANVIL_ID','$BASTION_ID','$CINDER_ID','$DAWN_ID'])"
   kill "$SECOND_PID" 2>/dev/null; wait "$SECOND_PID" 2>/dev/null; SECOND_PID=
 fi
 
@@ -1079,7 +1116,7 @@ r=$(req rigger POST "$MAKE_ONLY" '{}'); check "and so is the method" 403 "$r"
 # The rookie is a persona of the cast: his session came through the persona provider,
 # Bastion's directory. Made a marshal of Bastion, he holds the sector's method and is
 # signed in through its directory.
-login_through rookie "$API/user/persona/login?as=rookie&returnUrl=/console/dashboard" "$API/user/session"
+login_persona rookie
 r=$(req rookie GET "$API/user/session"); assert_py "the rookie is signed in through the persona provider, an organization's directory to the sign-in rule" "$r" "rows['authenticated'] and rows['username']=='rookie' and rows['directory']=={'method':'oidc','connection':'persona'}"
 r=$(req governor GET "$API/crew-session-users?limit=200"); ROOKIE_ID=$(body "$r" | py "print([u['id'] for u in rows if u['username']=='rookie'][0])")
 r=$(warning rookie "$MAKE_ONLY" '{}'); check "a cadet holds no grant on the sector's method: refused by his grants, though he is signed in through its directory" 403 "$r"

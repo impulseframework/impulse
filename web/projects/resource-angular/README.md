@@ -413,12 +413,6 @@ page as the one to return to, resolved against the document's base; the server's
 the browser back there signed in, or back to the login page with `?code=` for a refusal or
 `?pending=` for a step that waits.
 
-A page that offers its people as cards, as a demonstration does with its personas, fills the
-password form with the component's `prefill(username, password)`; the person still presses Sign
-in. The form's fields are bound to its inputs, and the component is drawn again only when
-something of its own changes, so a field set from outside does not reach its input: `prefill`
-sets both and has the form drawn.
-
 A `returnUrl` in the login page's own URL names a browser path to return to, as the server sends
 one: the persona sign-in's picker, a page the server serves behind the session, sends a browser
 without one to the login page naming itself. The component keeps the address through the sign-in's
