@@ -759,7 +759,9 @@ project the application credentials reach.
    workflow state, so reset before running it again. A password sign-in waits for a mailed
    sign-in code, and in development the mail is the log, so the walkthrough reads each
    code from the file the server's output goes to (`go run -tags skipAuth . 2>&1 | tee
-   server.log`). Then use the console and the portal by hand.
+   server.log`). Then use the console and the portal by hand. CI runs the same walkthrough
+   against the emulators, as the job `lodestar go (the walkthrough)`, on a pull request
+   that is ready for review and touches Lodestar or Go.
 6. Reset with the server stopped, and start it again after. A running server's permission
    engine re-reads its store every minute; a reload that lands while the reset has the
    role tables empty answers every domain as unknown until the next reload after the
@@ -1642,7 +1644,7 @@ the `act` kind refuses it by its class, and no role the release ships deletes a 
   world provisioned from the shipped role files. The served suites need the simulated
   directory: `go test -tags skipAuth ./...`, as CI's integration job and the Procfile do.
 - `demonstrations_test.go` and `DEMONSTRATIONS.md`: the demonstration index, and
-  `walkthrough.sh`, the proof by hand. Demonstrates: demonstration-index, walkthrough.
+  `walkthrough.sh`, the proof by hand and in CI. Demonstrates: demonstration-index, walkthrough.
 - `walkthrough.sh`: every persona's proof by curl against a freshly bootstrapped or reset stack
   (`LODESTAR_LOG` names the file the server's output goes to, where the walkthrough reads the
   sign-in code each password sign-in waits for: `overmind start 2>&1 | tee stack.log`), including the
@@ -1650,7 +1652,10 @@ the `act` kind refuses it by its class, and no role the release ships deletes a 
   the three kinds of impersonation and their masks, the feature flag's flip with a second server process built
   from the tree on `LODESTAR_SECOND_PORT` (default 8091), and the three-minute wait for
   the overdue flip (`LODESTAR_SKIP_FLIP=1` to skip). Export the `.envrc` variables before
-  running it.
+  running it. CI runs it whole, the wait included, in the job `lodestar go (the
+  walkthrough)` (`.github/workflows/ci.yml`), against the Procfile's spanner, firestore and
+  server lines, on a pull request that is ready for review and touches Lodestar or Go; when
+  one of its checks fails, so does the required check `lodestar go`.
 
 ## Regen discipline
 

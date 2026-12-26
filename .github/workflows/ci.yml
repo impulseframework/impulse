@@ -303,9 +303,10 @@ jobs:
     # released.
     #
     # The work is jobs side by side, so none waits for another's emulator: this one runs
-    # the integration suite, the longest package by far, and lodestar-go-rest everything
-    # else. The required check is the lodestar-go job below them, which reports
-    # under the one name `lodestar go` what they came to.
+    # the integration suite, the longest package by far, lodestar-go-walkthrough the
+    # walkthrough against a served stack, and lodestar-go-rest everything else. The
+    # required check is the lodestar-go job below them, which reports under the one name
+    # `lodestar go` what they came to.
     #
     # The suite is built with the session library's skipAuth tag, which simulates the
     # directories the portal's and the console's people sign in through: the served suites
@@ -441,6 +442,13 @@ jobs:
           go build -o "$RUNNER_TEMP/impulse" ./cmd/impulse
           cd lodestar
           "$RUNNER_TEMP/impulse" check
+      - name: Compile Lodestar as the walkthrough's job builds it (skipAuth, without the race detector), into the entry saved below
+        # The entry this job saves is the one lodestar-go-walkthrough restores, so it holds
+        # that job's build too. On the save's own condition: a run that saves nothing
+        # compiles nothing more.
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || !startsWith(steps.go-cache.outputs.cache-matched-key, format('lodestar-go-{0}-{1}-', runner.os, hashFiles('lodestar/go.sum')))) }}
+        working-directory: lodestar
+        run: go build -tags skipAuth ./...
       - name: Save the Go caches
         # Always on master; on a pull request only when no entry for this go.sum was found.
         # A failed test still saves what compiled; a canceled run saves nothing.
@@ -451,6 +459,138 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
+  lodestar-go-walkthrough:
+    # Lodestar's walkthrough (lodestar/walkthrough.sh): every persona's proof by curl through
+    # real sessions against the served stack, the proof the README gives by hand. It is a
+    # job of its own beside the integration suite's and lodestar-go-rest, so it waits for
+    # none of them and none waits for it, and the lodestar-go job below reports it with them
+    # under the required check.
+    #
+    # The stack is the Procfile's own spanner, firestore and server lines, run as they stand,
+    # so each emulator's version and the server's start stay written there alone: the two
+    # emulators in containers, under the podman the runner's image carries, then the
+    # bootstrap and the server under skipAuth, which simulates the directories the
+    # walkthrough signs in through. The Firestore emulator is not optional: without it the
+    # walkthrough skips its live pages and its second server process, and would pass with
+    # those checks left out. No browser app is built: the walkthrough speaks to the
+    # server's port alone, and builds and starts its second server process itself, from this
+    # tree, on port 8091. The whole walkthrough runs, its last block included, which waits
+    # for a mission seeded to come due three minutes after the bootstrap.
+    name: lodestar go (the walkthrough)
+    needs: changes
+    # Where the integration suite's jobs do their work: on a pull request that is ready and
+    # touches Lodestar or Go, and when the changes job could not say. Not on a draft, and
+    # not on master's push, which runs no test.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') && (needs.changes.result != 'success' || needs.changes.outputs.lodestar-go == 'run') }}
+    # The larger runner, as the integration suite's: most of the job is Go compiling what the
+    # pull request changed, and then the walkthrough's three minutes. The standard runner
+    # while the variable is unset.
+    runs-on: ${{ vars.CI_LARGE_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: lodestar/go.mod
+          cache: false
+      - name: Restore the Go caches
+        # The entry lodestar-go-rest saves, which holds this job's build: restored and never
+        # saved, as the integration suite's jobs do.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: lodestar-go-${{ runner.os }}-${{ hashFiles('lodestar/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            lodestar-go-${{ runner.os }}-${{ hashFiles('lodestar/go.sum') }}-
+            lodestar-go-${{ runner.os }}-
+      - name: Start the stack, the Procfile's spanner, firestore and server lines (the emulators in containers, then the bootstrap and the server under skipAuth)
+        working-directory: lodestar
+        env:
+          # Each line's output, in <line>.log; the server's is the file the walkthrough reads.
+          STACK: ${{ runner.temp }}/stack
+        run: |
+          # The variables of .envrc.template, exported as a developer's .envrc exports them.
+          # The walkthrough's step sources the file again, which reads back the keys this
+          # first source writes.
+          # shellcheck disable=SC1091
+          source .envrc.template
+          mkdir -p "$STACK"
+          # start <line>: the Procfile's line of that name, as it stands, in the background.
+          start() {
+            local cmd
+            cmd=$(sed -n "s/^$1: //p" Procfile)
+            if [ -z "$cmd" ]; then
+              echo "::error::the Procfile has no $1 line"
+              exit 1
+            fi
+            echo "$1: $cmd"
+            bash -c "$cmd" > "$STACK/$1.log" 2>&1 &
+            echo "$!" > "$STACK/$1.pid"
+          }
+          # await <seconds> <what> <command...>: the command again every half second until
+          # it passes. It fails the step when the seconds have passed, or as soon as a line
+          # this step started has ended. The output of each line is printed by the last step.
+          await() {
+            local limit=$1 what=$2 began=$SECONDS pidfile
+            shift 2
+            until "$@"; do
+              for pidfile in "$STACK"/*.pid; do
+                if ! kill -0 "$(cat "$pidfile")" 2> /dev/null; then
+                  echo "::error::the Procfile's $(basename "$pidfile" .pid) line ended before $what answered"
+                  exit 1
+                fi
+              done
+              if [ $((SECONDS - began)) -ge "$limit" ]; then
+                echo "::error::$what did not answer within $limit seconds"
+                exit 1
+              fi
+              sleep 0.5
+            done
+            echo "$what answered after $((SECONDS - began)) seconds"
+          }
+          # listens <port>: whether a connection to the port on this host is accepted.
+          listens() {
+            (echo > "/dev/tcp/127.0.0.1/$1") > /dev/null 2>&1
+          }
+          # The emulators first, each awaited by the answer the server line waits for (the
+          # Firestore emulator by its HTTP answer). Each line's first start pulls its image,
+          # which may take longer than the server line's own waits allow, so the server line
+          # starts once both answer, and its waits then pass at once.
+          start spanner
+          start firestore
+          await 600 "the Spanner emulator" listens "$SPANNER_EMULATOR_PORT"
+          await 600 "the Firestore emulator" curl -sf -o /dev/null "http://127.0.0.1:$FIRESTORE_EMULATOR_PORT/"
+          # The bootstrap and then the server, each compiled first: from the restored build
+          # cache what the pull request changed, and everything when no entry was found.
+          start server
+          await 900 "the server" listens "$PORT"
+      - name: Run the walkthrough, every check, the three-minute wait for the overdue flip included
+        working-directory: lodestar
+        env:
+          # The server's output, where the walkthrough reads each mailed sign-in code: in
+          # development the mail is the log.
+          LODESTAR_LOG: ${{ runner.temp }}/stack/server.log
+        run: |
+          # shellcheck disable=SC1091
+          source .envrc.template
+          ./walkthrough.sh
+      - name: The stack's output, each line's (a step above failed)
+        # The walkthrough's FAIL lines are in its step's log above; the server's output is
+        # here, and each emulator's.
+        if: ${{ failure() }}
+        env:
+          STACK: ${{ runner.temp }}/stack
+        run: |
+          for line in server spanner firestore; do
+            if [ -f "$STACK/$line.log" ]; then
+              echo "::group::the Procfile's $line line: its output"
+              cat "$STACK/$line.log"
+              echo "::endgroup::"
+            else
+              echo "the Procfile's $line line was not started"
+            fi
+          done
   lodestar-go-lint:
     # Lodestar's Go is linted as the framework's is: the golangci-lint golang-ci installs,
     # over the whole of Lodestar's module, once under each of the three tag sets golang-ci's
@@ -538,10 +678,11 @@ jobs:
   lodestar-go:
     # The required check of Lodestar's Go jobs: it passes when each of them passed, skipped
     # its steps or was skipped (a pull request that touches nothing of theirs, or a
-    # draft), and fails when any failed or was canceled. It runs whatever became of them, so a run
-    # canceled by hand never reads as a pass.
+    # draft; for the walkthrough, master's push too), and fails when any failed or was
+    # canceled. It runs whatever became of them, so a run canceled by hand never reads as a
+    # pass.
     name: lodestar go
-    needs: [lodestar-go-integration, lodestar-go-rest, lodestar-go-lint]
+    needs: [lodestar-go-integration, lodestar-go-rest, lodestar-go-walkthrough, lodestar-go-lint]
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
     runs-on: ubuntu-latest
     steps:
@@ -549,12 +690,14 @@ jobs:
         env:
           INTEGRATION: ${{ needs.lodestar-go-integration.result }}
           REST: ${{ needs.lodestar-go-rest.result }}
+          WALKTHROUGH: ${{ needs.lodestar-go-walkthrough.result }}
           LINT: ${{ needs.lodestar-go-lint.result }}
         run: |
           echo "the integration suite, every part: $INTEGRATION"
           echo "build, vet, the other suites, impulse check: $REST"
+          echo "the walkthrough: $WALKTHROUGH"
           echo "golangci-lint, all three tag sets: $LINT"
-          for result in "$INTEGRATION" "$REST" "$LINT"; do
+          for result in "$INTEGRATION" "$REST" "$WALKTHROUGH" "$LINT"; do
             case "$result" in
               success | skipped) ;;
               *) exit 1 ;;
