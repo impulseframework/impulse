@@ -1074,9 +1074,9 @@ sign-up in an application that holds a person to one tenant, by a person who is 
 through an organization's directory, that directory becomes the tenant's own, in the same
 step. A person whose organization's directory is already another tenant's makes no second
 tenant: they are refused, and told to ask that tenant's administrator for an invitation.
-A person who is signed in with a password makes a tenant with no directory, and an
-administrator of the tenant can set one later, as
-[A tenant's directory](#a-tenants-directory) describes.
+A person who is signed in with a password, or through the persona sign-in of the test
+environments, makes a tenant with no directory, and an administrator of the tenant can
+set one later, as [A tenant's directory](#a-tenants-directory) describes.
 
 In an application whose tenants have no directories, the person makes the tenant however
 they signed in, and nothing is taken from the sign-in.
@@ -1145,6 +1145,16 @@ directory with no statement.
 The directory is a Google Workspace, a Microsoft Entra tenant, or an organization's
 identity provider that the application registers with the `oidc` method. A personal
 account belongs to no organization, so it is never a tenant's directory.
+
+The persona sign-in of the test environments is no organization's directory either. Its
+registration declares seeded users (`oidc.Config.SeededUsers`): the provider is one the
+deployment runs for the accounts it seeds. So a tenant made by a person who signed in
+through it, from a staff invitation or by sign-up, is made with no directory, as one made
+with a password is, and an invitation for a tenant that is directory only is refused to
+such a sign-in, as to a password. A tenant has the persona provider as its directory on
+purpose: where a seed writes the row, or where an administrator of the tenant, signed in
+through it, takes it on the tenant's Sign-in page. Any registration that declares seeded
+users is treated the same way, under whatever name.
 
 ### What a tenant's administrator sets
 

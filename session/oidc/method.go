@@ -62,10 +62,15 @@ type Config struct {
 	// ahead who has never signed in is linked on the name only through the directory of
 	// the one tenant they belong to, or with their own invitation; under this
 	// declaration such a user is linked on the name alone. Never set it for an
-	// organization's directory, whose names are the organization's to assert. Such a
-	// provider is in an environment only where the deployment names its issuer, so its
-	// registration is made where Issuer is set and left unregistered where it is empty,
-	// whatever its ClientID (see SignIn).
+	// organization's directory, whose names are the organization's to assert. Nor is
+	// the provider one: a tenant founded by a person who signed in through it, from a
+	// staff invitation or by sign-up, is made with no directory, as one founded with a
+	// password is, and an invitation for a tenant entered through its directory only is
+	// refused to such a sign-in. A tenant has the provider as its directory where a seed
+	// writes the row or its administrator takes it on the tenant's Sign-in page.
+	// Such a provider is in an environment only where the deployment names its issuer,
+	// so its registration is made where Issuer is set and left unregistered where it is
+	// empty, whatever its ClientID (see SignIn).
 	SeededUsers bool
 	// LoginURL is where refused and pending sign-ins are sent. (default: /login)
 	LoginURL string

@@ -3,7 +3,8 @@
 // The invitation that makes a tenant through the real handlers on both backends: what
 // the invitation page is told, the acceptance hook handed the tenant's details and how
 // the person signed in, and a tenant entered through its directory only accepted by
-// nothing but a sign-in through an organization's directory.
+// nothing but a sign-in through an organization's directory, which a registration that
+// declares seeded users (the persona provider of the test environments) is not.
 
 package e2e
 
@@ -24,6 +25,7 @@ import (
 	"github.com/impulseframework/impulse/session/google"
 	"github.com/impulseframework/impulse/session/internal/oidctest"
 	"github.com/impulseframework/impulse/session/mail"
+	"github.com/impulseframework/impulse/session/oidc"
 	"github.com/impulseframework/impulse/session/sessioninfo"
 	"github.com/impulseframework/impulse/session/sessionstorage"
 	"github.com/impulseframework/impulse/session/signin"
@@ -39,11 +41,13 @@ const takenDirectory = "Riverside High"
 
 // tenantInvitationApp is an application whose staff bring an organization in by
 // inviting one person: the password method beside a Google registration that admits
-// the Lakeside Workspace and, as nobody's organization, any other Google account. Its
-// acceptance hook keeps what it was handed.
+// the Lakeside Workspace and, as nobody's organization, any other Google account, and a
+// persona provider of the deployment's own, an OpenID Connect registration that declares
+// seeded users. Its acceptance hook keeps what it was handed.
 type tenantInvitationApp[Tx any] struct {
 	*authApp[Tx]
-	google *oidctest.FakeIDP
+	google  *oidctest.FakeIDP
+	persona *oidctest.FakeIDP
 	// store is the Auth's store, where a scenario reads what the library counted.
 	store *sessionstorage.Auth[Tx]
 
@@ -58,13 +62,14 @@ func newTenantInvitationApp[Tx any](ctx context.Context, t *testing.T, be backen
 	h := &hooks[Tx]{rows: be.rows}
 	db, store := be.newStore(ctx, t)
 	googleIDP := oidctest.NewFakeIDP(t, "google-client")
+	personaIDP := oidctest.NewFakeIDP(t, "persona-client")
 	recorder := &mail.Recorder{}
 	auth, err := session.NewAuth[appSessionData, appUserData](withCustomData(t, store, h), cookieKey, session.NoSuperAdministrators(),
 		session.MailSettings{Sender: recorder, Application: "Lakeside", LoginURL: "https://app.example/login"})
 	if err != nil {
 		t.Fatalf("session.NewAuth() error = %v", err)
 	}
-	a := &tenantInvitationApp[Tx]{google: googleIDP, store: store}
+	a := &tenantInvitationApp[Tx]{google: googleIDP, persona: personaIDP, store: store}
 	auth.SetSignInPolicy(h.signInPolicy)
 	auth.SetInvitationAccepted(a.accepted)
 	password := session.PasswordSignIn(auth)
@@ -79,6 +84,11 @@ func newTenantInvitationApp[Tx any](ctx context.Context, t *testing.T, be backen
 	})
 	google.IssuerURL = issuer
 	googleIssuerMu.Unlock()
+	// The deployment's persona provider: its names are the application's own.
+	persona := oidc.SignIn[Tx](auth, "persona", nil, &oidc.Config{
+		Issuer: personaIDP.Server.URL, ClientID: "persona-client", RedirectURL: "https://app.example/persona/callback", Connection: "persona",
+		RoleSync: signin.DisableRoleSync(), SeededUsers: true,
+	})
 
 	r := chi.NewRouter()
 	mountAuth(r, auth, func(r chi.Router) {
@@ -86,6 +96,8 @@ func newTenantInvitationApp[Tx any](ctx context.Context, t *testing.T, be backen
 		r.With(auth.ValidateXSRFToken).Post("/invitation/sign-up", auth.Invitation().SignUp())
 		r.Get("/google/login", workspace.Login())
 		r.Get("/google/callback", workspace.Callback())
+		r.Get("/persona/login", persona.Login())
+		r.Get("/persona/callback", persona.Callback())
 	})
 	server := httptest.NewTLSServer(r)
 	t.Cleanup(server.Close)
@@ -155,6 +167,15 @@ func (a *tenantInvitationApp[Tx]) googleSignIn(ctx context.Context, b *browser, 
 	return b.oidcSignIn(ctx, a.google, "/google", claims)
 }
 
+// personaSignIn runs a round trip through the persona provider in b, as the person whose
+// login is login and whose address is email, and returns where the callback sent the
+// browser.
+func (a *tenantInvitationApp[Tx]) personaSignIn(ctx context.Context, b *browser, login, email string) *url.URL {
+	b.t.Helper()
+
+	return b.oidcSignIn(ctx, a.persona, "/persona", map[string]any{"sub": "persona-" + login, "preferred_username": login, "email": email})
+}
+
 // personalGoogleClaims are the ID token claims of a verified Google account that is in
 // no Workspace: no hd claim.
 func personalGoogleClaims(sub, email string) map[string]any {
@@ -214,6 +235,10 @@ func runTenantInvitationSeams[Tx any](t *testing.T, be backend[Tx]) {
 		{
 			name: "the hook refusing to make the tenant ends the sign-in on its code, with nothing of the sign-in written and the invitation standing",
 			run:  seamTenantInvitationHookRefuses[Tx],
+		},
+		{
+			name: "through a registration that declares seeded users: a tenant entered through its directory only is refused with organization_account_required at the sign-in and by hand, nothing written and the invitation standing, and one anyone may enter is accepted both ways, the hook told the provider and that it brings no directory",
+			run:  seamTenantInvitationSeededUsers[Tx],
 		},
 	}
 	for _, tt := range tests {
@@ -423,5 +448,76 @@ func seamTenantInvitationHookRefuses[Tx any](ctx context.Context, t *testing.T, 
 	a.assertStanding(ctx, t, "after the acceptance by hand was refused", inv, open, forSam)
 	if handed := a.handed(); len(handed) != 0 {
 		t.Errorf("the hook kept %d invitations it refused, want none", len(handed))
+	}
+}
+
+// seamTenantInvitationSeededUsers is the scenario "through a registration that declares
+// seeded users".
+func seamTenantInvitationSeededUsers[Tx any](ctx context.Context, t *testing.T, be backend[Tx]) {
+	a := newTenantInvitationApp(ctx, t, be)
+
+	// A new person through the persona provider, at a link that founds a tenant entered
+	// through its directory only: refused before an account is made.
+	only := a.inviteTenant(ctx, t, "pat@lakeside.edu", "Lakeside High", true)
+	pat := a.browser(t)
+	pat.prime(ctx)
+	a.openInvitation(ctx, t, pat)
+	assertRedirect(t, a.personaSignIn(ctx, pat, "pat", "pat@lakeside.edu"), "/login", url.Values{"code": {"organization_account_required"}})
+	a.assertNoRow(ctx, t, pat, "pat")
+	a.assertStanding(ctx, t, "after the refused sign-in", only)
+	if handed := a.handed(); len(handed) != 0 {
+		t.Errorf("the hook was handed %d invitations by the refused sign-in, want none", len(handed))
+	}
+
+	// The same at a link that founds a tenant anyone may enter: accepted, the hook told
+	// the provider and that its registration declares seeded users.
+	a.inviteTenant(ctx, t, "lee@lakeside.edu", "Lakeside High", false)
+	lee := a.browser(t)
+	lee.prime(ctx)
+	a.openInvitation(ctx, t, lee)
+	assertRedirect(t, a.personaSignIn(ctx, lee, "lee", "lee@lakeside.edu"), "/home", url.Values{})
+	signedInAs(ctx, t, lee, "lee")
+	a.assertStanding(ctx, t, "after the acceptance at the sign-in", only)
+	handed := a.handed()
+	if len(handed) != 1 {
+		t.Fatalf("the hook was handed %d invitations, want the one accepted", len(handed))
+	}
+	if handed[0].SignInMethod != sessioninfo.MethodOIDC || handed[0].SignInConnection != "persona" || !handed[0].SignInSeededUsers {
+		t.Errorf("the hook was told the person signed in through %q %q (seeded users %v), want oidc persona, declaring seeded users",
+			handed[0].SignInMethod, handed[0].SignInConnection, handed[0].SignInSeededUsers)
+	}
+
+	// A person of the cast with an account, signed in through the persona provider,
+	// accepts by hand: refused the tenant entered through its directory only, in words,
+	// and accepts the one anyone may enter, the hook told the same.
+	kim := a.createUser(ctx, t, "kim")
+	a.confirmedAddress(ctx, t, kim, "kim@lakeside.edu")
+	kb := a.browser(t)
+	kb.prime(ctx)
+	assertRedirect(t, a.personaSignIn(ctx, kb, "kim", "kim@lakeside.edu"), "/home", url.Values{})
+	signedInAs(ctx, t, kb, "kim")
+	forKim := a.inviteTenant(ctx, t, "kim@lakeside.edu", "Lakeside High", true)
+	a.openInvitation(ctx, t, kb)
+	var refused struct {
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(kb.expect(ctx, http.StatusForbidden, http.MethodPost, "/invitation/accept", nil, kb.xsrfToken()), &refused); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if refused.Message != organizationAccountSentence {
+		t.Errorf("the refused acceptance by hand says %q, want what to sign in with", refused.Message)
+	}
+	a.assertStanding(ctx, t, "after the refused acceptance by hand", only, forKim)
+	a.inviteTenant(ctx, t, "kim@lakeside.edu", "Lakeside High", false)
+	a.openInvitation(ctx, t, kb)
+	kb.expect(ctx, http.StatusOK, http.MethodPost, "/invitation/accept", nil, kb.xsrfToken())
+	a.assertStanding(ctx, t, "after the acceptance by hand", only, forKim)
+	handed = a.handed()
+	if len(handed) != 2 {
+		t.Fatalf("the hook was handed %d invitations, want the two accepted", len(handed))
+	}
+	if handed[1].Email != "kim@lakeside.edu" || handed[1].SignInMethod != sessioninfo.MethodOIDC || handed[1].SignInConnection != "persona" || !handed[1].SignInSeededUsers {
+		t.Errorf("the hook was handed the invitation to %s, signed in through %q %q (seeded users %v); want kim's, through oidc persona, declaring seeded users",
+			handed[1].Email, handed[1].SignInMethod, handed[1].SignInConnection, handed[1].SignInSeededUsers)
 	}
 }

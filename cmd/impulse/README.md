@@ -2117,7 +2117,13 @@ account seeded under that login, on the login alone, since the declaration takes
 provider's names for the application's own. A seeded account has no password and has
 never signed in, so without the declaration an application whose tenants have
 directories links it only through the directory of the one tenant it belongs to, or
-with its own invitation, and a persona may hold its roles in every tenant, in several or in none. The method takes no `--slot`. Its settings are
+with its own invitation, and a persona may hold its roles in every tenant, in several or in none.
+The declaration also says the provider is no organization's directory: a tenant a
+persona founds, from a staff invitation or by sign-up, is made with no directory, as one
+founded with a password is, and an invitation for a tenant entered through its directory
+only is refused to a persona. A tenant has the persona provider as its directory where
+a seed writes the row or its administrator takes it on the tenant's Sign-in page.
+The method takes no `--slot`. Its settings are
 `APP_<AUTH>_<REGISTRATION>_ISSUER`, `_CLIENT_ID` and `_REDIRECT_URL`, and the
 session library registers nothing for the registration when the issuer is empty
 (`oidc.SignIn`, for a registration that declares seeded users), so the method is

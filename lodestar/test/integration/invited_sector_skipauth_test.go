@@ -574,3 +574,56 @@ func TestInvitedSector(t *testing.T) {
 		t.Errorf("the person holds %v once the next invitation is accepted, want %v", got, want)
 	}
 }
+
+// TestInvitedSector_throughPersonaTakesNoDirectory proves that a sector founded by a person
+// who signed in through Persona takes no directory, as one founded with a password takes
+// none: the persona registration declares seeded users, so the provider is no
+// organization's directory. A new person named on the persona page by the invited
+// address founds Glade, and Glade has no directory. A founding that took the provider was
+// refused there (organization_has_tenant): a directory belongs to one sector, and Bastion
+// has this one. A second person founds Hollow the same way. Bastion, which the seed gave
+// the persona provider as its directory, keeps it, and still manages the account of a
+// person who signs in through it.
+func TestInvitedSector_throughPersonaTakesNoDirectory(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s := newServed(ctx, t)
+	governor := newBrowser(t, s, consoleAPI)
+	governor.signIn(ctx, "governor")
+
+	for _, founding := range []struct{ sector, founder string }{{"Glade", "glade-founder@example.com"}, {"Hollow", "hollow-founder@example.com"}} {
+		status, body, _ := inviteSector(ctx, t, governor, map[string]any{"email": founding.founder, "sectorName": founding.sector, "sectorRegion": "Near frontier", "sectorEstablished": "2226-12-01"})
+		assertStatus(t, status, http.StatusOK, body)
+		_, token := lastMailTo(t, s, founding.founder, "invitation")
+		b := newBrowser(t, s, consoleAPI)
+		openInvitation(ctx, t, b, token)
+		if status, location := b.DirectoryRoundTrip(ctx, crew.PersonaRegistration, founding.founder, consolePage); status != http.StatusFound || location != consolePage {
+			t.Fatalf("%s founds %s through Persona: status %d to %q, want %d to %q", founding.founder, founding.sector, status, location, http.StatusFound, consolePage)
+		}
+		made := sectorNamed(ctx, t, governor, founding.sector)
+		if made == nil {
+			t.Fatalf("no sector %s after its founder signed in through Persona", founding.sector)
+		}
+		id := cell[string](t, made, "id")
+		if got := b.domains(ctx); !slices.Equal(got, []string{id}) {
+			t.Errorf("%s's sectors after the founding = %v, want %v", founding.founder, got, []string{id})
+		}
+		if rows := directories(ctx, t, governor, id); len(rows) != 0 {
+			t.Errorf("%s's directory = %+v, want none: the persona provider is no organization's directory", founding.sector, rows)
+		}
+	}
+
+	rows := directories(ctx, t, governor, bastion)
+	if len(rows) != 1 || rows[0].Method != "oidc" || rows[0].Connection != crew.PersonaRegistration {
+		t.Errorf("Bastion's directory = %+v, want the persona provider the seed gave it", rows)
+	}
+	surveyor := newBrowser(t, s, consoleAPI)
+	surveyor.signInAsPersona(ctx, "surveyor")
+	status, body := governor.Do(ctx, http.MethodGet, sectorPath(bastion, sectorPeoplePath+"/"+crewAccountID(ctx, t, governor, "surveyor")), nil)
+	assertStatus(t, status, http.StatusOK, body)
+	var row map[string]any
+	if err := json.Unmarshal(body, &row); err != nil || row["managedHere"] != true {
+		t.Errorf("Bastion's row of the surveyor after her Persona sign-in = %s (%v), want managedHere: Bastion still manages the people who come through its directory", body, err)
+	}
+}

@@ -778,7 +778,9 @@ lakeside.edu", "anyone with a Google account"), for the page where an administra
 makes the choice and the warning they confirm. A method that synchronizes roles from
 its directory has no choice to make (`RegisteredMethod.SyncsRoles`), and neither has a
 registration that carries an account rule of its own (`RegisteredMethod.OwnRule`): the
-application's code decides who signs in through it.
+application's code decides who signs in through it. `RegisteredMethod.SeededUsers` says
+the registration declares seeded users (`signin.Registration.SeededUsers`, the persona
+sign-in of the test environments), whose sign-in brings no organization's directory.
 
 The administrator who opens a method confirms a sentence that names whom it admits, and
 the row keeps that audience (`OpenedFor`). The row opens the method only while the
@@ -2729,7 +2731,10 @@ one it sends.
   The hook is told how the person signed in: the invitation it is handed carries
   `SignInMethod` and `SignInConnection`, the method and connection of the sign-in that
   carries the invitation, and of the session's first auth event for an acceptance by
-  hand (empty for a session that records no events).
+  hand (empty for a session that records no events), and `SignInSeededUsers`, which says
+  the sign-in came through a registration that declares seeded users: at a sign-in the
+  registration's own declaration, by hand whether a registration that takes the method
+  and the connection declares them, whether or not the login page offers it.
 - **Where the application opens afterwards**: a person who accepts an invitation into a
   tenant came for that tenant, so the application opens in it, whatever other tenants
   the person holds a seat in and wherever they last worked. A person whose invitation
@@ -2774,7 +2779,11 @@ one it sends.
   at all. `signin.Directory{Method: inv.SignInMethod, Connection:
   inv.SignInConnection}.Organization()` says whether the person came through an
   organization's directory (a Google Workspace, a Microsoft Entra tenant), which the
-  hook may then write as the tenant's own. A hook that will not make the tenant answers
+  hook may then write as the tenant's own, unless `SignInSeededUsers` says the sign-in
+  came through a registration that declares seeded users (`oidc.Config.SeededUsers`, the
+  persona sign-in of the test environments): its provider is no organization's
+  directory whatever its method, and the generated user management makes the tenant
+  with no directory, as for a password. A hook that will not make the tenant answers
   a `sessioninfo.LoginRefusal` with a code of its own: the sign-in ends on that code,
   nothing is written and the invitation stands. `sessioninfo.RefusedOrganizationHasTenant`
   (`organization_has_tenant`) is the code for an organization whose directory another
@@ -2790,14 +2799,16 @@ one it sends.
   `DirectoryOnly` says the tenant is entered through its organization's directory
   alone, and the library holds the acceptance to it. A sign-in that carries such an
   invitation with a password, with a personal account (a Google account in no
-  Workspace, a Microsoft personal account) or through anything else that is no
-  organization's directory is refused (`organization_account_required`) before
+  Workspace, a Microsoft personal account), through a registration that declares
+  seeded users or through anything else that is no organization's directory is
+  refused (`organization_account_required`) before
   anything is read or written: no account is made, and the invitation stands for the
   sign-in with the organization's account. `Invitation().Open()` answers
   `directoryOnly` true and `signUp` false for it, so the page offers the directory
   buttons and no account with a password; `Invitation().SignUp()` refuses it with the
   same code before any account is created; and `Invitation().Accept()` answers a
-  session that was not established through an organization's directory 403 with the
+  session that was not established through an organization's directory, or was
+  established through a registration that declares seeded users, 403 with the
   sentence, the invitation standing.
 - **A dead invitation** (used, revoked or expired) is skipped by a sign-in the person
   was admitted to anyway, which goes on without a grant, and refuses one the invitation
@@ -3831,7 +3842,7 @@ table is the wire contract:
 | `codes_spent` | `RefusedCodesSpent` | Auth: a sign-in code asked for, or entered, for an account's own code (the one mailed to the address the account holds, or, where it holds none, to the address Google vouched for in that sign-in), once twenty-five wrong codes were entered for the account. The count is the account's, across every sign-in that waited on the account's own code; no other account's codes are in it, and no time resets it. Nothing more is mailed to the account from this step and no code is compared. The right code resets the count while it is not spent; after that a password chosen at a reset link does, or an administrator who clears the count's row (see "The second factor"). |
 | `invitation_not_open` | `RefusedInvitationNotOpen` | Auth: a sign-in code mailed for an invitation, entered in a browser that carries no invitation or another one. The code is not compared, nothing is written, and it takes its place in the invitation's count. The person opens the invitation's link again and enters the code. |
 | `invitation_address` | `RefusedInvitationAddress` | Auth: a sign-in or an acceptance by hand carried an invitation mailed to another address than the one it answers for (the one the method verified, or the account's own); refused before anything is read or written, the invitation left standing. A sign-in through an identity that asserts no address, or one its method did not verify, which accepts by a mailed code, is refused with it once the accounts are read and before anything is written: the account it is linked to, or would be linked to, is not the one that holds the invited address. An account that names itself and has not confirmed the invited address is not refused at a sign-in, which waits for the code mailed to the invited address; its acceptance by hand, where nothing can wait, is refused with this code and a sentence that says to sign in again from the invitation's link. The login page names the invited address and asks for a sign-in with that account. |
-| `organization_account_required` | `RefusedOrganizationAccountRequired` | Auth: a sign-in, a sign-up with a password or an acceptance by hand carried an invitation that makes a tenant entered through its directory only, and came through no organization's directory (a password, a personal account, a session established any other way); refused before anything is read or written, no account made and the invitation left standing. The login page asks for a sign-in with the organization's account. |
+| `organization_account_required` | `RefusedOrganizationAccountRequired` | Auth: a sign-in, a sign-up with a password or an acceptance by hand carried an invitation that makes a tenant entered through its directory only, and came through no organization's directory (a password, a personal account, a registration that declares seeded users, a session established any other way); refused before anything is read or written, no account made and the invitation left standing. The login page asks for a sign-in with the organization's account. |
 | `guest_account` | `RefusedGuestAccount` | Auth: the identity is a guest of its directory (an Entra B2B guest), which the standard account rule refuses. |
 | `policy_denied` | `RefusedByPolicy` | Auth: the sign-in policy denied the sign-in (its own code wins when it sets one). |
 | `user_disabled` | `RefusedUserDisabled` | Auth: the sign-in resolved to a disabled user. |

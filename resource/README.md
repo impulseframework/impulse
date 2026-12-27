@@ -3867,7 +3867,10 @@ what tells it to offer nothing. A write that sets a directory in code, from a si
 takes one step: the generated `Set<Record>Directory(ctx, txn, tenant, directory)`, which
 asks the rules and buffers the row through the record's create patch, so its change
 event is written with it. In an application that holds a person to one tenant the
-create-your-tenant route calls it with the directory its creator came through, so a
+create-your-tenant route calls it with the directory its creator came through
+(`<Auth>Identity().CreatorDirectory`, over `identity.Manager.CreatorDirectory`: none for
+a password, a personal account, an impersonation or a registration that declares seeded
+users, as the persona sign-in does), so a
 creation from an organization that already has a tenant is refused with the sentence
 above and nothing is written, and the route's GET answers the same statement, said of the
 tenant being created, for the person to read and type under before they create; the maker of an invited tenant holds the directory the
@@ -5558,11 +5561,14 @@ the person's membership in the roles that administer a tenant
 organization's directory, that directory as the tenant's own with the starting role the
 invitation names. All of it commits or none does.
 
-- Accepted with a password, the tenant has no directory.
+- Accepted with a password, or through a registration that declares seeded users (the
+  persona sign-in of the test environments, which is no organization's directory), the
+  tenant has no directory.
 - An invitation that says directory only is accepted through an organization's
   directory alone. Its page offers no account with a password, and a sign-up with one,
-  or a sign-in with a personal account, is refused with what to sign in with
-  (`organization_account_required`); nothing is made and the invitation stands.
+  or a sign-in with a personal account or through the persona sign-in, is refused with
+  what to sign in with (`organization_account_required`); nothing is made and the
+  invitation stands.
   Accepted through a directory, the tenant is made directory only with that directory
   as its own: the one case in which a tenant is directory only from the start.
 - A directory belongs to one tenant, so the sign-in that would accept the invitation

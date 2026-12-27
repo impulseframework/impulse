@@ -179,6 +179,7 @@ var guardedMethods = map[string]subjectRule{
 	"Manager.SignInMethods":                   {none: reads},
 	"Manager.SessionMethodOpen":               {none: reads},
 	"Manager.OneTenantPerPerson":              {none: reads},
+	"Manager.CreatorDirectory":                {none: reads},
 	"Manager.SignInSettings":                  {none: reads},
 	"Manager.AuditRecords":                    {none: reads},
 	"Manager.SignUpRoles":                     {none: reads},

@@ -164,6 +164,9 @@ func Test_prepareIdentity_signUp(t *testing.T) {
 			"func (c *Client) SessionSignInMethodOpen(ctx context.Context, reader resource.ReadOnlyTransaction) (bool, error) {", "c.manager.SessionMethodOpen(ctx, reader)",
 			`return false, errors.Wrap(err, "identity.Manager.SessionMethodOpen()")`,
 			"func (c *Client) OneTenantPerPerson() bool {", "return c.manager.OneTenantPerPerson()",
+			// The directory a creator brings is the manager's answer, which knows the
+			// registrations that declare seeded users.
+			"func (c *Client) CreatorDirectory(ctx context.Context) (signin.Directory, bool) {", "return c.manager.CreatorDirectory(ctx)",
 			"opts = append(opts, identity.WithRoleGrants(grants{}))",
 		},
 	} {
@@ -173,7 +176,7 @@ func Test_prepareIdentity_signUp(t *testing.T) {
 	assertFileContains(t, "crewidentity/make_crew_invite_only.go", nil, []string{"@warning", "Warning("})
 	// The members' directory writes the roles: nobody signs up to a role of the
 	// application's choosing, so the client answers no hook and asks nothing.
-	assertFileContains(t, "membersidentity/client.go", nil, []string{"SignedUp", "AnySignInMethodOpen", "SessionSignInMethodOpen", "func (c *Client) OneTenantPerPerson()"})
+	assertFileContains(t, "membersidentity/client.go", nil, []string{"SignedUp", "AnySignInMethodOpen", "SessionSignInMethodOpen", "func (c *Client) OneTenantPerPerson()", "func (c *Client) CreatorDirectory("})
 	assertFileContains(t, "crewidentity/client.go", nil, []string{"AnySignInMethodOpen", "AnyMethodOpen"})
 }
 

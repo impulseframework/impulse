@@ -1219,7 +1219,9 @@ func Test_tenantRecord_deleteRequiresDisabled(t *testing.T) {
 // which holds it to the rules of a tenant's directory, when the session was established
 // through an organization's directory, under the id the create generated: the id itself
 // where the directories record's tenant column is an id, its text where the column is a
-// string. A creator who came by password or with a personal account sets none. The
+// string. The identity client answers that directory (CreatorDirectory), so a creator
+// who came by password, with a personal account or through a registration that declares
+// seeded users sets none, and the route reads no sign-in of its own. The
 // route's GET answers, where a creation by the session would set the directory, the
 // statement the person reads and types under before they create, said by the rules the
 // directories record's write paths ask. The directory set is recorded in the new
@@ -1332,16 +1334,13 @@ func Test_tenantCreationTemplate_declaration(t *testing.T) {
 				t.Fatalf("formatGoBytes() error = %v\n%s", err, out)
 			}
 			assertContains(t, "tenantCreationTemplate", string(out), []string{
-				`"github.com/impulseframework/impulse/session/sessioninfo"`,
 				"patch, err := resources.NewHarborCreatePatch()",
 				"id = patch.ID()",
-				`"github.com/impulseframework/impulse/session/signin"`,
 				// The creator's directory is set only where the application holds a person
-				// to one tenant: elsewhere a tenant made by sign-up takes none.
-				"if identityClient.OneTenantPerPerson() {\n\t\t\t\tif established, ok := sessioninfo.DataFromCtx(ctx).EstablishedBy(); ok {",
-				// A password and a personal account are no organization's directory:
-				// neither sets one.
-				"if directory := (signin.Directory{Method: established.Method, Connection: established.Connection}); directory.Organization() {",
+				// to one tenant: elsewhere a tenant made by sign-up takes none. The identity
+				// client answers it: a password, a personal account and a registration that
+				// declares seeded users bring none.
+				"if identityClient.OneTenantPerPerson() {\n\t\t\t\tif directory, ok := identityClient.CreatorDirectory(ctx); ok {",
 				tt.wantWritten,
 				`return errors.Wrap(err, "SetHarborDirectory()")`,
 				"byCreator := identity.ActingInSession(ctx)",
@@ -1354,7 +1353,7 @@ func Test_tenantCreationTemplate_declaration(t *testing.T) {
 				// a session signed in through an organization's directory.
 				"Warning *resource.Warning `json:\"warning,omitempty\"`",
 				"rules := NewHarborDirectoryRules()",
-				"if open && identityClient.OneTenantPerPerson() {\n\t\t\tif established, ok := sessioninfo.DataFromCtx(ctx).EstablishedBy(); ok {\n\t\t\t\tif directory := (signin.Directory{Method: established.Method, Connection: established.Connection}); directory.Organization() {\n\t\t\t\t\treturn httpio.NewEncoder(w).Ok(offer{Offered: true, Warning: rules.TakeDirectoryWarning(directory, true)})\n\t\t\t\t}\n\t\t\t}\n\t\t}",
+				"if open && identityClient.OneTenantPerPerson() {\n\t\t\tif directory, ok := identityClient.CreatorDirectory(ctx); ok {\n\t\t\t\treturn httpio.NewEncoder(w).Ok(offer{Offered: true, Warning: rules.TakeDirectoryWarning(directory, true)})\n\t\t\t}\n\t\t}",
 				"answer carries the statement the person reads and types under before they create\n// (resource.TenantDirectoryRules.TakeDirectoryWarning).",
 			}, []string{
 				"DirectoryOnly", "SetDirectoryOnly",
@@ -1367,6 +1366,9 @@ func Test_tenantCreationTemplate_declaration(t *testing.T) {
 				// The route writes no directory row of its own: the one step that holds a
 				// directory to its rules writes it.
 				"New" + tt.directories + "CreatePatch()", "ThroughDirectory()",
+				// Nor does it read how the session signed in: the identity client answers
+				// the directory the creator brings.
+				"EstablishedBy", "Organization()", `"github.com/impulseframework/impulse/session/sessioninfo"`, `"github.com/impulseframework/impulse/session/signin"`,
 			})
 
 			// The directory set is recorded right after it is written, in the row's

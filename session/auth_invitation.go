@@ -489,6 +489,7 @@ func (a *Auth[S, U, Tx]) invitationAccept() http.HandlerFunc {
 		// is held to it and the hook reads it.
 		if established, ok := sessioninfo.DataFromCtx(ctx).EstablishedBy(); ok {
 			inv.SignInMethod, inv.SignInConnection = established.Method, established.Connection
+			inv.SignInSeededUsers = a.seededThrough(established.Method, established.Connection)
 		}
 		if err := a.storage.AcceptInvitation(ctx, user.ID, user.Username, addressOf(user.Email), inv, a.acceptInvitation); err != nil {
 			// A dead invitation is nothing to carry any more. The hook's own error,

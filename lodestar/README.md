@@ -1225,7 +1225,16 @@ sector, the create-sector route sets the directory its creator came through with
 row, through the step every such write takes (`app.SetSectorDirectory`), and refuses a
 creator whose organization has a sector already; Lodestar's served suite builds such a
 stack to prove it. A sector an invitation makes gets its directory from the sign-in of
-the person invited, held to the same rules. The directory's row carries a default seat
+the person invited, held to the same rules. A person who came through the persona
+provider brings none, to a sector they found from an invitation or chart themselves: its
+registration declares seeded users (`oidc.Config.SeededUsers`), so the provider is the
+deployment's own and no organization's directory, and the sector starts with none, as
+one a password founds does. Bastion has the provider because the seed wrote its row, and
+keeps it. A sector's Sign-in page is unchanged: a marshal signed in through the provider
+takes it there on purpose, where no other sector has it
+(`TestInvitedSector_throughPersonaTakesNoDirectory`,
+`TestSelfServiceSector_throughPersonaTakesNoDirectory`). The directory's row carries a
+default seat
 (`SectorDirectory.DefaultSeat`, `@directoryDefaultSeat`): the role a person is given in
 the sector when they sign in through its directory and hold nothing in the sector, at
 every sign-in. A stranger the directory

@@ -645,6 +645,74 @@ func TestManager_SessionMethodOpen(t *testing.T) {
 	}
 }
 
+// TestManager_CreatorDirectory pins the directory a person who creates a tenant brings to
+// it, read from the session's first sign-in event: an organization's directory, and
+// none for a password, a personal account, a registration that declares seeded users
+// (the persona provider of the test environments), an impersonation, a session that
+// records no event and a context with no session. An organization's own provider
+// registered with the OpenID Connect method declares no seeded users, so its directory
+// is brought.
+func TestManager_CreatorDirectory(t *testing.T) {
+	t.Parallel()
+
+	methods := append(registeredMethods(),
+		session.RegisteredMethod{Name: "persona", Method: sessioninfo.MethodOIDC, Label: "Persona", Audience: signin.Audience{Organizations: []string{"Persona"}}, SeededUsers: true},
+		session.RegisteredMethod{Name: "harbor", Method: sessioninfo.MethodOIDC, Label: "Harbor", Audience: signin.Audience{Organizations: []string{"Harbor"}}},
+	)
+	through := map[string][]string{"persona": {"persona"}, "harbor": {"harbor"}}
+	tests := []struct {
+		name string
+		// events are the session's auth events, oldest first; noSession puts no session
+		// on the context.
+		events    []sessioninfo.AuthEvent
+		noSession bool
+		want      signin.Directory
+		wantOK    bool
+	}{
+		{
+			name:   "a Google Workspace",
+			events: []sessioninfo.AuthEvent{{Method: sessioninfo.MethodGoogle, Connection: "acme.example"}},
+			want:   signin.Directory{Method: sessioninfo.MethodGoogle, Connection: "acme.example"}, wantOK: true,
+		},
+		{
+			name:   "an organization's own provider, whose registration declares no seeded users",
+			events: []sessioninfo.AuthEvent{{Method: sessioninfo.MethodOIDC, Connection: "harbor"}},
+			want:   signin.Directory{Method: sessioninfo.MethodOIDC, Connection: "harbor"}, wantOK: true,
+		},
+		{
+			name:   "a registration that declares seeded users",
+			events: []sessioninfo.AuthEvent{{Method: sessioninfo.MethodOIDC, Connection: "persona"}},
+		},
+		{name: "a password", events: []sessioninfo.AuthEvent{{Method: sessioninfo.MethodPassword}}},
+		{name: "a personal Google account", events: []sessioninfo.AuthEvent{{Method: sessioninfo.MethodGoogle, Connection: signin.GoogleAnyAccountConnection}}},
+		{
+			name:   "an impersonation",
+			events: []sessioninfo.AuthEvent{{Method: sessioninfo.MethodImpersonation}, {Method: sessioninfo.MethodGoogle, Connection: "acme.example"}},
+		},
+		{name: "a session that records no event"},
+		{name: "no session on the context", noSession: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			m, err := New(managedAuth, &fakeStore{}, &fakeEngine{roles: engineRoles}, fakeSessions{methods: methods, through: through})
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+			ctx := t.Context()
+			if !tt.noSession {
+				ctx = context.WithValue(ctx, sessioninfo.CtxSessionInfo, &sessioninfo.SessionData{SessionInfo: &sessioninfo.SessionInfo{}, AuthEvents: tt.events})
+			}
+
+			got, ok := m.CreatorDirectory(ctx)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("CreatorDirectory() = %+v, %v; want %+v, %v", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
 // TestManager_OneTenantPerPerson pins that the manager says whether it was built to hold a
 // person to one tenant.
 func TestManager_OneTenantPerPerson(t *testing.T) {

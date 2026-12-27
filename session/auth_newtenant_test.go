@@ -14,6 +14,7 @@ import (
 	internalcookie "github.com/impulseframework/impulse/session/internal/cookie"
 	"github.com/impulseframework/impulse/session/internal/signinflow"
 	"github.com/impulseframework/impulse/session/mail"
+	"github.com/impulseframework/impulse/session/oidc"
 	"github.com/impulseframework/impulse/session/sessioninfo"
 	"github.com/impulseframework/impulse/session/sessionstorage"
 	"github.com/impulseframework/impulse/session/signin"
@@ -396,6 +397,9 @@ func authNewTenantAcceptEstablished(t *testing.T) {
 		events         []sessioninfo.AuthEvent
 		wantMethod     sessioninfo.AuthMethod
 		wantConnection string
+		// wantSeeded is the note that a registration that takes the session's method and
+		// connection declares seeded users.
+		wantSeeded bool
 	}{
 		{
 			name:       "a session through a Google Workspace, stepped up with a mailed code since: the Workspace",
@@ -410,17 +414,34 @@ func authNewTenantAcceptEstablished(t *testing.T) {
 		{
 			name: "a session that records no events: nothing, which is no organization's directory",
 		},
+		{
+			name:       "a session through a registration that declares seeded users: the provider, and the note that it brings no directory",
+			events:     []sessioninfo.AuthEvent{{Method: sessioninfo.MethodOIDC, Connection: "persona"}},
+			wantMethod: sessioninfo.MethodOIDC, wantConnection: "persona", wantSeeded: true,
+		},
+		{
+			name:       "a session through an organization's own provider, whose registration declares no seeded users: the provider, with no note",
+			events:     []sessioninfo.AuthEvent{{Method: sessioninfo.MethodOIDC, Connection: "sso"}},
+			wantMethod: sessioninfo.MethodOIDC, wantConnection: "sso",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			userID, sessionID := newIDs()
 			f, recorder, links := newMailFixture(t, gomock.NewController(t))
+			oidc.SignIn[mockTx](f.auth, "persona", nil, &oidc.Config{
+				RoleSync: signin.DisableRoleSync(), Issuer: "https://persona.example", Connection: "persona", ClientID: "client", RedirectURL: "https://app/persona/callback", SeededUsers: true,
+			})
+			oidc.SignIn[mockTx](f.auth, "sso", nil, &oidc.Config{
+				RoleSync: signin.DisableRoleSync(), Issuer: "https://id.acme.example", Connection: "sso", ClientID: "client", ClientSecret: "secret", RedirectURL: "https://app/sso/callback",
+			})
 			f.expectSessionThrough(sessionID, &sessionstorage.SessionUser{ID: userID, Username: "pat"}, tt.events...)
 			cookies, _ := tenantInvitation(t, f, recorder, links, true)
 			f.store.EXPECT().AcceptInvitation(gomock.Any(), userID, "pat", "", gomock.Any(), gomock.Any()).DoAndReturn(
 				func(_ context.Context, _ impulse.UUID, _, _ string, inv *sessioninfo.Invitation, _ signinflow.InvitationAcceptor[mockTx]) error {
-					if inv.SignInMethod != tt.wantMethod || inv.SignInConnection != tt.wantConnection {
-						t.Errorf("AcceptInvitation() told the session came through %q %q, want %q %q", inv.SignInMethod, inv.SignInConnection, tt.wantMethod, tt.wantConnection)
+					if inv.SignInMethod != tt.wantMethod || inv.SignInConnection != tt.wantConnection || inv.SignInSeededUsers != tt.wantSeeded {
+						t.Errorf("AcceptInvitation() told the session came through %q %q (seeded users %v), want %q %q (%v)",
+							inv.SignInMethod, inv.SignInConnection, inv.SignInSeededUsers, tt.wantMethod, tt.wantConnection, tt.wantSeeded)
 					}
 					if diff := cmp.Diff(lakesideHigh(true), inv.NewTenant); diff != "" {
 						t.Errorf("AcceptInvitation() given the invitation's tenant (-want +got):\n%s", diff)

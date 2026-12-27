@@ -84,6 +84,25 @@ func (a *Auth[S, U, Tx]) signsInThrough(method sessioninfo.AuthMethod, connectio
 	return names
 }
 
+// seededThrough reports whether a registration that takes an identity of method and
+// connection declares its provider's names the application's own
+// (signin.Registration.SeededUsers), over every registration, as directoryName walks
+// them, whether or not the login page offers it: a session established through such a
+// registration brings no organization's directory to an invitation it accepts by hand
+// (sessioninfo.Invitation.SignInSeededUsers). It reads nothing.
+func (a *Auth[S, U, Tx]) seededThrough(method sessioninfo.AuthMethod, connection string) bool {
+	for _, external := range a.registered().external {
+		if external.Name != method || !external.seededUsers {
+			continue
+		}
+		if external.AdmitsConnection == nil || external.AdmitsConnection(connection) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // SignsInThrough names the sign-in registrations of the login page that an identity of
 // method and connection (a link's Method and Connection) can sign its person in
 // through, and none for an identity that signs nobody in: see signsInThrough. The

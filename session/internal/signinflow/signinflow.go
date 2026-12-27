@@ -305,12 +305,13 @@ type Rules[Tx any] struct {
 // (Invitation.AddressProven; see acceptsByCode, resolveIn). A registration of accounts
 // the deployment seeds is mailed no code: the address its identity asserts is compared,
 // and a sign-in that asserts none is refused as one for another address is. The invitation is told how the
-// person signed in (Invitation.SignInMethod, SignInConnection: the identity's), which
-// the acceptor reads, and an invitation that makes a tenant entered through its
-// directory only
+// person signed in (Invitation.SignInMethod, SignInConnection: the identity's;
+// SignInSeededUsers: the registration's declaration), which the acceptor reads, and an
+// invitation that makes a tenant entered through its directory only
 // (Invitation.NewTenant) is accepted through an organization's directory alone: a
-// sign-in by password or with a personal account is refused before anything is read or
-// written (organization_account_required), the invitation left standing
+// sign-in by password, with a personal account or through a registration that declares
+// seeded users is refused before anything is read or written
+// (organization_account_required), the invitation left standing
 // (organizationAccountRefusal). Accepting it consumes the invitation and sets the
 // user's address from it when the user holds no verified address, in the resolution
 // transaction for an external identity (so a user the invitation provisioned and the
@@ -365,7 +366,7 @@ func SignIn[Tx any](
 	if stop := invitedAddressRefusal(req, rules.ConfirmAddress); stop != nil {
 		return stop
 	}
-	if stop := signedInThrough(req); stop != nil {
+	if stop := signedInThrough(req, rules.SeededUsers); stop != nil {
 		return stop
 	}
 	source, tenant := sessioninfo.UserNamed, ""
@@ -674,16 +675,17 @@ func acceptedByCode[Tx any](
 }
 
 // signedInThrough notes on the invitation the sign-in carries how the person signed in,
-// the method and the connection of the sign-in's identity, for the acceptance hook to
-// read, and holds the sign-in to what the invitation asks of it
+// the method and the connection of the sign-in's identity and whether its registration
+// declares seeded users (seeded, rules.SeededUsers), for the acceptance hook to read,
+// and holds the sign-in to what the invitation asks of it
 // (organizationAccountRefusal). Nothing is read or written. Nil when the sign-in
 // carries no invitation or the acceptance may go on.
-func signedInThrough(req *sessioninfo.NewSessionRequest) error {
+func signedInThrough(req *sessioninfo.NewSessionRequest, seeded bool) error {
 	inv := req.Invitation
 	if inv == nil {
 		return nil
 	}
-	inv.SignInMethod, inv.SignInConnection = req.Identity.Method, req.Identity.Connection
+	inv.SignInMethod, inv.SignInConnection, inv.SignInSeededUsers = req.Identity.Method, req.Identity.Connection, seeded
 
 	return organizationAccountRefusal(inv)
 }
@@ -692,17 +694,19 @@ func signedInThrough(req *sessioninfo.NewSessionRequest) error {
 // acceptance of an invitation that makes a tenant entered through its directory only
 // (NewTenant.DirectoryOnly) by a person who did not come through an organization's
 // directory: a password, a personal account (a Google account in no Workspace, a
-// Microsoft personal account) or a session the application started itself, read off
-// the invitation's SignInMethod and SignInConnection (signin.Directory.Organization).
-// The tenant's directory is the one its first administrator came through, and such a
-// tenant could be entered by nobody without one, so the acceptance waits for a sign-in
-// through the organization's directory. Nothing is read or written: no account and no
-// tenant is made, and the invitation stands. Nil when the acceptance may go on.
+// Microsoft personal account), a registration that declares seeded users (the persona
+// provider of the test environments) or a session the application started itself, read
+// off the invitation's SignInMethod, SignInConnection and SignInSeededUsers
+// (signin.Directory.Organization). The tenant's directory is the one its first
+// administrator came through, and such a tenant could be entered by nobody without one,
+// so the acceptance waits for a sign-in through the organization's directory. Nothing
+// is read or written: no account and no tenant is made, and the invitation stands. Nil
+// when the acceptance may go on.
 func organizationAccountRefusal(inv *sessioninfo.Invitation) error {
 	if inv.NewTenant == nil || !inv.NewTenant.DirectoryOnly {
 		return nil
 	}
-	if (signin.Directory{Method: inv.SignInMethod, Connection: inv.SignInConnection}).Organization() {
+	if !inv.SignInSeededUsers && (signin.Directory{Method: inv.SignInMethod, Connection: inv.SignInConnection}).Organization() {
 		return nil
 	}
 
@@ -1033,10 +1037,12 @@ func seatDeclared[Tx any](
 // whatever it is, with nothing written either: the invitation stands.
 //
 // The caller notes on inv how the person's session was established
-// (inv.SignInMethod, inv.SignInConnection: the session's first auth event), which
-// accept reads, and the acceptance is held to it: an invitation that makes a tenant
-// entered through its directory only is refused (organization_account_required) for a
-// session that came through no organization's directory, with nothing written
+// (inv.SignInMethod, inv.SignInConnection: the session's first auth event;
+// inv.SignInSeededUsers: whether a registration that takes it declares seeded users),
+// which accept reads, and the acceptance is held to it: an invitation that makes a
+// tenant entered through its directory only is refused (organization_account_required)
+// for a session that came through no organization's directory, or through a
+// registration that declares seeded users, with nothing written
 // (organizationAccountRefusal).
 func AcceptInvitation[Tx any](ctx context.Context, d Driver[Tx], userID impulse.UUID, username, email string, inv *sessioninfo.Invitation, accept InvitationAcceptor[Tx]) error {
 	inv.Accepted = false

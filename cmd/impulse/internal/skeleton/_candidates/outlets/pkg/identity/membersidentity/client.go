@@ -355,3 +355,12 @@ func (c *Client) SessionSignInMethodOpen(ctx context.Context, reader resource.Re
 func (c *Client) OneTenantPerPerson() bool {
 	return c.manager.OneTenantPerPerson()
 }
+
+// CreatorDirectory answers the organization's directory the person of the session
+// signed in through, which the generated create-your-tenant route sets on the new tenant
+// where a person belongs to one tenant: none for a password, a personal account and a
+// registration that declares seeded users, as the persona provider of the test
+// environments does (identity.Manager.CreatorDirectory).
+func (c *Client) CreatorDirectory(ctx context.Context) (signin.Directory, bool) {
+	return c.manager.CreatorDirectory(ctx)
+}

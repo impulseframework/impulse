@@ -2406,10 +2406,6 @@ import (
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/identity"
 	"github.com/impulseframework/impulse/logger"
-	{{- if .Directory }}
-	"github.com/impulseframework/impulse/session/sessioninfo"
-	"github.com/impulseframework/impulse/session/signin"
-	{{- end }}
 	"github.com/go-playground/errors/v5"
 )
 
@@ -2461,8 +2457,8 @@ var _ interface {
 // a creator who signed in through an organization's directory has it set on the new
 // {{ .RecordLower }} in the row's transaction (Set{{ .Record }}Directory), and a person whose
 // organization has a {{ .RecordLower }} already is refused (409) with nothing written. A
-// creator who signed in by password, or with a personal account, sets none in either
-// kind of application.
+// creator who signed in by password, with a personal account or through a registration
+// that declares seeded users sets none in either kind of application.
 {{- if .Directory.Recorder }}
 // The directory set is recorded in the new {{ .RecordLower }}, done by its creator, in the
 // audit log of the auth that records a {{ .RecordLower }}'s sign-in settings
@@ -2595,23 +2591,23 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ .HandlerFunc }}() http.Han
 			// holds a person to one tenant: the organization's directory the creator is
 			// signed in through, held to the rules of a {{ .RecordLower }}'s directory, so a
 			// directory another {{ .RecordLower }} has refuses the creation and nothing is
-			// written. None for a creator who came by password or with a personal account,
-			// which is no organization's directory. Elsewhere a {{ .RecordLower }} made by
-			// sign-up takes no directory: its administrator takes it afterwards.
+			// written. None for a creator who came by password, with a personal account or
+			// through a registration that declares seeded users, as the persona provider of
+			// the test environments does, which is no organization's directory
+			// ({{ .IdentityAccessor }}().CreatorDirectory). Elsewhere a {{ .RecordLower }} made
+			// by sign-up takes no directory: its administrator takes it afterwards.
 			if identityClient.OneTenantPerPerson() {
-				if established, ok := sessioninfo.DataFromCtx(ctx).EstablishedBy(); ok {
-					if directory := (signin.Directory{Method: established.Method, Connection: established.Connection}); directory.Organization() {
-						if err := Set{{ .Record }}Directory(ctx, txn, {{ .Directory.TenantValue }}, directory, eventSource); err != nil {
-							return errors.Wrap(err, "Set{{ .Record }}Directory()")
-						}
-						{{- if .Directory.Recorder }}
-						// The directory the {{ .RecordLower }} was made with is recorded in it, by its
-						// creator, as a take is: the first row of its sign-in settings.
-						if err := {{ .ReceiverName }}.{{ .Directory.Recorder }}().RecordTenantSignIn(byCreator, txn, domain, auditlog.ActDirectoryTaken, resource.DirectoryNameOrKind(directory{{ if .Directory.Namers }}, {{ .Directory.Namers }}{{ end }})); err != nil {
-							return errors.Wrap(err, "{{ .Directory.Recorder }}().RecordTenantSignIn()")
-						}
-						{{- end }}
+				if directory, ok := identityClient.CreatorDirectory(ctx); ok {
+					if err := Set{{ .Record }}Directory(ctx, txn, {{ .Directory.TenantValue }}, directory, eventSource); err != nil {
+						return errors.Wrap(err, "Set{{ .Record }}Directory()")
 					}
+					{{- if .Directory.Recorder }}
+					// The directory the {{ .RecordLower }} was made with is recorded in it, by its
+					// creator, as a take is: the first row of its sign-in settings.
+					if err := {{ .ReceiverName }}.{{ .Directory.Recorder }}().RecordTenantSignIn(byCreator, txn, domain, auditlog.ActDirectoryTaken, resource.DirectoryNameOrKind(directory{{ if .Directory.Namers }}, {{ .Directory.Namers }}{{ end }})); err != nil {
+						return errors.Wrap(err, "{{ .Directory.Recorder }}().RecordTenantSignIn()")
+					}
+					{{- end }}
 				}
 			}
 			{{- end }}
@@ -2718,13 +2714,12 @@ func ({{ .ReceiverName }} *{{ .ApplicationName }}) {{ .OfferedHandlerFunc }}() h
 		{{- if .Directory }}
 		// The statement, where the POST would set the directory on the new {{ .RecordLower }}:
 		// the creation is offered, the application holds a person to one tenant, and the
-		// session signed in through an organization's directory. The person reads it and
-		// types the phrase under it before they create; the POST checks no phrase.
+		// session signed in through an organization's directory
+		// ({{ .IdentityAccessor }}().CreatorDirectory). The person reads it and types the
+		// phrase under it before they create; the POST checks no phrase.
 		if open && identityClient.OneTenantPerPerson() {
-			if established, ok := sessioninfo.DataFromCtx(ctx).EstablishedBy(); ok {
-				if directory := (signin.Directory{Method: established.Method, Connection: established.Connection}); directory.Organization() {
-					return httpio.NewEncoder(w).Ok(offer{Offered: true, Warning: rules.TakeDirectoryWarning(directory, true)})
-				}
+			if directory, ok := identityClient.CreatorDirectory(ctx); ok {
+				return httpio.NewEncoder(w).Ok(offer{Offered: true, Warning: rules.TakeDirectoryWarning(directory, true)})
 			}
 		}
 		{{- end }}

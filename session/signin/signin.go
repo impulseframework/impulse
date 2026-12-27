@@ -70,7 +70,12 @@ type Registration[Tx any] struct {
 	// the provider as its directory and whatever the user holds. It is for the provider
 	// a deployment runs for the accounts it seeds, as the persona provider of the test
 	// environments is for the cast, and never for an organization's directory, whose
-	// names are the organization's to assert.
+	// names are the organization's to assert. Nor is the provider one: a tenant founded
+	// by a person who signed in through the registration is made with no directory, as
+	// one founded with a password is, and an invitation for a tenant entered through its
+	// directory only is refused to such a sign-in (sessioninfo.Invitation's
+	// SignInSeededUsers). A tenant has the provider as its directory where a seed writes
+	// the row or its administrator takes it on the tenant's Sign-in page.
 	SeededUsers bool
 	// Build builds the method over the registration's state cookie, which carries the
 	// browser's half of a round trip to the provider; the core names it for the
