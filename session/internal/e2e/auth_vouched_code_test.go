@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/auditlog"
 	"github.com/impulseframework/impulse/session"
 	"github.com/impulseframework/impulse/session/azure"
@@ -64,6 +65,10 @@ func runVouchedAddressSeams[Tx any](t *testing.T, be backend[Tx]) {
 			run:  seamVouchedAddressHeldElsewhere[Tx],
 		},
 		{
+			name: "while a first Google sign-in waits for the code at the address Google vouched for, an administrator who would give that address to another account is refused, and the code completes the sign-in with the address confirmed",
+			run:  seamVouchedAddressNotGivenAway[Tx],
+		},
+		{
 			name: "an address Google vouched for that an invitation which stands was mailed to takes no code in a browser that does not carry the invitation: the step asks for an address, and the vouched address typed there is told to open the invitation, with no code",
 			run:  seamVouchedAddressInvited[Tx],
 		},
@@ -74,6 +79,10 @@ func runVouchedAddressSeams[Tx any](t *testing.T, be backend[Tx]) {
 		{
 			name: "an address for which another person, at a step of their own, had every code mailed and entered every wrong code a typed address takes, still takes the code Google vouched for: the code is mailed, and the right one signs the Google person in with the address confirmed",
 			run:  seamVouchedCodeAfterTheTypedAddressIsSpent[Tx],
+		},
+		{
+			name: "a Google sign-in through a link the account already has, held for the code, whose vouched address has become another account's username, is mailed no code and is asked for an address",
+			run:  seamVouchedAddressNamesAnother[Tx],
 		},
 	}
 	for _, tt := range tests {
@@ -211,13 +220,15 @@ func seamVouchedAddressTakesNoOther[Tx any](ctx context.Context, t *testing.T, b
 }
 
 // seamVouchedAddressHeldElsewhere is the scenario "an address Google vouched for that
-// another account holds takes no code". An administrator gives the address to another
-// account while Dana's first sign-in waits: the account made in that sign-in holds no
-// address, and the vouched one is now another account's.
+// another account holds takes no code". Another account holds the address while Dana's
+// first sign-in waits: the account made in that sign-in holds no address, and the
+// vouched one is another account's. The account made is named by the address, so the
+// store refuses to give it to another account (seamVouchedAddressNotGivenAway): the
+// pair is a row stored before that rule, the address written straight to the table.
 func seamVouchedAddressHeldElsewhere[Tx any](ctx context.Context, t *testing.T, be backend[Tx]) {
 	a := newVouchedApp(ctx, t, be)
 	b := a.heldDana(ctx, t)
-	a.createUserAt(ctx, t, "dana", vouchedAddress)
+	a.db.writeAddress(ctx, t, a.createUser(ctx, t, "dana"), vouchedAddress, false)
 
 	a.assertStepAsksForAddress(ctx, t, b)
 	before := len(a.mail.Messages())
@@ -225,6 +236,36 @@ func seamVouchedAddressHeldElsewhere[Tx any](ctx context.Context, t *testing.T, 
 	sent := a.mail.Messages()[before:]
 	if len(sent) != 1 || sent[0].To != vouchedAddress || !strings.HasPrefix(sent[0].Subject, "Your email address and ") || !strings.Contains(sent[0].Text, "already belongs to a") || codePattern.MatchString(sent[0].Subject) {
 		t.Fatalf("mail after the vouched address was typed = %+v, want the one notice to %s that the address is another account's, and no code", sent, vouchedAddress)
+	}
+}
+
+// seamVouchedAddressNotGivenAway is the scenario "while a first Google sign-in waits for
+// the code at the address Google vouched for, giving that address to another account is
+// refused". The account Dana's sign-in made is named by the address, so the address is
+// hers, and an administrator who would give it to another account, at its creation or
+// after it, is refused. The code then goes to the address and completes the sign-in.
+func seamVouchedAddressNotGivenAway[Tx any](ctx context.Context, t *testing.T, be backend[Tx]) {
+	a := newVouchedApp(ctx, t, be)
+	b := a.heldDana(ctx, t)
+
+	address := vouchedAddress
+	_, err := a.api.CreateSessionUser(ctx, &session.CreateUserRequest{Username: "dana", Email: &address})
+	assertRefusedSaying(t, "CreateSessionUser(dana, "+vouchedAddress+")", err, emailHeldAsUsernameWords)
+	lee := a.createUser(ctx, t, "lee")
+	err = a.setEmail(ctx, lee, &address, nil)
+	assertRefusedSaying(t, "SetUserEmail(lee, "+vouchedAddress+")", err, emailHeldAsUsernameWords)
+
+	if status := b.pendingStatus(ctx); status.EmailCode == nil || status.EmailCode.EnrollEmail || status.EmailCode.CodeEmail != "d•••@example.com" {
+		t.Fatalf("pending status after the refusals = %+v, want the code going to d•••@example.com and no address asked for", status.EmailCode)
+	}
+	b.expect(ctx, http.StatusOK, http.MethodPost, "/pending/code/send", nil)
+	code := a.lastCode(t, vouchedAddress)
+	if body := b.expect(ctx, http.StatusOK, http.MethodPost, "/pending/code/verify", map[string]any{"code": code}); !strings.Contains(string(body), `"mfaIsRequired":false`) {
+		t.Fatalf("code verification = %s, want the sign-in completed", body)
+	}
+	signedInAs(ctx, t, b, vouchedAddress)
+	if email, verified := b.authenticatedEmail(ctx); email != vouchedAddress || !verified {
+		t.Errorf("the account's address = %q (confirmed %v), want %s confirmed by the code", email, verified, vouchedAddress)
 	}
 }
 
@@ -321,5 +362,51 @@ func seamVouchedCodeAfterTheTypedAddressIsSpent[Tx any](ctx context.Context, t *
 	}
 	if got := a.typedAddressGuesses(ctx, t, vouchedAddress); got != 25 {
 		t.Errorf("the typed address's count after Dana's right code = %d, want 25: her right code leaves the count of the address others typed as it is", got)
+	}
+}
+
+// seamVouchedAddressNamesAnother is the scenario "a Google sign-in through a link the
+// account already has, held for the code, whose vouched address has become another
+// account's username". Dana's first sign-in makes her account, linked, and confirms the
+// address by its code. Her account is then renamed dana and the address is taken off it
+// through the store, and an administrator creates another account under the address,
+// which nobody holds now. Her next Google sign-in reaches her own account through its
+// link, holding no address, while the address Google vouches for is the other
+// account's username: the store gives it to no other account, so the step asks for an
+// address and no code is mailed.
+func seamVouchedAddressNamesAnother[Tx any](ctx context.Context, t *testing.T, be backend[Tx]) {
+	a := newVouchedApp(ctx, t, be)
+	first := a.heldDana(ctx, t)
+	first.expect(ctx, http.StatusOK, http.MethodPost, "/pending/code/send", nil)
+	first.expect(ctx, http.StatusOK, http.MethodPost, "/pending/code/verify", map[string]any{"code": a.lastCode(t, vouchedAddress)})
+	signedInAs(ctx, t, first, vouchedAddress)
+	dana, err := a.api.UserByUsername(ctx, vouchedAddress)
+	if err != nil {
+		t.Fatalf("UserByUsername(%s) error = %v, want the account Dana's first sign-in made", vouchedAddress, err)
+	}
+	if err := a.api.ChangeSessionUserUsername(ctx, dana.ID, "dana"); err != nil {
+		t.Fatalf("ChangeSessionUserUsername(dana) error = %v", err)
+	}
+	if err := a.setEmail(ctx, dana.ID, nil, nil); err != nil {
+		t.Fatalf("SetUserEmail(dana, none) error = %v", err)
+	}
+	other := a.createUser(ctx, t, vouchedAddress)
+
+	b := a.browser(t)
+	b.prime(ctx)
+	before := len(a.mail.Messages())
+	assertRedirect(t, a.googleSignIn(ctx, b, googleClaimsAt("example.com", "g-sub-dana", vouchedAddress)), "/login", url.Values{"pending": {"mfa"}, "returnUrl": {"/home"}})
+	a.assertStepAsksForAddress(ctx, t, b)
+	if sent := len(a.mail.Messages()) - before; sent != 0 {
+		t.Errorf("mail after Dana's next sign-in = %d message(s), want none", sent)
+	}
+	for name, id := range map[string]impulse.UUID{"Dana's": dana.ID, "the other account's": other} {
+		user, err := a.api.User(ctx, id)
+		if err != nil {
+			t.Fatalf("User(%s) error = %v", name, err)
+		}
+		if user.Email != nil {
+			t.Errorf("%s address after Dana's next sign-in = %q, want none: the address is the other account's username", name, *user.Email)
+		}
 	}
 }

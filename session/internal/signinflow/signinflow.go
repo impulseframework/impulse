@@ -503,9 +503,12 @@ func provenAddress(req *sessioninfo.NewSessionRequest, confirm bool) string {
 // it verified, and one a user holds unverified matches no one. A sign-in that would
 // make a new account beside such a user is refused when the account is made
 // (provisionUser). Or else the address is proven, the invited address whose mailed code
-// the sign-in entered, and it counts for the user who holds it, confirmed or not: an
-// address an administrator entered is kept for its account, the invitation mailed to it
-// is that account's own (ownInvitation), and the code is what confirms it.
+// the sign-in entered, and it counts for the user it belongs to: the user who holds it,
+// confirmed or not, or, where no user holds it, the user whose username it is. An
+// address an administrator entered is kept for its account, as either field, the
+// invitation mailed to it is that account's own (ownInvitation), and the code is what
+// confirms it. A store whose usernames are the addresses is asked the one field, which
+// is both.
 //
 // It is what finds the account a person already has (preCreatedUser) and what keeps a
 // second account from being made for them (addressHeld). It is not what links a second
@@ -524,6 +527,13 @@ func knownHolder[Tx any](ctx context.Context, d Driver[Tx], tx Tx, identity *ses
 		holder, err = d.UserByEmailIn(ctx, tx, proven)
 		if err != nil {
 			return nil, "", errors.Wrap(err, "Driver.UserByEmailIn()")
+		}
+		if holder != nil || d.UsernameIsEmail() {
+			return holder, proven, nil
+		}
+		holder, err = d.UserByUsernameIn(ctx, tx, proven)
+		if err != nil {
+			return nil, "", errors.Wrap(err, "Driver.UserByUsernameIn()")
 		}
 
 		return holder, proven, nil
@@ -550,11 +560,12 @@ func notTheInvitedName[Tx any](d Driver[Tx], inv *sessioninfo.Invitation, proven
 // notTheInvited refuses the acceptance that rests on the mailed code (proven, "" for a
 // sign-in that rests on none) by user, an account the rule found for an identity it is
 // not linked to yet, where user is not the account the invitation was mailed to: another
-// account holds the invited address, confirmed or not, or user is under another name
-// in a store whose usernames are the addresses (notTheInvitedName). An account found
-// under the directory's name would otherwise spend an invitation that is another
-// account's own, on a code that proves an address it cannot take. The refusal is the
-// one of an acceptance with another address, before anything is written.
+// account holds the invited address, confirmed or not, or is named by it
+// (namedByAnother), or user is under another name in a store whose usernames are the
+// addresses (notTheInvitedName). An account found under the directory's name would
+// otherwise spend an invitation that is another account's own, on a code that proves an
+// address it cannot take. The refusal is the one of an acceptance with another address,
+// before anything is written.
 func notTheInvited[Tx any](ctx context.Context, d Driver[Tx], tx Tx, inv *sessioninfo.Invitation, proven string, user *dbtype.User) (stop, err error) {
 	if proven == "" {
 		return nil, nil
@@ -562,11 +573,11 @@ func notTheInvited[Tx any](ctx context.Context, d Driver[Tx], tx Tx, inv *sessio
 	if stop := notTheInvitedName(d, inv, proven, user.Username); stop != nil {
 		return stop, nil
 	}
-	holder, err := d.UserByEmailIn(ctx, tx, proven)
+	taken, err := takenByAnother(ctx, d, tx, user.ID, proven)
 	if err != nil {
-		return nil, errors.Wrap(err, "Driver.UserByEmailIn()")
+		return nil, err
 	}
-	if holder != nil && holder.ID != user.ID {
+	if taken {
 		return Refusal("", sessioninfo.RefusedInvitationAddress, signin.ErrInvitationAddress, InvitedAddressMessage(inv)), nil
 	}
 
@@ -616,9 +627,10 @@ func InvitedCodeMessage(inv *sessioninfo.Invitation) string {
 // that holds the invited address confirmed is the one invited, and accepts. An account
 // that holds another confirmed address is not, and neither is any account while
 // another one holds the invited address, confirmed or not (an address an administrator
-// entered is kept for its account): both are refused as an acceptance with another
-// address is. So is an account under another name in a store whose usernames are the
-// addresses, which could not take the invited one. So is an account that named itself
+// entered is kept for its account), or, where none holds it, is named by it
+// (namedByAnother): both are refused as an acceptance with another address is. So is
+// an account under another name in a store whose usernames are the addresses, which
+// could not take the invited one. So is an account that named itself
 // (named: a password sign-in's, a session's the application starts, an acceptance by
 // hand) and holds another address, confirmed or not: such a sign-in answers for the
 // account's own address (addressRefusal), and the row is read again here, so an address
@@ -643,10 +655,16 @@ func acceptedByCode[Tx any](
 	}
 	holds := holder != nil && holder.ID == user.ID
 	ownCode := holds && claim != nil && sameAddress(claim.Email, inv.Email)
+	namesAnother := false
+	if holder == nil {
+		if namesAnother, err = namedByAnother(ctx, d, tx, user.ID, inv.Email); err != nil {
+			return nil, false, err
+		}
+	}
 	switch {
 	case holds && user.EmailConfirmed:
 		return nil, false, nil
-	case holder != nil && !holds, user.EmailConfirmed, d.UsernameIsEmail() && !sameAddress(inv.Email, user.Username), named && user.EmailHeld && !holds:
+	case holder != nil && !holds, namesAnother, user.EmailConfirmed, d.UsernameIsEmail() && !sameAddress(inv.Email, user.Username), named && user.EmailHeld && !holds:
 		return Refusal("", sessioninfo.RefusedInvitationAddress, signin.ErrInvitationAddress, InvitedAddressMessage(inv)), false, nil
 	case !inv.AddressProven && !ownCode:
 		return wait, false, nil
@@ -766,6 +784,54 @@ var errInvitationDead = errors.New("the invitation has expired or was already us
 // the sign-in is refused as an acceptance with another address is.
 var errInvitedAddressTaken = errors.New("another account holds the invited address")
 
+// errLinkedSince ends the resolution transaction of a sign-in that read its identity
+// as linked to no user and was refused, or found the invitation it stands on used,
+// once the identity turns out to be linked: another first sign-in of the same identity
+// committed its user and its link after that read, and what the run read next was what
+// that sign-in wrote. Nothing is committed, and the resolution runs once more and finds
+// the link (resolveIdentity).
+var errLinkedSince = errors.New("the identity was linked while its first sign-in was being decided")
+
+// linkedSince is asked of a run that read identity as linked to no user, with what the
+// run came to (stop, or err). Where the run refused the sign-in, or found the
+// invitation it stands on dead (errInvitationDead), it reads the identity's link once
+// more, inside tx, and answers errLinkedSince where the identity is linked now.
+// Anything else it answers as the run did: err.
+//
+// Two first sign-ins of one identity race for the same account. Under a database whose
+// transactions read what others committed meanwhile, the loser reads no link, and then
+// reads what the winner has written in between: the account under the name both would
+// provision or the address both would claim, beside which its rules refuse the sign-in
+// (addressHeld, addressNames, usernameHeld, linkUser's second identity on a name), or
+// the invitation both carry, consumed (consumeInvitation, which has changed nothing
+// and leaves tx fit to read in). That account is the person's own, made a moment ago
+// through this very identity, and that invitation was accepted for them. A refusal or
+// a dead invitation of an identity that is still unlinked stands, and so does a wait,
+// which decides nothing against the person.
+//
+// A link found here is another sign-in's, never the run's own: a refusal links
+// nothing, and the invitation is consumed before the run writes its link (linkUser,
+// provisionUser). On PostgreSQL a transaction reads its own writes, so a run that
+// linked first would find its own link here, and run once more for the same answer.
+func linkedSince[Tx any](ctx context.Context, d Driver[Tx], tx Tx, identity *sessioninfo.Identity, stop, err error) error {
+	var wait *signin.PendingSignInError
+	switch {
+	case err != nil && !errors.Is(err, errInvitationDead):
+		return err
+	case err == nil && (stop == nil || errors.As(stop, &wait)):
+		return nil
+	}
+	link, readErr := d.IdentityIn(ctx, tx, identity.Method, identity.Connection, identity.Subject)
+	if readErr != nil {
+		return errors.Wrap(readErr, "Driver.IdentityIn()")
+	}
+	if link == nil {
+		return err
+	}
+
+	return errLinkedSince
+}
+
 // consumeInvitation consumes the invitation req carries, if any, inside the
 // resolution's transaction once it has admitted the sign-in (for a provisioned user,
 // before the row is written), and reports whether it was live. A dead invitation is
@@ -828,18 +894,42 @@ func claimInvitation[Tx any](
 	return nil
 }
 
-// takenByAnother reports whether an account other than userID holds email, confirmed
-// or not, as tx reads the users table now. It is asked where a claim of the invited
-// address wrote nothing for an account that has confirmed none: on a store whose every
-// statement reads what is committed by then, another account's write of the address
-// may commit between the read that found the address free and the claim.
+// takenByAnother reports whether email belongs to an account other than userID, as tx
+// reads the users table now: that account holds it, confirmed or not, or no account
+// holds it and that account is named by it (namedByAnother). It is asked where a claim
+// of the invited address wrote nothing for an account that has confirmed none: on a
+// store whose every statement reads what is committed by then, another account's write
+// of the address may commit between the read that found the address free and the
+// claim.
 func takenByAnother[Tx any](ctx context.Context, d Driver[Tx], tx Tx, userID impulse.UUID, email string) (bool, error) {
 	holder, err := d.UserByEmailIn(ctx, tx, email)
 	if err != nil {
 		return false, errors.Wrap(err, "Driver.UserByEmailIn()")
 	}
+	if holder != nil {
+		return holder.ID != userID, nil
+	}
 
-	return holder != nil && holder.ID != userID, nil
+	return namedByAnother(ctx, d, tx, userID, email)
+}
+
+// namedByAnother reports whether email is the username of an account other than userID
+// (impulse.NilUUID for an account not yet written), inside tx. An address that no
+// account holds belongs to the account it names, and each place that asks who holds an
+// address answers such an address as one another account holds: the store refuses to
+// write it on any other account (dbtype.RefuseEmailNamed). It is asked only where no
+// account holds the address, and never on a store whose usernames are the addresses,
+// where the two fields are one and the address's holder is the account it names.
+func namedByAnother[Tx any](ctx context.Context, d Driver[Tx], tx Tx, userID impulse.UUID, email string) (bool, error) {
+	if d.UsernameIsEmail() {
+		return false, nil
+	}
+	named, err := d.UserByUsernameIn(ctx, tx, email)
+	if err != nil {
+		return false, errors.Wrap(err, "Driver.UserByUsernameIn()")
+	}
+
+	return named != nil && named.ID != userID, nil
 }
 
 // committedWork is what the hooks of one run of a transaction's closure asked to have
@@ -1150,11 +1240,11 @@ func acceptBySignUp[Tx any](ctx context.Context, d Driver[Tx], req *sessioninfo.
 
 			return errors.Wrap(err, "Driver.ConsumeMailLinkIn()")
 		}
-		holder, err := d.UserByEmailIn(ctx, tx, inv.Email)
+		taken, err := takenByAnother(ctx, d, tx, impulse.NilUUID, inv.Email)
 		if err != nil {
-			return errors.Wrap(err, "Driver.UserByEmailIn()")
+			return err
 		}
-		if holder != nil {
+		if taken {
 			return httpio.NewConflictMessageWithError(errors.Newf("the email address %q is already in use", inv.Email), dbtype.EmailInUseMessage)
 		}
 		if _, err := d.InsertUserIn(ctx, tx, account); err != nil {
@@ -1296,7 +1386,11 @@ func SignUpClosed() error {
 // once it has landed, before the caller signs the person in.
 //
 // A link that is no longer live is NotFound. An address another user holds, verified or
-// not, and a username that is taken are a Conflict. Nothing is written by a refusal.
+// not, or that is another user's username (takenByAnother), and a username that is taken
+// are a Conflict, each in the one sentence a person signing up has for it: an address
+// another account took, as either field, between the read here and the write is
+// answered as the read answers it, never in the store's own words, which tell an
+// administrator which field it is. Nothing is written by a refusal.
 func SignUp[Tx any](
 	ctx context.Context, d Driver[Tx], method, audience string, user *dbtype.InsertSessionUser, linkID impulse.UUID, seat SignUpSeater[Tx],
 ) (impulse.UUID, error) {
@@ -1318,11 +1412,11 @@ func SignUp[Tx any](
 			return SignUpClosed()
 		}
 		if user.Email != nil {
-			holder, err := d.UserByEmailIn(ctx, tx, *user.Email)
+			taken, err := takenByAnother(ctx, d, tx, impulse.NilUUID, *user.Email)
 			if err != nil {
-				return errors.Wrap(err, "Driver.UserByEmailIn()")
+				return err
 			}
-			if holder != nil {
+			if taken {
 				return httpio.NewConflictMessageWithError(errors.Newf("the email address %q is already in use", *user.Email), dbtype.EmailInUseMessage)
 			}
 		}
@@ -1341,11 +1435,14 @@ func SignUp[Tx any](
 		return nil
 	})
 	if err != nil {
-		if d.SignInConflict(err) == dbtype.UsernameConflict {
+		switch {
+		case d.SignInConflict(err) == dbtype.UsernameConflict:
 			return impulse.NilUUID, httpio.NewConflictMessageWithError(errors.Newf("username %q already exists", user.Username), dbtype.UsernameTakenMessage)
+		case d.SignInConflict(err) == dbtype.EmailConflict:
+			return impulse.NilUUID, httpio.NewConflictMessageWithError(errors.Newf("the email address of the new account %q is already in use", user.Username), dbtype.EmailInUseMessage)
+		default:
+			return impulse.NilUUID, errors.Wrap(err, "Driver.Transact()")
 		}
-
-		return impulse.NilUUID, errors.Wrap(err, "Driver.Transact()")
 	}
 	committed.run(ctx)
 
@@ -1400,8 +1497,9 @@ var errConfirmationRefused = errors.New("the confirmation by link is refused")
 // happens. On a store whose usernames are the addresses the write renames the user and
 // its live sessions. It answers what the account held before the write. A link that is
 // no longer live and an account that is gone are NotFound; an address another user
-// holds, read in the transaction (Driver.UserByEmailIn) or refused by the users table
-// at the write (dbtype.EmailConflict, dbtype.UsernameConflict), is a Conflict; an error
+// holds or is named by, read in the transaction (takenByAnother) or refused by the
+// users table at the write (dbtype.EmailConflict, dbtype.UsernameConflict), is a
+// Conflict, in the words of an address another user holds; an error
 // c.Refuse returns is answered as it is. Nothing is written by a refusal, and the link
 // stands.
 //
@@ -1460,11 +1558,11 @@ func ConfirmAddressByLink[Tx any](ctx context.Context, d Driver[Tx], c *AddressC
 				return errConfirmationRefused
 			}
 		}
-		holder, err := d.UserByEmailIn(ctx, tx, c.Email)
+		taken, err := takenByAnother(ctx, d, tx, c.UserID, c.Email)
 		if err != nil {
-			return errors.Wrap(err, "Driver.UserByEmailIn()")
+			return err
 		}
-		if holder != nil && holder.ID != c.UserID {
+		if taken {
 			refused = addressInUse(c.Email)
 
 			return errConfirmationRefused
@@ -1608,10 +1706,16 @@ func LinkConfirmed[Tx any](
 // link's tenant. stop is a refusal or a pending confirmation; it still commits. When two
 // first sign-ins of one identity race, the loser's link fails on the identities key (a
 // provisioning loser on the username first), and its resolution runs once more and
-// finds the winner's link. A transaction the database ends to break a deadlock or a
-// serialization failure between racing sign-ins runs once more too. A run that finds the
-// invited address taken by another account as it claims it (errInvitedAddressTaken)
-// commits nothing, and stop is the refusal of an acceptance with another address.
+// finds the winner's link. A loser that read what the winner wrote once it was
+// committed, and whose rules refused the sign-in beside the winner's account, or which
+// found the invitation both carry consumed, runs once more too: a run gives a refusal
+// of an unlinked identity, or the end of its invitation, only where a second read still
+// finds no link (linkedSince). A transaction the database ends to break a deadlock or a
+// serialization failure between racing sign-ins runs once more too. The resolution runs
+// three times at most: a conflict sends it round on its first run alone, and a link
+// found at the second read sends it round once. A run that finds the invited address
+// taken by another account as it claims it (errInvitedAddressTaken) commits nothing,
+// and stop is the refusal of an acceptance with another address.
 //
 // committed is what the hooks of the run that committed asked to have run after the
 // commit, for the caller to run: every run of the closure, the database's own retries
@@ -1622,12 +1726,13 @@ func resolveIdentity[Tx any](
 	ctx context.Context, d Driver[Tx], req *sessioninfo.NewSessionRequest, rules Rules[Tx],
 ) (source sessioninfo.UserSource, tenant string, committed committedWork, stop, err error) {
 	base := *req
+	reread := true
 	for attempt := 1; ; attempt++ {
 		err = d.Transact(ctx, func(ctx context.Context, tx Tx) error {
 			// Each run starts from the caller's request, with nothing owed.
 			*req = base
 			var err error
-			source, tenant, committed, stop, err = resolveIn(ctx, d, tx, req, rules)
+			source, tenant, committed, stop, err = resolveIn(ctx, d, tx, req, rules, reread)
 
 			return err
 		})
@@ -1637,6 +1742,14 @@ func resolveIdentity[Tx any](
 		// Nothing was committed: the invitation was not accepted, whatever the run set.
 		if req.Invitation != nil {
 			req.Invitation.Accepted = false
+		}
+		if errors.Is(err, errLinkedSince) {
+			// The identity is linked now, so the next run resolves it by its link. No
+			// later run reads the link a second time, so this sends the resolution
+			// round once and no more.
+			reread = false
+
+			continue
 		}
 		if errors.Is(err, errInvitationDead) {
 			return "", "", nil, Refusal("", sessioninfo.RefusedInvitationExpired, signin.ErrInvitationExpired, InvitationEnded), nil
@@ -1691,9 +1804,12 @@ func resolveIdentity[Tx any](
 // (seatsBeyondInvitation). A person an open method admitted is given the method's
 // default role (rules.SignUp) unless they came with a live invitation, whose roles are
 // what they get. committed is what the hooks ask to have run once tx has
-// committed.
+// committed. Where reread says so, a refusal of an unlinked identity, or the end of the
+// invitation it stands on, is given only once a second read of the link still finds
+// none; an identity linked since ends the run with errLinkedSince, for the resolution
+// to run once more (linkedSince).
 func resolveIn[Tx any](
-	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, rules Rules[Tx],
+	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, rules Rules[Tx], reread bool,
 ) (source sessioninfo.UserSource, tenant string, committed committedWork, stop, err error) {
 	link, err := d.IdentityIn(ctx, tx, req.Identity.Method, req.Identity.Connection, req.Identity.Subject)
 	if err != nil {
@@ -1711,6 +1827,9 @@ func resolveIn[Tx any](
 		var resolved unlinkedUser
 		resolved, stop, err = resolveUnlinked(ctx, d, tx, req, rules)
 		source, tenant, seats, live, signUpRole = resolved.source, resolved.tenant, resolved.seats, resolved.live, resolved.signUpRole
+		if reread {
+			err = linkedSince(ctx, d, tx, req.Identity, stop, err)
+		}
 	}
 	if err != nil || stop != nil {
 		return "", "", nil, stop, err
@@ -1939,19 +2058,21 @@ func decideAccount[Tx any](
 // standardRule applies the library's standard rule to an unlinked identity, inside tx.
 // It refuses a guest of the directory, a token asserting no application role when the
 // method synchronizes roles, and an identity without a sign-in name, before any row is
-// written. A pre-created user under the sign-in name, matched as a username is,
-// or one who holds the identity's verified address (preCreatedUser), is confirmed with
-// its password when it has one and linked when it has none; where the sign-in rests on
-// the code mailed to an invited address, a user that address does not make the invited
-// one is refused first, password or none (notTheInvited). (applyResolution refuses
-// the link when such a user already signs in through another connection). The link is
-// the person's first sign-in through the directory, so the tenant whose directory it is
-// gives them its default seat with it, when the application reads the declarations
-// (rules.Directories): at once for a user linked here, and once the password has
-// confirmed the link for a user who has one (LinkConfirmed). A person no user was
-// created for goes to the tenant's declaration of the directory first (see
-// declaredRule), and otherwise to what an administrator chose for the method
-// (methodRule).
+// written. A pre-created user under the sign-in name, matched as a username is, or the
+// one the address the sign-in has shown to be the person's belongs to (preCreatedUser:
+// the user who holds, confirmed, the address the method vouches for, or, for the
+// invited address whose mailed code the sign-in entered, the user who holds it,
+// confirmed or not, or whose username it is), is confirmed with its password when it
+// has one and linked when it has none; where the sign-in rests on the code mailed to an
+// invited address, a user that address does not make the invited one is refused first,
+// password or none (notTheInvited). (applyResolution refuses the link when such a user
+// already signs in through another connection). The link is the person's first sign-in
+// through the directory, so the tenant whose directory it is gives them its default
+// seat with it, when the application reads the declarations (rules.Directories): at
+// once for a user linked here, and once the password has confirmed the link for a user
+// who has one (LinkConfirmed). A person no user was created for goes to the tenant's
+// declaration of the directory first (see declaredRule), and otherwise to what an
+// administrator chose for the method (methodRule).
 func standardRule[Tx any](
 	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, tenant string, rules Rules[Tx],
 ) (decided accountDecision, stop, err error) {
@@ -2244,12 +2365,13 @@ func defaultSeats(identity *sessioninfo.Identity, declared []signin.DeclaredDire
 // or else the user who holds the address the sign-in has shown to be the person's
 // (knownHolder): verified, the one the method vouches for (Identity.EmailVerified:
 // Google alone does, and only for a Gmail address or a Workspace account's; no other
-// method's word counts), or, confirmed or not, proven, the invited address whose mailed
-// code the sign-in entered. A person is one user whichever way they sign in, and an
-// address counts once the person has proven it: an address the method did not verify
-// matches no one, and neither does one the method verified that a user holds
-// unverified. A sign-in that would make a new account beside such a user is refused
-// when the account is made (provisionUser). nil when there is neither.
+// method's word counts), or proven, the invited address whose mailed code the sign-in
+// entered, which counts for the user who holds it, confirmed or not, and, where nobody
+// holds it, for the user whose username it is. A person is one user whichever way they
+// sign in, and an address counts once the person has proven it: an address the method
+// did not verify matches no one, and neither does one the method verified that a user
+// holds unverified. A sign-in that would make a new account beside such a user is
+// refused when the account is made (provisionUser). nil when there is neither.
 func preCreatedUser[Tx any](ctx context.Context, d Driver[Tx], tx Tx, identity *sessioninfo.Identity, proven string) (*dbtype.User, error) {
 	user, err := d.UserByUsernameIn(ctx, tx, identity.SignInName)
 	if err != nil {
@@ -2265,13 +2387,12 @@ func preCreatedUser[Tx any](ctx context.Context, d Driver[Tx], tx Tx, identity *
 
 // applyResolution acts on the account rules' answer for an unlinked identity. A link
 // or a new user sets req.UserID and req.Username and reports how the user was found
-// and its tenant, and consumes the invitation the sign-in carries, if any, once the
-// user is linked or about to be written (live reports that it was): a refusal or a
-// pending confirmation, returned as stop, consumes nothing, and neither does a
-// disabled user, who is refused once the sign-in is decided. decided.byInvitation says
-// the invitation alone admitted the person, so a dead one is a refusal, and
-// decided.onName that a link rests on the name alone, which linkUser decides under
-// rules.
+// and its tenant, and consumes the invitation the sign-in carries, if any, before the
+// user is linked or written (live reports that it was): a refusal or a pending
+// confirmation, returned as stop, consumes nothing, and neither does a disabled user,
+// who is refused once the sign-in is decided. decided.byInvitation says the invitation
+// alone admitted the person, so a dead one is a refusal, and decided.onName that a link
+// rests on the name alone, which linkUser decides under rules.
 func applyResolution[Tx any](
 	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, decided accountDecision, rules Rules[Tx],
 ) (source sessioninfo.UserSource, tenant string, live bool, stop, err error) {
@@ -2348,7 +2469,8 @@ func applyResolution[Tx any](
 // dbtype.ErrPasswordChanged before anything is linked, consumed or accepted, as
 // resolveLinked ends it. The nil proof holds it to nothing. An identity from one
 // tenant's directory is never linked to a user who signs in through another tenant's,
-// trusted or not (secondDirectory).
+// trusted or not (secondDirectory). The invitation is consumed before the link is
+// written, so a dead one the sign-in stands on ends the run with nothing linked by it.
 func linkUser[Tx any](
 	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, res *signin.Resolution, onName bool, rules Rules[Tx],
 ) (live bool, stop, err error) {
@@ -2394,16 +2516,20 @@ func linkUser[Tx any](
 	if stop, err = beforeLinking(ctx, d, tx, req, user, rules); err != nil || stop != nil {
 		return false, stop, err
 	}
+	req.UserID, req.Username = res.UserID(), user.Username
+	// Consumed before the link is written, as before a new user's row (provisionUser):
+	// where a dead invitation ends the run, tx holds no link of the run's own, so a link
+	// the second read finds there is another sign-in's (linkedSince).
+	if !user.Disabled {
+		if live, err = consumeInvitation(ctx, d, tx, req, byInvitation || provenAddress(req, rules.ConfirmAddress) != ""); err != nil {
+			return false, nil, err
+		}
+	}
 	if err := d.LinkIdentityIn(ctx, tx, res.UserID(), req.Identity, res.Tenant()); err != nil {
 		return false, nil, errors.Wrap(err, "Driver.LinkIdentityIn()")
 	}
-	req.UserID, req.Username = res.UserID(), user.Username
-	if user.Disabled {
-		return false, nil, nil
-	}
-	live, err = consumeInvitation(ctx, d, tx, req, byInvitation || provenAddress(req, rules.ConfirmAddress) != "")
 
-	return live, nil, err
+	return live, nil, nil
 }
 
 // beforeLinking is what linkUser asks last, once the rule's link has passed its own
@@ -2693,11 +2819,13 @@ func notInvitedRefusal() error {
 // provisionUser writes the user the rule provisioned (signin.ProvisionUser), linked to
 // the identity, and runs the rule's OnProvisioned. A sign-in whose known address (the
 // identity's verified one, or proven, the invited address whose mailed code it entered)
-// another user holds verified is refused instead (stop; see addressHeld), and so is one
+// belongs to another user is refused instead (stop; see addressHeld), and so is one
 // whose verified address a user holds unconfirmed (heldUnconfirmed, which noPassword,
-// the rules' NoPassword, words). The invitation the sign-in carries is consumed before
-// the row is written, so a dead one gives the new user nothing, not its address and not
-// its grant, and a live one's address goes on the row (invitedAddress); a user
+// the rules' NoPassword, words), one whose verified address no user holds and is a
+// user's username (addressNames), and one whose new user's username is an address
+// another user holds (usernameHeld). The invitation the sign-in carries is consumed
+// before the row is written, so a dead one gives the new user nothing, not its address
+// and not its grant, and a live one's address goes on the row (invitedAddress); a user
 // provisioned disabled cannot accept and consumes nothing.
 func provisionUser[Tx any](
 	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, res *signin.Resolution, byInvitation bool, proven string, noPassword bool,
@@ -2713,6 +2841,12 @@ func provisionUser[Tx any](
 		return false, stop, err
 	}
 	if stop, err = heldUnconfirmed(ctx, d, tx, req.Identity, noPassword); err != nil || stop != nil {
+		return false, stop, err
+	}
+	if stop, err = addressNames(ctx, d, tx, req.Identity); err != nil || stop != nil {
+		return false, stop, err
+	}
+	if stop, err = usernameHeld(ctx, d, tx, newUser.Username); err != nil || stop != nil {
 		return false, stop, err
 	}
 	req.Username = newUser.Username
@@ -2751,15 +2885,17 @@ func provisionUser[Tx any](
 }
 
 // addressHeld refuses the provisioning of a new user for a sign-in whose known address
-// another user already holds (knownHolder: verified for the address the method
-// verified, and confirmed or not for the invited address whose mailed code the sign-in
-// entered): that user is the person. The standard rule matches the person by the
-// address before it provisions (preCreatedUser), so a rule that still provisions would
-// make a second user for one person, and one without an address, since the address is
-// held. The refusal is identity_rejected with signin.ErrEmailHeld as its cause, which
-// names the holder for the log. An address the method did not verify holds nothing
-// against the provisioning. One it verified that a user holds unverified is refused by
-// the check that follows (heldUnconfirmed), in words of its own.
+// already belongs to another user (knownHolder: the user who holds it verified, for the
+// address the method verified; the user who holds it, confirmed or not, or whose
+// username it is, for the invited address whose mailed code the sign-in entered): that
+// user is the person. The standard rule matches the person by the address before it
+// provisions (preCreatedUser), so a rule that still provisions would make a second user
+// for one person, and one without an address, since the address is the other user's.
+// The refusal is identity_rejected with signin.ErrEmailHeld as its cause, which names
+// that user for the log. An address the method did not verify holds nothing against
+// the provisioning. One it verified that a user holds unverified is refused by the
+// check that follows (heldUnconfirmed), in words of its own, and one it verified that
+// no user holds and that is a user's username by the check after that (addressNames).
 func addressHeld[Tx any](ctx context.Context, d Driver[Tx], tx Tx, identity *sessioninfo.Identity, proven string) (stop, err error) {
 	holder, address, err := knownHolder(ctx, d, tx, identity, proven)
 	if err != nil || holder == nil {
@@ -2804,8 +2940,66 @@ func heldUnconfirmed[Tx any](ctx context.Context, d Driver[Tx], tx Tx, identity 
 	return Refusal("", code, cause, "the address this sign-in proves is held, unconfirmed, by an account"), nil
 }
 
+// addressNames refuses the provisioning of a new user for a sign-in whose method
+// vouches for its address (Identity.EmailVerified) where no user holds that address
+// and it is a user's username: the address belongs to that user, so that user is the
+// person, as the user who holds it is (addressHeld). The standard rule finds that user
+// by the name before it provisions (preCreatedUser: the method that vouches for an
+// address signs its person in under it), so a rule that still provisions would make a
+// second user for one person, and one that could never hold the address, which the
+// store writes on no other user (dbtype.RefuseEmailNamed). It is asked after addressHeld
+// and heldUnconfirmed, which have found no user who holds the address, so a user named
+// by an address they hold themselves is answered there, in those words. The refusal is
+// identity_rejected with signin.ErrEmailHeld as its cause, which names that user for
+// the log, and nothing is written: an invitation the sign-in carries stands. A store
+// whose usernames are the addresses is not asked: there the two fields are one, and
+// the checks before it have answered.
+func addressNames[Tx any](ctx context.Context, d Driver[Tx], tx Tx, identity *sessioninfo.Identity) (stop, err error) {
+	if !identity.EmailVerified || identity.Email == "" || d.UsernameIsEmail() {
+		return nil, nil
+	}
+	named, err := d.UserByUsernameIn(ctx, tx, identity.Email)
+	if err != nil {
+		return nil, errors.Wrap(err, "Driver.UserByUsernameIn()")
+	}
+	if named == nil {
+		return nil, nil
+	}
+	cause := fmt.Errorf("%w: the address %s is the username of user %s (%s)", signin.ErrEmailHeld, identity.Email, named.Username, named.ID)
+
+	return Refusal("", sessioninfo.RefusedIdentityRejected, cause, "identity rejected"), nil
+}
+
+// usernameHeld refuses the provisioning of a new user whose username is an address
+// another user holds, confirmed or not: the address belongs to that user, and the store
+// would refuse the row (dbtype.RefuseUsernameHeld). It is asked after addressHeld,
+// heldUnconfirmed and addressNames, which answer a sign-in whose method vouches for the
+// address in words of their own, so the sign-in it refuses is one whose method does not
+// vouch for that address: a directory, which may name its person by any address, or a
+// registration's own rule that gives the new user such a name, through any method. The
+// refusal is identity_rejected with signin.ErrUsernameHeldAsEmail as its cause, which
+// names the holder for the log, and nothing is written. A username without an @ is no
+// address, and a store whose usernames are the addresses is not asked: there the
+// username is the address, and the address's own index answers.
+func usernameHeld[Tx any](ctx context.Context, d Driver[Tx], tx Tx, username string) (stop, err error) {
+	if d.UsernameIsEmail() || !strings.Contains(username, "@") {
+		return nil, nil
+	}
+	holder, err := d.UserByEmailIn(ctx, tx, username)
+	if err != nil {
+		return nil, errors.Wrap(err, "Driver.UserByEmailIn()")
+	}
+	if holder == nil {
+		return nil, nil
+	}
+	cause := fmt.Errorf("%w: the username %s is the address of user %s (%s)", signin.ErrUsernameHeldAsEmail, username, holder.Username, holder.ID)
+
+	return Refusal("", sessioninfo.RefusedIdentityRejected, cause, "identity rejected"), nil
+}
+
 // invitedAddress gives a user provisioned by a sign-in that carries a live invitation
-// the invitation's address, verified, when no other user holds it: the person proved
+// the invitation's address, verified, when it belongs to no other user, held or as its
+// username (takenByAnother): the person proved
 // they read it, and the row is written with it since a row buffered in this
 // transaction cannot be updated in it. On a store whose usernames are the addresses
 // the address is the username, verified when it is the one the invitation went to.
@@ -2816,11 +3010,11 @@ func invitedAddress[Tx any](ctx context.Context, d Driver[Tx], tx Tx, req *sessi
 
 		return nil
 	}
-	holder, err := d.UserByEmailIn(ctx, tx, inv.Email)
+	taken, err := takenByAnother(ctx, d, tx, impulse.NilUUID, inv.Email)
 	if err != nil {
-		return errors.Wrap(err, "Driver.UserByEmailIn()")
+		return err
 	}
-	if holder == nil {
+	if !taken {
 		email := inv.Email
 		insert.Email, insert.EmailVerified = &email, true
 	}

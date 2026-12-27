@@ -103,7 +103,12 @@ func (s *SessionStorageDriver) Transact(ctx context.Context, fn func(ctx context
 
 // SignInConflict classifies an AlreadyExists a sign-in's transaction ended with: the
 // user table's username indexes, its address index, or else the identities table's key.
+// A refusal of a username or an address that is the other field of another user is
+// that field's conflict (dbtype.CrossedFieldConflict).
 func (s *SessionStorageDriver) SignInConflict(err error) dbtype.SignInConflict {
+	if crossed := dbtype.CrossedFieldConflict(err); crossed != dbtype.NoSignInConflict {
+		return crossed
+	}
 	if spanner.ErrCode(err) != codes.AlreadyExists {
 		return dbtype.NoSignInConflict
 	}
@@ -286,11 +291,19 @@ func (s *SessionStorageDriver) LockUserIn(ctx context.Context, tx *spanner.ReadW
 	return s.UserIn(ctx, tx, userID)
 }
 
-// InsertUserIn buffers a new user row and returns its ID.
-func (s *SessionStorageDriver) InsertUserIn(_ context.Context, tx *spanner.ReadWriteTransaction, insertUser *dbtype.InsertSessionUser) (impulse.UUID, error) {
+// InsertUserIn buffers a new user row and returns its ID. A username that is an address
+// another user holds, or an address that is another user's username, is refused before
+// the write, read in tx (dbtype.RefuseNewUserCrossed), which SignInConflict names as
+// that field's conflict.
+func (s *SessionStorageDriver) InsertUserIn(ctx context.Context, tx *spanner.ReadWriteTransaction, insertUser *dbtype.InsertSessionUser) (impulse.UUID, error) {
 	user, mutation, err := s.newUserMutation(insertUser)
 	if err != nil {
 		return impulse.NilUUID, err
+	}
+	if s.asksCrossing() {
+		if err := dbtype.RefuseNewUserCrossed(ctx, s, tx, user.ID, insertUser); err != nil {
+			return impulse.NilUUID, errors.Wrap(err, "dbtype.RefuseNewUserCrossed()")
+		}
 	}
 	if err := tx.BufferWrite([]*spanner.Mutation{mutation}); err != nil {
 		return impulse.NilUUID, errors.Wrap(err, "txn.BufferWrite()")

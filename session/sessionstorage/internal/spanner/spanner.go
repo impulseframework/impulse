@@ -682,7 +682,10 @@ func (s *SessionStorageDriver) Users(ctx context.Context) ([]*dbtype.SessionUser
 // CreateUser creates a new user and returns it as stored, its CreatedAt the commit's
 // time. When customData (*U, may be nil) is provided it is written to the custom user
 // data table in the same commit as the user insert; it requires a custom user data
-// configuration on the driver.
+// configuration on the driver. The insert is buffered in a serializable transaction that
+// first reads the other field of its username and its address: a username that is an
+// address another user holds, or an address that is another user's username, is a
+// Conflict in that field's sentence (dbtype.RefuseNewUserCrossed).
 func (s *SessionStorageDriver) CreateUser(ctx context.Context, insertUser *dbtype.InsertSessionUser, customData any) (*dbtype.SessionUser, error) {
 	ctx, span := tracer.Start(ctx)
 	defer span.End()
@@ -706,7 +709,19 @@ func (s *SessionStorageDriver) CreateUser(ctx context.Context, insertUser *dbtyp
 		mutations = append(mutations, customMutation)
 	}
 
-	if _, err := s.spanner.Apply(ctx, mutations); err != nil {
+	_, err = spannertxn.Serializable(ctx, s.spanner, func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
+		if s.asksCrossing() {
+			if err := dbtype.RefuseNewUserCrossed(ctx, s, txn, id, insertUser); err != nil {
+				return errors.Wrap(err, "dbtype.RefuseNewUserCrossed()")
+			}
+		}
+		if err := txn.BufferWrite(mutations); err != nil {
+			return errors.Wrap(err, "spanner.ReadWriteTransaction.BufferWrite()")
+		}
+
+		return nil
+	})
+	if err != nil {
 		if s.usernameConflict(err) {
 			return nil, httpio.NewConflictMessageWithError(errors.Newf("username %q already exists", user.Username), dbtype.UsernameTakenMessage)
 		}
@@ -714,7 +729,7 @@ func (s *SessionStorageDriver) CreateUser(ctx context.Context, insertUser *dbtyp
 			return nil, errEmailTaken(insertedAddress(insertUser))
 		}
 
-		return nil, errors.Wrap(err, "spanner.Client.Apply()")
+		return nil, errors.Wrap(err, "spannertxn.Serializable()")
 	}
 
 	return s.User(ctx, id)
@@ -769,7 +784,9 @@ func (s *SessionStorageDriver) renameUser(ctx context.Context, userID impulse.UU
 // impersonations it holds as an actor, writing the extra user columns with the new
 // name. The user's row is a buffered mutation, so a taken name ends the transaction
 // with the database's AlreadyExists at the commit; a missing user is NotFound from the
-// read of its current name.
+// read of its current name. A new name that is an address another user holds is
+// refused, read in tx (dbtype.RefuseRenameCrossed), unless the users are named by their
+// addresses or the store keeps none.
 func (s *SessionStorageDriver) renameUserIn(ctx context.Context, tx *spanner.ReadWriteTransaction, userID impulse.UUID, newUsername string, extra map[string]any) error {
 	update := map[string]any{idColumn: userID, usernameColumn: newUsername}
 	for column, value := range extra {
@@ -784,6 +801,11 @@ func (s *SessionStorageDriver) renameUserIn(ctx context.Context, tx *spanner.Rea
 	var oldUsername string
 	if err := row.Column(0, &oldUsername); err != nil {
 		return errors.Wrap(err, "spanner.Row.Column()")
+	}
+	if s.asksCrossing() {
+		if err := dbtype.RefuseRenameCrossed(ctx, s, tx, userID, oldUsername, newUsername); err != nil {
+			return errors.Wrap(err, "dbtype.RefuseRenameCrossed()")
+		}
 	}
 
 	if err := tx.BufferWrite([]*spanner.Mutation{spanner.UpdateMap(s.userTableName, update)}); err != nil {

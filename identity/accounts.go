@@ -21,8 +21,10 @@ import (
 // impersonation records they hold as actor (and the sessions of those that act as a
 // role, which carry the actor's own name). Nothing the person holds follows the name:
 // the permission store names a person by the id of their account, so the roles stay
-// where they are. A name another user holds is a Conflict; the same name in another
-// case is the person's own. The name is a typed one, held to sessioninfo.UsernameRefusal.
+// where they are. A name another user holds is a Conflict, and so is a name that is an
+// email address another user holds, in a sentence of its own (refuseTakenName); the same
+// name in another case is the person's own. The name is a typed one, held to
+// sessioninfo.UsernameRefusal.
 // An administrator's rename is not held to the rule of a person's own choice, that a name
 // with an @ in it is their own confirmed address: an administrator gives an account the
 // name its directory will send, and is who renames an account that holds a name it
@@ -61,12 +63,8 @@ func (m *Manager) RenameUser(ctx context.Context, txn resource.ReadWriteTransact
 	if name == old {
 		return nil
 	}
-	holder, held, err := m.store.UserID(ctx, txn, name)
-	if err != nil {
-		return errors.Wrap(err, "identity.Store.UserID()")
-	}
-	if held && holder != userID {
-		return httpio.NewConflictMessageWithError(errors.Newf("a user named %q already exists", name), "Another account already has this username. Choose another.")
+	if err := m.refuseTakenName(ctx, txn, userID, name); err != nil {
+		return err
 	}
 
 	// Everything is read before anything is buffered: the sessions that carry the
@@ -109,6 +107,45 @@ func (m *Manager) RenameUser(ctx context.Context, txn resource.ReadWriteTransact
 	renamed.OldValue, renamed.NewValue = old, name
 
 	return m.record(ctx, txn, renamed)
+}
+
+// refuseTakenName refuses name as the new username of the user userID where it belongs
+// to another user: one who has it as their username, a Conflict in the username's
+// sentence, or, where nobody has it and it reads as an email address, one who holds
+// that address, confirmed or not, a Conflict in the address's sentence. An address
+// belongs to one account, the one that holds it or the one whose username it is. The
+// session library keeps that in each of its own writes of a username; the rename here
+// writes the user's row as a patch in the caller's transaction and passes through none
+// of them, so it asks in that transaction, and says what the session library's own
+// rename says. The user's own name in another case is theirs and is asked no address,
+// as there, and a name with no @ in it is no address.
+func (m *Manager) refuseTakenName(ctx context.Context, txn resource.ReadWriteTransaction, userID impulse.UUID, name string) error {
+	named, taken, err := m.store.UserID(ctx, txn, name)
+	if err != nil {
+		return errors.Wrap(err, "identity.Store.UserID()")
+	}
+	if taken {
+		if named == userID {
+			return nil
+		}
+
+		return httpio.NewConflictMessageWithError(errors.Newf("a user named %q already exists", name), "Another account already has this username. Choose another.")
+	}
+	if !strings.Contains(name, "@") {
+		return nil
+	}
+	holder, held, err := m.store.UserByEmail(ctx, txn, name)
+	if err != nil {
+		return errors.Wrap(err, "identity.Store.UserByEmail()")
+	}
+	if held && holder != userID {
+		return httpio.NewConflictMessageWithError(
+			errors.Newf("the username %q is an email address user %s holds", name, holder),
+			"Another account already uses this as its email address. Choose another username.",
+		)
+	}
+
+	return nil
 }
 
 // DeleteUser buffers the removal of a user, in the caller's transaction. The row's

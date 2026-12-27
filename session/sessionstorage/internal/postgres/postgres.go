@@ -679,7 +679,10 @@ func (s *SessionStorageDriver) Users(ctx context.Context) ([]*dbtype.SessionUser
 // CreateUser creates a new user and returns it as stored, its CreatedAt the
 // transaction's time. When customData (*U, may be nil) is provided it is written to the
 // custom user data table in the same transaction as the user insert; it requires a
-// custom user data configuration on the driver.
+// custom user data configuration on the driver. The transaction first reads the other
+// field of the username and the address: a username that is an address another user
+// holds, or an address that is another user's username, is a Conflict in that field's
+// sentence (dbtype.RefuseNewUserCrossed).
 func (s *SessionStorageDriver) CreateUser(ctx context.Context, user *dbtype.InsertSessionUser, customData any) (*dbtype.SessionUser, error) {
 	ctx, span := tracer.Start(ctx)
 	defer span.End()
@@ -702,7 +705,22 @@ func (s *SessionStorageDriver) CreateUser(ctx context.Context, user *dbtype.Inse
 
 	query, args := s.userInsertStatement(id, user)
 
-	if err := s.execUserInsert(ctx, id, query, args, customData); err != nil {
+	err := s.Transact(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if s.asksCrossing() {
+			if err := dbtype.RefuseNewUserCrossed(ctx, s, tx, id, user); err != nil {
+				return errors.Wrap(err, "dbtype.RefuseNewUserCrossed()")
+			}
+		}
+		if _, err := tx.Exec(ctx, query, args...); err != nil {
+			return errors.Wrap(err, "pgx.Tx.Exec()")
+		}
+		if customData == nil {
+			return nil
+		}
+
+		return insertCustomRow(ctx, tx, s.customUserData.TableName, s.customUserData.Codec, dbtype.UserIDColumn, id, customData, false)
+	})
+	if err != nil {
 		if s.isUsernameConflict(err) {
 			return nil, httpio.NewConflictMessageWithError(errors.Newf("username %q already exists", user.Username), dbtype.UsernameTakenMessage)
 		}
@@ -744,40 +762,6 @@ func (s *SessionStorageDriver) userInsertStatement(id impulse.UUID, user *dbtype
 	}
 
 	return fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s)`, s.userTable(), columns, values), args
-}
-
-// execUserInsert executes a user-insert statement; when customData is non-nil the
-// custom user data row is written in the same transaction.
-func (s *SessionStorageDriver) execUserInsert(ctx context.Context, id impulse.UUID, query string, args []any, customData any) error {
-	if customData == nil {
-		if _, err := s.conn.Exec(ctx, query, args...); err != nil {
-			return errors.Wrap(err, "Queryer.Exec()")
-		}
-
-		return nil
-	}
-
-	txn, err := s.begin(ctx)
-	if err != nil {
-		return errors.Wrap(err, "SessionStorageDriver.begin()")
-	}
-	defer func() {
-		_ = txn.Rollback(ctx)
-	}()
-
-	if _, err := txn.Exec(ctx, query, args...); err != nil {
-		return errors.Wrap(err, "pgx.Tx.Exec()")
-	}
-
-	if err := insertCustomRow(ctx, txn, s.customUserData.TableName, s.customUserData.Codec, dbtype.UserIDColumn, id, customData, false); err != nil {
-		return err
-	}
-
-	if err := txn.Commit(ctx); err != nil {
-		return errors.Wrap(err, "tx.Commit()")
-	}
-
-	return nil
 }
 
 // SetUserUsername updates the user record and every active session row
@@ -822,7 +806,10 @@ func (s *SessionStorageDriver) renameUser(ctx context.Context, userID impulse.UU
 // renameUserIn renames the user and, inside tx, its live sessions and the live
 // impersonations it holds as an actor. set is an extra SET clause for the user row, ""
 // for none. The user's current Username is read with a row lock. A missing user is
-// NotFound; a taken name is the database's unique violation, which ends tx.
+// NotFound; a taken name is the database's unique violation, which ends tx. A new name
+// that is an address another user holds is refused, read in tx
+// (dbtype.RefuseRenameCrossed), unless the users are named by their addresses or the
+// store keeps none.
 func (s *SessionStorageDriver) renameUserIn(ctx context.Context, tx pgx.Tx, userID impulse.UUID, newUsername, set string) error {
 	selectQuery := fmt.Sprintf(`
 		SELECT "Username" FROM %s
@@ -836,6 +823,11 @@ func (s *SessionStorageDriver) renameUserIn(ctx context.Context, tx pgx.Tx, user
 		}
 
 		return errors.Wrap(err, "pgx.Tx.QueryRow().Scan()")
+	}
+	if s.asksCrossing() {
+		if err := dbtype.RefuseRenameCrossed(ctx, s, tx, userID, oldUsername, newUsername); err != nil {
+			return errors.Wrap(err, "dbtype.RefuseRenameCrossed()")
+		}
 	}
 
 	userQuery := fmt.Sprintf(`

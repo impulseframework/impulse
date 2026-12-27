@@ -104,6 +104,9 @@ type fakeStore struct {
 	usernames map[impulse.UUID]string
 	// disabled are the users that exist and cannot sign in.
 	disabled map[impulse.UUID]bool
+	// unconfirmed are the accounts of the users who hold an address nobody has
+	// confirmed, by address.
+	unconfirmed map[string]impulse.UUID
 	// emails are the accounts of the users who have confirmed an address, by address.
 	emails  map[string]impulse.UUID
 	ended   map[impulse.UUID]bool
@@ -365,6 +368,21 @@ func (f *fakeStore) UserByVerifiedEmail(_ context.Context, _ resource.ReadWriteT
 	userID, found = f.emails[email]
 
 	return userID, found, nil
+}
+
+func (f *fakeStore) UserByEmail(_ context.Context, _ resource.ReadWriteTransaction, email string) (userID impulse.UUID, found bool, err error) {
+	if err := f.fail("UserByEmail"); err != nil {
+		return impulse.NilUUID, false, err
+	}
+	for _, held := range []map[string]impulse.UUID{f.emails, f.unconfirmed} {
+		for address, holder := range held {
+			if strings.EqualFold(address, email) {
+				return holder, true, nil
+			}
+		}
+	}
+
+	return impulse.NilUUID, false, nil
 }
 
 func (f *fakeStore) ConfirmedEmail(_ context.Context, _ resource.ReadWriteTransaction, id impulse.UUID) (email string, found bool, err error) {

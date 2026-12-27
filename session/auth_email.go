@@ -192,8 +192,8 @@ func (a *Auth[S, U, Tx]) emailAdd() http.HandlerFunc {
 }
 
 // sendVerification mails user's chosen address its verification link, or the notice
-// that another account holds it; an address the user already holds verified gets
-// nothing.
+// that it is another account's, which holds it or whose username it is
+// (belongsToAnother); an address the user already holds verified gets nothing.
 func (a *Auth[S, U, Tx]) sendVerification(ctx context.Context, user *sessioninfo.UserInfo, email string) error {
 	m := a.settings.mail
 	bare, err := address(email)
@@ -210,8 +210,11 @@ func (a *Auth[S, U, Tx]) sendVerification(ctx context.Context, user *sessioninfo
 	if err != nil && !httpio.HasNotFound(err) {
 		return errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
 	}
+	taken, err := a.belongsToAnother(ctx, user.ID, holder, bare)
 	switch {
-	case holder != nil && holder.ID != user.ID:
+	case err != nil:
+		return err
+	case taken:
 		return a.send(ctx, m.addressHeldMessage(bare))
 	case holder != nil && holder.EmailVerified():
 		return nil
@@ -336,7 +339,8 @@ func (a *Auth[S, U, Tx]) emailHint(ctx context.Context, user *sessioninfo.UserIn
 //
 // The address of a person who signs in through an organization's directory is refused a
 // change (Conflict): it is the directory's. The call answers the same whether or not
-// another account holds the new address, which is then told so by mail and sent no link,
+// the new address belongs to another account, which holds it or whose username it is
+// (belongsToAnother); the address is then told so by mail and sent no link,
 // so the caller learns nothing about an address that is not their person's. An address
 // the account already holds confirmed is nothing to change and mails nothing. A value
 // that is no address is a BadRequest, and an address sent five links and codes within
@@ -374,7 +378,11 @@ func (p *AuthAPI[S, U, Tx]) RequestAddressChange(ctx context.Context, userID imp
 	if err != nil && !httpio.HasNotFound(err) {
 		return errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
 	}
-	if holder != nil && holder.ID != user.ID {
+	taken, err := a.belongsToAnother(ctx, user.ID, holder, bare)
+	if err != nil {
+		return err
+	}
+	if taken {
 		return a.send(ctx, m.addressHeldMessage(bare))
 	}
 	token, hash, err := linkToken()
@@ -400,6 +408,45 @@ func (p *AuthAPI[S, U, Tx]) RequestAddressChange(ctx context.Context, userID imp
 	}
 
 	return nil
+}
+
+// belongsToAnother reports whether email belongs to an account other than self
+// (impulse.NilUUID for none), given holder, the account the store found holding it,
+// confirmed or not (nil for none): holder is another account, or no account holds the
+// address and another account's username is the address (accountNamedBy). Each place
+// that asks who holds an address answers an address that belongs to another account
+// as one another account holds, in the words it has for that, since the store refuses
+// to give it to any other account (dbtype.RefuseEmailNamed).
+func (a *Auth[S, U, Tx]) belongsToAnother(ctx context.Context, self impulse.UUID, holder *sessionstorage.SessionUser, email string) (bool, error) {
+	if holder != nil {
+		return holder.ID != self, nil
+	}
+	named, err := a.accountNamedBy(ctx, email)
+	if err != nil || named == nil {
+		return false, err
+	}
+
+	return named.ID != self, nil
+}
+
+// accountNamedBy is the account whose username is email, nil for none. An address no
+// account holds belongs to the account it names (belongsToAnother). On a store whose
+// usernames are the addresses it is nil: there the address is the username, and the
+// store's read by address finds its account.
+func (a *Auth[S, U, Tx]) accountNamedBy(ctx context.Context, email string) (*sessionstorage.SessionUser, error) {
+	if a.registered().usernameIsEmail() {
+		return nil, nil
+	}
+	named, err := a.storage.UserByUserName(ctx, email)
+	if err != nil {
+		if httpio.HasNotFound(err) {
+			return nil, nil
+		}
+
+		return nil, errors.Wrap(err, "sessionstorage.AuthStore.UserByUserName()")
+	}
+
+	return named, nil
 }
 
 // emailConfirm is Email().Confirm().

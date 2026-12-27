@@ -722,20 +722,23 @@ func testInvitationSignIn(ctx context.Context, t *testing.T, h *AuthHarness) {
 
 	// An invitation to an address another user holds grants, but writes no address: the
 	// directory names the invited address for the person (unverified, so the
-	// provisioning is not refused for it) and the row is written without it.
+	// provisioning is not refused for it) under a sign-in name of its own, and the row
+	// is written without it.
 	if _, err := in.Driver.CreateUser(ctx, &dbtype.InsertSessionUser{Username: "sam", Email: strPtr("taken@lakeside.edu")}, nil); err != nil {
 		t.Fatalf("CreateUser() error = %v", err)
 	}
 	takenLink := insertInvitation(ctx, t, in.Driver, "taken@lakeside.edu", "lakeside", []string{"Coach"}, tokenHash(3))
-	takenIdentity := entra("oid-taken", "taken@lakeside.edu")
-	takenReq := &sessioninfo.NewSessionRequest{Reason: sessioninfo.ReasonLogin, Username: "taken@lakeside.edu", Identity: takenIdentity, Invitation: invitationOf(takenLink)}
+	takenIdentity := &sessioninfo.Identity{
+		Method: sessioninfo.MethodAzure, Connection: "tenant-1", Subject: "oid-taken", Email: "taken@lakeside.edu", SignInName: "taken@tenant-1.example",
+	}
+	takenReq := &sessioninfo.NewSessionRequest{Reason: sessioninfo.ReasonLogin, Username: takenIdentity.SignInName, Identity: takenIdentity, Invitation: invitationOf(takenLink)}
 	err = signInRequest(ctx, in, takenReq)
 	assertProvisioned(ctx, t, in.Driver, err, takenReq, takenIdentity, "tenant-1")
 	if !takenReq.Invitation.Accepted {
 		t.Error("Invitation.Accepted = false when the address is held elsewhere, want accepted")
 	}
 	assertEmail(t, "the user provisioned by an invitation to a held address", mustUser(ctx, t, in.Driver, takenReq.UserID), nil, false)
-	assertAccepted(t, rec, "accepted:taken@lakeside.edu", takenReq.UserID.String()+" taken@lakeside.edu lakeside Coach")
+	assertAccepted(t, rec, "accepted:taken@lakeside.edu", takenReq.UserID.String()+" taken@tenant-1.example lakeside Coach")
 }
 
 func testInvitationDead(ctx context.Context, t *testing.T, h *AuthHarness) {

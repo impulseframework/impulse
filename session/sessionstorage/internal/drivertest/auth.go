@@ -598,6 +598,12 @@ func newSignIn[Tx any](
 
 // AuthHarness adapts one driver package to the users suite.
 type AuthHarness struct {
+	// ReadCommitted says the driver's transactions run at read committed: each statement
+	// reads what other transactions have committed by then, and racing sign-ins are held
+	// inside their transactions together. A case that orders such a race waits for every
+	// racer under it, and fails where the race did not happen (firstSignInRace). False
+	// for a driver whose transactions are serializable.
+	ReadCommitted bool
 	// New prepares a fresh database with schema and returns a driver configured per cfg.
 	New func(ctx context.Context, t *testing.T, schema AuthSchema, cfg AuthConfig) *AuthInstance
 	// CountAuthEvents counts the session's rows in SessionAuthEvents directly.
@@ -629,6 +635,10 @@ type AuthHarness struct {
 	// requires a new password: the library reads the mark and clears it, and no write of
 	// the driver's sets it.
 	RequirePasswordChange func(ctx context.Context, t *testing.T, raw any, userID impulse.UUID)
+	// WriteAddress writes email on the user's row directly, confirmed or not, bypassing
+	// the driver: a row stored before the store refused an address that is another
+	// account's username.
+	WriteAddress func(ctx context.Context, t *testing.T, raw any, userID impulse.UUID, email string, confirmed bool)
 	// AuditRows reads every row of the audit records table directly, the oldest first:
 	// each by its columns' names (auditlog.Columns), with the columns that hold
 	// nothing left out, the text as strings, OtherRoleNames as []string and the times as
@@ -666,6 +676,8 @@ func RunAuth(t *testing.T, h *AuthHarness) {
 		{name: "the code mailed to an invited address finds the account that holds it, confirmed or not, and is no way in to one somebody signs in to: with a password it waits for the password, a second identity is refused, and an account nobody signs in to yet takes its first identity", run: testInvitationByCodeAddressHeld},
 		{name: "the code mailed to an invited address makes no other account the one invited while another holds the address, linked or found under the directory's name, with a password or without, nor one under another name where the usernames are the addresses", run: testInvitationByCodeNotTheInvited},
 		{name: "the code mailed to an invited address proves that invitation's acceptance and nothing else: with the invitation dead nothing is made, linked or confirmed, and a registration that mails no code has none to accept on", run: testInvitationByCodeAlone},
+		{name: "the code mailed to an invited address that is an account's username finds that account as it finds one that holds the address, a rule that still provisions is refused, and no other account is the one invited, linked or found under the directory's name", run: testInvitationToAUsername},
+		{name: "a Google sign-in through a rule that provisions, whose vouched address is another account's username, is refused as beside an account that holds the address, an invitation mailed to the address standing", run: testVouchedAddressIsAUsername},
 		{name: "an invitation accepted through a directory that asserts an address it did not verify waits for the code as one that asserts none: the claim makes no account, spends no invitation and makes no linked account the one invited", run: testInvitationUnverifiedAddress},
 		{name: "a driver whose sign-in methods table is not there says so: an error naming the table, never a method read as invite only", run: testSignInMethodsMissingTable},
 		{name: "the sign-in settings are one row for the whole Auth, absent until a setting is written: each write sets its one field and leaves the other as it stands, a write with no row makes it with the other field at its default, and a sign-in's transaction reads what a plain read does", run: testSignInSettingsOneField},
@@ -704,10 +716,13 @@ func RunAuth(t *testing.T, h *AuthHarness) {
 		{name: "a directory-only tenant's own administrator signs in with a password once the mailed code is given, and nobody else does", run: testTenantAdministratorsWayIn},
 		{name: "a tenant's sign-in settings restrict its own door alone: a session reaches every tenant that seats the person but a directory-only tenant whose directory they did not sign in through", run: testTenantDoor},
 		{name: "a first link made on a name alone, to an account that has never signed in, is made only through the directory of the one tenant the account belongs to or with the account's own invitation", run: testFirstLinkByName},
+		{name: "a sign-in under the name of an account created ahead that stands on the account's own invitation, dead, is refused in one run: the second read of the link does not take the run's own link for a racing sign-in's", run: testDeadInvitationRunsOnce},
 		{name: "an identity the application has not seen is linked on a name alone only as an account's first link, never as a second identity: a colleague is not linked into an account another person made under their name", run: testSecondIdentityByName},
 		{name: "a provisioned username that is taken is refused as a conflict, and nothing is linked", run: testProvisionUsernameTaken},
 		{name: "concurrent first sign-ins of one identity link it once", run: testConcurrentFirstSignIn},
 		{name: "concurrent first sign-ins of one identity through a provisioning resolver all succeed and provision it once", run: testConcurrentFirstProvision},
+		{name: "a first sign-in that loses a race for its person's account, and whose rules then read the account the winner made, is not refused beside it: it runs once more and finds the winner's link", run: testFirstSignInRaceReadsTheWinner},
+		{name: "the first sign-ins of an invited person that race are both signed in: the one that finds the invitation used by the other runs once more and finds the other's link", run: testInvitedFirstSignInRace},
 		{name: "links are managed outside sign-in, a link is read by its id, and the last means of sign-in stays", run: testLinkManagement},
 		{name: "an identity is unlinked from a password-less user only while another that signs them in remains", run: testUnlinkKeepsAMeansOfSignIn},
 		{name: "two unlinks of a password-less user's two identities, asked at once, leave the user one", run: testUnlinksRace},
@@ -755,6 +770,11 @@ func RunAuth(t *testing.T, h *AuthHarness) {
 		{name: "where the usernames are the addresses, a confirmation by link renames the account and its live session and says so whenever the username changed in any byte, and an address that is another account's username writes nothing", run: testConfirmAddressByLinkUsernameIsEmail},
 		{name: "two links for one account followed at once confirm one address: the other is asked its rule on what the first wrote", run: testConfirmAddressByLinkRace},
 		{name: "an address is matched by the case of its ASCII letters alone", run: testAddressFold},
+		{name: "a username that is an address another account holds, confirmed or not, in any case of its ASCII letters, is refused by every write of a username: in its own sentence by an operator's writes, as the username's conflict inside a sign-in's transaction, and nothing is written", run: testUsernameHeldAsEmailRefused},
+		{name: "an address that is another account's username is refused by every write of an address: in its own sentence by an operator's writes, as an address another account holds by a confirmation, as the address's conflict inside a transaction, and nothing written by a claim or a sign-in code's write", run: testEmailHeldAsUsernameRefused},
+		{name: "an account whose username is its own address passes every write of its username and its address, and a new one under an address another account holds is refused as that address is", run: testOwnAddressAsUsername},
+		{name: "a pair stored before the rule keeps working: the account that holds the other's username as its address puts it on again, confirms it and claims it, and the account named by it is renamed in another case", run: testPairStoredBeforeTheRule},
+		{name: "a store whose usernames are the addresses, and one that keeps no addresses, answer every write as before", run: testCrossingUnaskedElsewhere},
 		{name: "a username with an @ in it is matched as an address is, by the case of its ASCII letters alone, and any other without regard to case or to how its letters are composed", run: testUsernameFold},
 		{name: "a sign-in refused or held before the acceptance leaves the invitation standing, nothing consumed and nothing granted", run: testInvitationKeptOnRefusal},
 		{name: "a method's verified address is claimed for a user without one, once, and never over another user's", run: testClaimVerifiedEmail},

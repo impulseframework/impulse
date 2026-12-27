@@ -33,6 +33,15 @@ type Addresses interface {
 	VerifyUserEmailIfHeldIn(ctx context.Context, userID impulse.UUID, held *string, emails ...string) ([]bool, error)
 	// UserByUsernameIn reads the user named username, or nil.
 	UserByUsernameIn(ctx context.Context, username string) (*dbtype.User, error)
+	// InsertUserIn writes user as a sign-in's transaction does, and answers the
+	// transaction's error.
+	InsertUserIn(ctx context.Context, user *dbtype.InsertSessionUser) (impulse.UUID, error)
+	// VerifyUserEmailIn writes email on userID, verified, as a confirmation by link's
+	// transaction does, and answers the transaction's error.
+	VerifyUserEmailIn(ctx context.Context, userID impulse.UUID, email string) error
+	// SignInConflict is the driver's classification of the error a sign-in's
+	// transaction ended with.
+	SignInConflict(err error) dbtype.SignInConflict
 }
 
 // NewAddresses returns an instance's Addresses over d.
@@ -132,6 +141,41 @@ func (a *addressesIn[Tx]) UserByUsernameIn(ctx context.Context, username string)
 	}
 
 	return user, nil
+}
+
+func (a *addressesIn[Tx]) InsertUserIn(ctx context.Context, user *dbtype.InsertSessionUser) (impulse.UUID, error) {
+	var id impulse.UUID
+	if err := a.d.Transact(ctx, func(ctx context.Context, tx Tx) error {
+		var err error
+		id, err = a.d.InsertUserIn(ctx, tx, user)
+		if err != nil {
+			return errors.Wrap(err, "signinflow.Driver.InsertUserIn()")
+		}
+
+		return nil
+	}); err != nil {
+		return impulse.NilUUID, errors.Wrap(err, "signinflow.Driver.Transact()")
+	}
+
+	return id, nil
+}
+
+func (a *addressesIn[Tx]) VerifyUserEmailIn(ctx context.Context, userID impulse.UUID, email string) error {
+	if err := a.d.Transact(ctx, func(ctx context.Context, tx Tx) error {
+		if err := a.d.VerifyUserEmailIn(ctx, tx, userID, email); err != nil {
+			return errors.Wrap(err, "signinflow.Driver.VerifyUserEmailIn()")
+		}
+
+		return nil
+	}); err != nil {
+		return errors.Wrap(err, "signinflow.Driver.Transact()")
+	}
+
+	return nil
+}
+
+func (a *addressesIn[Tx]) SignInConflict(err error) dbtype.SignInConflict {
+	return a.d.SignInConflict(err)
 }
 
 // foldPairs are the pairs the cases run over, all at lakeside.edu: a stored address,

@@ -328,8 +328,9 @@ func (a *Auth[S, U, Tx]) invitationOpen() http.HandlerFunc {
 		SignUp          bool      `json:"signUp"`
 		UsernameIsEmail bool      `json:"usernameIsEmail"`
 		Methods         []string  `json:"methods"`
-		// AccountExists and HasPassword: whether an account already holds the invited
-		// address, and whether it signs in with a password (see standingInvitationAnswer).
+		// AccountExists and HasPassword: whether the invited address belongs to an
+		// account, which holds it or whose username it is, and whether that account signs
+		// in with a password (see standingInvitationAnswer).
 		AccountExists bool `json:"accountExists"`
 		HasPassword   bool `json:"hasPassword"`
 	}
@@ -369,7 +370,8 @@ func (a *Auth[S, U, Tx]) invitationOpen() http.HandlerFunc {
 }
 
 // invitedAccountState is what an invitation's answers say of the invited address: whether an
-// account already holds it, verified or not, whether that account signs in with a
+// account already holds it, verified or not, or, where none holds it, has it as its
+// username (accountNamedBy), whether that account signs in with a
 // password, and the external registrations through which the invitation can be
 // accepted. What the login page shows the invitee turns on it: the password form for an
 // account with one, the account form where none holds the address, and a button for
@@ -395,12 +397,16 @@ type invitedAccountState struct {
 func (a *Auth[S, U, Tx]) invitedAccount(ctx context.Context, email string) (*invitedAccountState, error) {
 	admitting := a.admittingMethodNames(email)
 	user, err := a.storage.UserByEmail(ctx, email)
-	if err != nil {
-		if httpio.HasNotFound(err) {
-			return &invitedAccountState{exists: false, hasPassword: false, methods: admitting}, nil
-		}
-
+	if err != nil && !httpio.HasNotFound(err) {
 		return nil, errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
+	}
+	if user == nil {
+		if user, err = a.accountNamedBy(ctx, email); err != nil {
+			return nil, err
+		}
+	}
+	if user == nil {
+		return &invitedAccountState{exists: false, hasPassword: false, methods: admitting}, nil
 	}
 	if user.PasswordHash != nil {
 		return &invitedAccountState{exists: true, hasPassword: true, methods: admitting}, nil
@@ -646,15 +652,21 @@ func (a *Auth[S, U, Tx]) holdInvitedSignUp(ctx context.Context, w http.ResponseW
 	}, wait)
 }
 
-// addressFree answers 409, in the words the account's creation would, where another
-// account holds the address of insert. It asks nothing of the username: the account's
-// creation answers that, once the code has proven the invited address.
+// addressFree answers 409, in the words the account's creation would, where the address
+// of insert belongs to another account, which holds it or whose username it is
+// (belongsToAnother). It asks nothing of the username: the account's creation answers
+// that, once the code has proven the invited address.
 func (a *Auth[S, U, Tx]) addressFree(ctx context.Context, insert *sessionstorage.InsertSessionUser) error {
-	switch _, err := a.storage.UserByEmail(ctx, *insert.Email); {
-	case err == nil:
-		return httpio.NewConflictMessageWithError(errors.Newf("the email address %q is already in use", *insert.Email), dbtype.EmailInUseMessage)
-	case !httpio.HasNotFound(err):
+	holder, err := a.storage.UserByEmail(ctx, *insert.Email)
+	if err != nil && !httpio.HasNotFound(err) {
 		return errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
+	}
+	taken, err := a.belongsToAnother(ctx, impulse.NilUUID, holder, *insert.Email)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return httpio.NewConflictMessageWithError(errors.Newf("the email address %q is already in use", *insert.Email), dbtype.EmailInUseMessage)
 	}
 
 	return nil

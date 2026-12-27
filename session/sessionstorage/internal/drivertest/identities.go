@@ -803,6 +803,277 @@ func testConcurrentFirstProvision(ctx context.Context, t *testing.T, h *AuthHarn
 	}
 }
 
+// firstSignInRacer is the context key of a racing sign-in's number.
+type firstSignInRacer struct{}
+
+// firstSignInRace orders racing first sign-ins of one identity, from inside a hook each
+// of them runs, into the race a database loses whose transactions read what others
+// committed meanwhile. Every sign-in has read the identity as linked to no user before
+// any of them is decided: the first to reach the hook waits there until every racer
+// has, and then goes on alone. The others wait until they are let go (letGo), by when
+// the first has written what they are to read. A sign-in is held once: where its
+// resolution runs once more, of the flow's own accord or because the database ended its
+// transaction, the hook answers at once.
+//
+// Under a driver whose transactions run at read committed (AuthHarness.ReadCommitted)
+// the racers are all held inside their transactions together, so the waits are long,
+// and check fails the case where one of them ran out: the case would have passed
+// without the race it is for. Of any other driver nothing is asked: each wait ends by
+// itself after a short while, so a database under which the sign-ins do not all reach
+// the hook together cannot stall the case, and whichever commits first, the others
+// find its link.
+type firstSignInRace struct {
+	racers int
+	// together is how long the first racer waits for the others, apart how long the
+	// others wait to be let go, and must says the race has to happen.
+	together time.Duration
+	apart    time.Duration
+	must     bool
+	mu       sync.Mutex
+	held     map[int]bool
+	all      chan struct{}
+	gone     chan struct{}
+	once     sync.Once
+	missed   atomic.Bool
+}
+
+func newFirstSignInRace(h *AuthHarness, racers int) *firstSignInRace {
+	r := &firstSignInRace{racers: racers, together: 2 * time.Second, apart: 5 * time.Second, held: make(map[int]bool, racers), all: make(chan struct{}), gone: make(chan struct{})}
+	if h.ReadCommitted {
+		r.together, r.apart, r.must = 30*time.Second, 30*time.Second, true
+	}
+
+	return r
+}
+
+// racing is ctx for the racing sign-in numbered racer: its hooks are called with it,
+// which is how hold tells the sign-ins apart.
+func (r *firstSignInRace) racing(ctx context.Context, racer int) context.Context {
+	return context.WithValue(ctx, firstSignInRacer{}, racer)
+}
+
+// hold is what a racer's hook waits out before it answers, the first time the racer
+// reaches it: the first racer to reach it waits until every racer has, and the others
+// until they are let go.
+func (r *firstSignInRace) hold(ctx context.Context) error {
+	racer, ok := ctx.Value(firstSignInRacer{}).(int)
+	if !ok {
+		return errors.New("the hook was not called with its sign-in's context")
+	}
+	r.mu.Lock()
+	again := r.held[racer]
+	r.held[racer] = true
+	first := !again && len(r.held) == 1
+	if !again && len(r.held) == r.racers {
+		close(r.all)
+	}
+	r.mu.Unlock()
+
+	met := true
+	switch {
+	case again:
+	case first:
+		met = waitAWhile(r.all, r.together)
+	default:
+		met = waitAWhile(r.gone, r.apart)
+	}
+	if !met {
+		r.missed.Store(true)
+	}
+
+	return nil
+}
+
+// letGo lets the racers go that wait for the first: it has written what they are to
+// read, or its sign-in has returned.
+func (r *firstSignInRace) letGo() {
+	r.once.Do(func() {
+		close(r.gone)
+	})
+}
+
+// check fails t where the race had to happen and a racer waited out its limit instead.
+func (r *firstSignInRace) check(t *testing.T) {
+	t.Helper()
+
+	if r.must && r.missed.Load() {
+		t.Errorf("the racing sign-ins were not held inside their transactions together: a wait ran out, so the case did not see the race it is for")
+	}
+}
+
+// waitAWhile waits for done, and no longer than limit: false where the limit came
+// first.
+func waitAWhile(done <-chan struct{}, limit time.Duration) bool {
+	select {
+	case <-done:
+		return true
+	case <-time.After(limit):
+		return false
+	}
+}
+
+// testFirstSignInRaceReadsTheWinner races first Google sign-ins of one person so that
+// the losers' rules read the winner's account, committed since they read the identity
+// as unlinked. That account is the person's own, made a moment ago through this very
+// identity, so no loser is refused beside it: each runs once more and finds the
+// winner's link. Without the second read of the link a loser is refused where its
+// transaction reads what the winner committed: by the rule that provisions under the
+// vouched address, as beside an account the address names, and by the standard rule,
+// as a second identity on the name.
+func testFirstSignInRaceReadsTheWinner(ctx context.Context, t *testing.T, h *AuthHarness) {
+	const address = "race@lakeside.edu"
+	tests := []struct {
+		name     string
+		accounts Accounts
+		answer   func(req *sessioninfo.NewSessionRequest) *signin.Resolution
+	}{
+		{
+			name:     "through a registration's own rule that names the new account by the address Google vouches for",
+			accounts: NoStandardRule,
+			answer: func(req *sessioninfo.NewSessionRequest) *signin.Resolution {
+				return signin.Provision(&signin.NewUser{Username: req.Identity.Email}, nil)
+			},
+		},
+		{
+			name:     "through the standard rule of a method open to sign-up",
+			accounts: Open,
+			answer: func(*sessioninfo.NewSessionRequest) *signin.Resolution {
+				return signin.Standard()
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			const racers = 3
+			race := newFirstSignInRace(h, racers)
+			in := h.New(ctx, t, Auth, AuthConfig{Auth: true, Accounts: tt.accounts, Resolve: func(ctx context.Context, _ HookTx, req *sessioninfo.NewSessionRequest) (*signin.Resolution, error) {
+				if err := race.hold(ctx); err != nil {
+					return nil, err
+				}
+
+				return tt.answer(req), nil
+			}})
+
+			var wg sync.WaitGroup
+			ids := make([]impulse.UUID, racers)
+			errs := make([]error, racers)
+			for i := range racers {
+				wg.Go(func() {
+					// The first sign-in to return is the one that was decided alone: its
+					// account stands, for the others' rules to read.
+					defer race.letGo()
+
+					_, req, err := signIn(race.racing(ctx, i), in, google("google-race", address), sessioninfo.ReasonLogin)
+					if err == nil {
+						ids[i] = req.UserID
+					}
+					errs[i] = err
+				})
+			}
+			wg.Wait()
+
+			race.check(t)
+			for i, err := range errs {
+				if err != nil {
+					t.Errorf("sign-in %d error = %v, want every racing sign-in to succeed: the loser finds the winner's link", i, err)
+				}
+			}
+			user, err := in.Driver.UserByUserName(ctx, address)
+			if err != nil {
+				t.Fatalf("UserByUserName() error = %v", err)
+			}
+			for i, id := range ids {
+				if errs[i] == nil && id != user.ID {
+					t.Errorf("sign-in %d signed in to %v, want the one account made %v", i, id, user.ID)
+				}
+			}
+			links, err := in.Driver.IdentitiesByUser(ctx, user.ID)
+			if err != nil {
+				t.Fatalf("IdentitiesByUser() error = %v", err)
+			}
+			if len(links) != 1 {
+				t.Errorf("IdentitiesByUser() = %d links, want exactly 1", len(links))
+			}
+		})
+	}
+}
+
+// testInvitedFirstSignInRace races the two first sign-ins of an invited person through
+// a method that is invite only, both carrying the invitation, so that the loser finds
+// the invitation used by the winner. Both have read that no account stands under the
+// sign-in name when the winner is decided: the standard rule then asks for the
+// directory's declaration, which is where they are held. The loser is let go once the
+// winner has consumed the invitation and made its account, and its own consumption
+// finds no live invitation once the winner has committed. The invitation was accepted
+// for this very person, a moment ago, so the loser is not told that it has expired: it
+// runs once more and finds the winner's link. The identity is a directory's that does
+// not vouch for its address, under a sign-in name that is no address of the account's,
+// so nothing the loser reads but the invitation is the winner's, early or late.
+func testInvitedFirstSignInRace(ctx context.Context, t *testing.T, h *AuthHarness) {
+	const (
+		address = "invited-race@lakeside.edu"
+		racers  = 2
+	)
+	race := newFirstSignInRace(h, racers)
+	in := h.New(ctx, t, Auth, AuthConfig{
+		Auth: true, Accounts: InviteOnly,
+		Admission: &DirectoryAdmission{Directories: func(ctx context.Context, _ HookTx, _ signin.Directory) ([]signin.DeclaredDirectory, error) {
+			// No tenant declares the directory, so the method decides: invite only.
+			return nil, race.hold(ctx)
+		}},
+		Accept: func(context.Context, HookTx, impulse.UUID, string, *sessioninfo.Invitation) (func(context.Context), error) {
+			// The winner has consumed the invitation and written its account and link,
+			// and has not committed.
+			race.letGo()
+
+			return nil, nil
+		},
+	})
+	link := insertInvitation(ctx, t, in.Driver, address, "lakeside", []string{"Teacher"}, tokenHash(1))
+	username := unverifiedAddress(address).SignInName
+
+	var wg sync.WaitGroup
+	ids := make([]impulse.UUID, racers)
+	errs := make([]error, racers)
+	for i := range racers {
+		wg.Go(func() {
+			defer race.letGo()
+
+			identity := unverifiedAddress(address)
+			req := &sessioninfo.NewSessionRequest{Reason: sessioninfo.ReasonLogin, Username: identity.SignInName, Identity: identity, Invitation: invitationOf(link)}
+			errs[i] = signInRequest(race.racing(ctx, i), in, req)
+			ids[i] = req.UserID
+		})
+	}
+	wg.Wait()
+
+	race.check(t)
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("sign-in %d error = %v, want both racing sign-ins of the invited person signed in: the loser finds the winner's link", i, err)
+		}
+	}
+	user, err := in.Driver.UserByUserName(ctx, username)
+	if err != nil {
+		t.Fatalf("UserByUserName() error = %v", err)
+	}
+	for i, id := range ids {
+		if errs[i] == nil && id != user.ID {
+			t.Errorf("sign-in %d signed in to %v, want the one account made %v", i, id, user.ID)
+		}
+	}
+	links, err := in.Driver.IdentitiesByUser(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("IdentitiesByUser() error = %v", err)
+	}
+	if len(links) != 1 {
+		t.Errorf("IdentitiesByUser() = %d links, want exactly 1", len(links))
+	}
+	if h.MailLinkConsumedAt(ctx, t, in.Raw, tokenHash(1)) == nil {
+		t.Errorf("the invitation is still live, want it accepted by the sign-in that won")
+	}
+}
+
 func testLinkManagement(ctx context.Context, t *testing.T, h *AuthHarness) {
 	in := h.New(ctx, t, Auth, AuthConfig{Auth: true})
 	sso := createUser(ctx, t, in.Driver, "sso@lakeside.edu")

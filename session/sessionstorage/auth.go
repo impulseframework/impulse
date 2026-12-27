@@ -413,10 +413,12 @@ type AuthStore[Tx any] interface {
 	UserByEmail(ctx context.Context, email string) (*SessionUser, error)
 	// SetUserEmail puts an address on a user by hand, unverified, or takes it off
 	// (nil): an administrator's entry, which reserves the address. An address another
-	// user holds is a Conflict; on a store whose usernames are the addresses the
-	// entry is refused. Taking the address off ends, in the same transaction, the
-	// sign-in codes mailed for the user's pending sign-ins, so a code mailed before
-	// the change and entered after it is dead and writes nothing back.
+	// user holds is a Conflict, and so is one that is another user's username, in a
+	// sentence of its own (see the README's "Users and their email address"); on a
+	// store whose usernames are the addresses the entry is refused. Taking the address
+	// off ends, in the same transaction, the sign-in codes mailed for the user's
+	// pending sign-ins, so a code mailed before the change and entered after it is dead
+	// and writes nothing back.
 	SetUserEmail(ctx context.Context, id impulse.UUID, email *string, record *auditlog.Record) error
 	// VerifyUserEmail writes the address the person has just proven they read,
 	// verified at the database's time, replacing whatever the user held; on a store

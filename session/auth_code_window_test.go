@@ -111,6 +111,7 @@ func TestAuth_ACodeWritesOnlyWhileTheAccountHoldsWhatItHeld(t *testing.T) {
 				return accountHolding(userID, holds, tt.confirmed), nil
 			}).AnyTimes()
 			f.store.EXPECT().UserByEmail(gomock.Any(), gomock.Any()).Return(nil, httpio.NewNotFoundMessage("no user holds the address")).AnyTimes()
+			f.store.EXPECT().UserByUserName(gomock.Any(), gomock.Cond(isAddress)).Return(nil, httpio.NewNotFoundMessage("no user has the username")).AnyTimes()
 			if !tt.dead {
 				f.store.EXPECT().ConsumePendingSignIn(gomock.Any(), pending.TokenHash).Return(nil)
 				f.expectSignIn(impulse.Must(impulse.NewUUID()), func(req *sessioninfo.NewSessionRequest) { req.UserID, req.Username = userID, "pat" },

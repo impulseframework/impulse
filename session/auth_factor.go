@@ -293,7 +293,8 @@ func (a *Auth[S, U, Tx]) vouchedDestination(ctx context.Context, p *pendingState
 
 // vouchedAddressTakesCode reports whether vouched, the address a wait's sign-in vouched
 // for, can take the code of the wait's account, user, which holds no address. It cannot
-// where another account holds it, confirmed or not, nor where an invitation that stands
+// where it belongs to another account, which holds it, confirmed or not, or whose
+// username it is (belongsToAnother), nor where an invitation that stands
 // was mailed to it (invitationStandsFor). These are the two cases where the same
 // address typed at the step is mailed no code (enrollEmail): its mailbox is told that
 // the address is another account's, or to open the invitation's link. So the step
@@ -304,8 +305,9 @@ func (a *Auth[S, U, Tx]) vouchedAddressTakesCode(ctx context.Context, user *sess
 	if err != nil && !httpio.HasNotFound(err) {
 		return false, errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
 	}
-	if holder != nil && holder.ID != user.ID {
-		return false, nil
+	taken, err := a.belongsToAnother(ctx, user.ID, holder, vouched)
+	if err != nil || taken {
+		return false, err
 	}
 	invited, err := a.invitationStandsFor(ctx, vouched)
 	if err != nil {
@@ -376,7 +378,8 @@ func (a *Auth[S, U, Tx]) standingCodeStands(ctx context.Context, p *pendingState
 // good on the account's own person's sign-in while no other account holds that address.
 // So is the code mailed to the address the sign-in vouched for (vouchedDestination),
 // which nobody gave: it is good on that sign-in, which is already the account's, while
-// no other account holds the address.
+// no other account holds the address. An address no account holds that is another
+// account's username belongs to that account (belongsToAnother), and its code is dead.
 func (a *Auth[S, U, Tx]) codeStands(ctx context.Context, p *pendingState, user *sessionstorage.SessionUser, email string) (bool, error) {
 	if user.Email != nil {
 		return sameAddress(*user.Email, email), nil
@@ -386,15 +389,15 @@ func (a *Auth[S, U, Tx]) codeStands(ctx context.Context, p *pendingState, user *
 		return false, err
 	}
 	holder, err := a.storage.UserByEmail(ctx, email)
-	if err != nil {
-		if httpio.HasNotFound(err) {
-			return true, nil
-		}
-
+	if err != nil && !httpio.HasNotFound(err) {
 		return false, errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
 	}
+	taken, err := a.belongsToAnother(ctx, user.ID, holder, email)
+	if err != nil {
+		return false, err
+	}
 
-	return holder.ID == user.ID, nil
+	return !taken, nil
 }
 
 // maskAddress renders an address for a screen that must not spell it out: the first
@@ -526,8 +529,9 @@ func (a *Auth[S, U, Tx]) sendCodeToUser(ctx context.Context, p *pendingState) (*
 	})
 }
 
-// enrollEmail mails the code to the address a user without one gives. An address
-// another account holds is told so by mail, and the screen is answered as sent. An
+// enrollEmail mails the code to the address a user without one gives. An address that
+// belongs to another account, which holds it or whose username it is
+// (belongsToAnother), is told so by mail, and the screen is answered as sent. An
 // address that an invitation which stands was mailed to is answered the same way: no
 // code is made, the mailbox is sent a message that says to open the invitation's link
 // (addressInvitedMessage), and the screen is answered as sent. While an invitation
@@ -570,7 +574,11 @@ func (a *Auth[S, U, Tx]) enrollEmail(ctx context.Context, p *pendingState, email
 	if err != nil && !httpio.HasNotFound(err) {
 		return nil, errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
 	}
-	if holder != nil && holder.ID != p.UserID.UUID {
+	taken, err := a.belongsToAnother(ctx, p.UserID.UUID, holder, bare)
+	if err != nil {
+		return nil, err
+	}
+	if taken {
 		if err := a.limitMail(ctx, bare); err != nil {
 			return nil, err
 		}
@@ -1340,7 +1348,7 @@ func (p *AuthAPI[S, U, Tx]) SendEmailCode(ctx context.Context) (codeEmail string
 // completes starts. A user who holds an address is refused (Conflict), and so is a
 // sign-in through Google whose code goes to the address Google vouched for
 // (SendEmailCode). An address
-// another account holds is told so by mail, and the call returns as if sent. An
+// that belongs to another account is told so by mail, and the call returns as if sent. An
 // address that an invitation which stands was mailed to is mailed no code either: its
 // mailbox is sent a message that says to open the invitation's link, and the call
 // returns as if sent. An address for which twenty-five wrong codes were entered at

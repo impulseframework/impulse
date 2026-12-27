@@ -94,7 +94,9 @@ func (m *mailLinks) holds(email string, user *sessionstorage.SessionUser) {
 
 // expectAccounts gives the fixture's store the users-by-address lookup the invitation
 // answers make (UserByEmail), answered from accounts, NotFound for an address none
-// holds; once per fixture, so a test may call it freely.
+// holds, and the lookup of an address as a username (UserByUserName of a name with an
+// @), answered from the accounts' usernames; once per fixture, so a test may call it
+// freely.
 func (m *mailLinks) expectAccounts(f *authFixture) {
 	m.once.Do(func() {
 		f.store.EXPECT().UserByEmail(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, email string) (*sessionstorage.SessionUser, error) {
@@ -108,7 +110,26 @@ func (m *mailLinks) expectAccounts(f *authFixture) {
 
 			return nil, httpio.NewNotFoundMessage("no user holds the address")
 		}).AnyTimes()
+		f.store.EXPECT().UserByUserName(gomock.Any(), gomock.Cond(isAddress)).DoAndReturn(func(_ context.Context, name string) (*sessionstorage.SessionUser, error) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			for _, u := range m.accounts {
+				if strings.EqualFold(u.Username, name) {
+					row := *u
+
+					return &row, nil
+				}
+			}
+
+			return nil, httpio.NewNotFoundMessage("no user has the username")
+		}).AnyTimes()
 	})
+}
+
+// isAddress reports whether name is written as an email address, as the names the
+// address checks look up are.
+func isAddress(name string) bool {
+	return strings.Contains(name, "@")
 }
 
 // expectMailLinks gives the fixture's store a mail links table and returns it.
@@ -1287,6 +1308,7 @@ func authEmailCase1(t *testing.T) {
 	f, recorder, links := newMailFixture(t, gomock.NewController(t))
 	f.expectSession(sessionID, pat(userID))
 	f.store.EXPECT().UserByEmail(gomock.Any(), "Pat@Lakeside.edu").Return(nil, httpio.NewNotFoundMessage("none"))
+	f.store.EXPECT().UserByUserName(gomock.Any(), "Pat@Lakeside.edu").Return(nil, httpio.NewNotFoundMessage("none"))
 
 	rr := f.asUser(f.auth.Email().Add(), sessionID, map[string]string{"email": "Pat@Lakeside.edu"}, nil)
 	if rr.Code != http.StatusOK {
@@ -1436,6 +1458,7 @@ func authSignUpCase1(t *testing.T) {
 	f, recorder, links := newMailFixture(t, gomock.NewController(t))
 	passwordMethodRows(f, true, "Member")
 	f.store.EXPECT().UserByEmail(gomock.Any(), "new@lakeside.edu").Return(nil, httpio.NewNotFoundMessage("none"))
+	f.store.EXPECT().UserByUserName(gomock.Any(), "new@lakeside.edu").Return(nil, httpio.NewNotFoundMessage("none"))
 
 	if rr := f.serve(f.auth.SignUp().Start(), http.MethodPost, "/sign-up", map[string]string{"email": "new@lakeside.edu"}, nil); rr.Code != http.StatusOK {
 		t.Fatalf("Start() = %d %s, want 200", rr.Code, rr.Body.String())

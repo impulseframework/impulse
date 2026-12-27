@@ -5990,7 +5990,8 @@ every policy store's schema holds it).
   theirs chooses another before anything else is served (both below).
 - A rename takes with it what is held under the old name: the person's sessions, the
   sessions they hold as someone else with their impersonation records, and every role
-  membership. A name another user holds is refused (409).
+  membership. A name another user holds is refused (409), and so is a name that is an
+  email address another user holds, confirmed or not, each in a sentence of its own.
 - An address an administrator sets changes nothing until the person confirms it. The
   method mails a link to the new address once the transaction has committed, and the
   account keeps the address it has until the person follows that link from the new

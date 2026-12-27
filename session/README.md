@@ -584,7 +584,16 @@ A sign-in runs in two transactions, the same on Spanner and PostgreSQL:
    read committed, so the decision that waited reads the link the one before it wrote;
    Spanner: the transaction is serializable), so two racing sign-ins from two
    connections cannot both link a password-less user. A transaction the database ends
-   to break a deadlock or a serialization failure runs once more.
+   to break a deadlock or a serialization failure runs once more. So does the
+   resolution of a first sign-in that is refused, or finds its invitation used, while
+   another first sign-in of the same identity commits its link: on PostgreSQL the one
+   that lost reads what the winner wrote, the account that is the person's own or the
+   invitation both carried, consumed. So before a refusal of an unlinked identity
+   stands, or the end of the invitation it stands on, the link is read once more, and
+   where the identity is linked by then the resolution runs again and finds the link.
+   That run answers as any sign-in through the link does: the person is signed in,
+   unless the sign-in rests on the code mailed for that invitation, which proves
+   nothing once the invitation is used.
 2. **Decision and session**: the user is read (a disabled one is refused), the
    sign-in policy runs, and the session row is inserted with its auth events and custom
    session data.
@@ -1382,8 +1391,9 @@ the password method is listed.
   the page hides the methods not named. For an invitation that makes a tenant,
   `newTenant` is true, `tenantName` is the name the invitation carries for it, and
   `directoryOnly` says it is accepted with an organization's account alone, so the page
-  offers no account with a password for it (see "Invitations"). `accountExists` says an account already holds
-  the invited address and `hasPassword` that it signs in with a password, so the page
+  offers no account with a password for it (see "Invitations"). `accountExists` says the invited address
+  belongs to an account, which holds it or whose username it is (see "Users and their
+  email address"), and `hasPassword` that it signs in with a password, so the page
   offers that account's password form, and offers to create an account only where
   none holds the address. Whoever holds the link is told this much, so the page can
   offer the right form; the link proves nothing of who holds it, and nothing is
@@ -2198,6 +2208,57 @@ with no @ in it is matched more widely, in Unicode's normalization and case fold
 PostgreSQL under the collation the column names, so the database's own collation changes
 nothing.
 
+**An address belongs to one account**, among one auth's accounts: the account that holds
+it, confirmed or not, or the account whose username it is. The store refuses each of its
+writes that would give an account a username that is an address another account holds,
+or an address that is another account's username, reading the other field in the
+write's own transaction. An administrator is told which field it is, in a 409:
+`AuthAPI.CreateSessionUser` and `AuthAPI.ChangeSessionUserUsername` answer "Another
+account already uses this as its email address. Choose another username." for the
+username, and `CreateSessionUser` and `AuthStore.SetUserEmail` answer "Another account
+already has this as its username. Use another address." for the address. The generated
+rename of a person (`Rename<Auth>User`) writes the user's row in the application's own
+transaction and not through the store, so it asks the rule there, of the account that
+holds the address (`identity.Store.UserByEmail`), and answers the username's sentence.
+Everyone else is answered as for an address another account holds, in the words they
+have for that: a sign-up, an address added or changed, an address given at the code step
+and an invitation's sign-up are pointed at the other account by mail, or told that the
+address is in use, and a code mailed to such an address is dead. An invitation mailed to
+an address that is an account's username, and that no account holds, is that account's
+own where its acceptance rests on the mailed code, as one mailed to an address the
+account holds is: the sign-in that enters its code finds that account, under the rules
+of any link (see "Invitations"), a rule that would still make a new account beside it is
+refused (`identity_rejected`; the cause in the log is `signin.ErrEmailHeld`), and no
+other account accepts it by the code. A Google sign-in, whose method vouches for its
+address, finds the account that address names by the name, under the standard rule. A
+registration's own rule that would make a new account for such a sign-in, where the
+address is an account's username and no account holds it, is refused the same way, with
+nothing written and an invitation it carries left standing; where an account holds the
+address, the sign-in is answered for the holder first (`identity_rejected` beside one
+that holds it confirmed, `address_held_unconfirmed` or `address_held_no_password` beside
+one that holds it unconfirmed). A sign-in
+that would make an account whose username is an address another account holds is refused
+(`identity_rejected`; the cause in the log is `signin.ErrUsernameHeldAsEmail`, which
+names the holder) and nothing is written: one through a directory that does not vouch
+for that address and names its person by it, or one a registration's own rule names so.
+A Google sign-in through a link the account already has, whose vouched address has since
+become another account's username, writes the address on nobody and goes on, and it
+accepts an invitation mailed to that address on Google's word, as it does where another
+account holds the address unconfirmed (see "Google writes its own" below). So does a
+Google sign-in that a registration's own rule links to an account other than the one the
+address names (`signin.Link`, or `signin.Confirm` and then that account's password); the
+standard rule never does, since it finds the named account by the name.
+An account whose username is its own address, in any case of its ASCII letters, passes
+every write. A write that leaves a value as the account holds it is not asked, so a pair
+stored before the rule (one account's address is the other's username) keeps working as
+it is; it is put right by renaming the one or changing the other's address. A seed, a
+bootstrap file or an import that would make such a pair stops at the second account. On
+PostgreSQL the read and the write run at read committed, so two writes in the same
+instant, one naming an account by an address as the other gives that address to another
+account, can both land and leave such a pair; Spanner's serializable transaction refuses
+one of them. None of this applies where the usernames are the addresses, since the two
+fields are one there.
+
 How an address gets onto a user:
 
 - **The person adds and verifies their own**, signed in: `Email().Add()` takes
@@ -2282,8 +2343,10 @@ How an address gets onto a user:
   beside the account that holds the address, is reached so, and an administrator
   settles which is the person's by removing the duplicate account or its sign-in name.
   An address another user holds unconfirmed refuses no sign-in to an account the person
-  already has (it refuses only the making of a second account, above), and neither does a
-  registration that holds no sign-in for an address (the point above). No other method's
+  already has (it refuses only the making of a second account, above), and neither does
+  one that is another user's username and that nobody holds: either is written on nobody,
+  and the sign-in goes on. Neither does a registration that holds no sign-in for an
+  address (the point above). No other method's
   word is kept, whatever it puts in `Identity.EmailVerified` and whatever it is
   named: the people who run a provider can mark any address verified, so an Entra
   user's address, or one an OpenID Connect provider calls verified, stays a prefill
@@ -2420,7 +2483,8 @@ administrator renamed them. A name without an @ is free to anyone. An administra
 rename (the generated `Rename<Auth>User`) and the application's own
 `ChangeSessionUserUsername` and `CreateSessionUser` are not held to it: an administrator
 gives an account the name its directory will send, and is who renames an account that
-holds a name it should not.
+holds a name it should not. Each is still refused a name that is an address another
+account holds (see "Users and their email address").
 
 **The person sees where they are signed in**, signed in: `Auth.OwnSessions()` answers
 their own live sessions, the one of the request first and marked, each with the name of
@@ -2531,8 +2595,9 @@ one it sends.
   nobody can sign in to yet, they are the registrations that could admit the address.
   For an account that has no password and signs in through a provider, they are the
   registrations that account signs in through and no other: the acceptance never gives
-  such an account a second sign-in. `accountExists` and `hasPassword` say whether an
-  account already holds the address and signs in with a password, so the page offers
+  such an account a second sign-in. `accountExists` and `hasPassword` say whether the
+  address belongs to an account, which holds it or whose username it is, and whether
+  that account signs in with a password, so the page offers
   that account's password form, and offers to create an account, beside the other
   methods, only where none holds the address. `tenantId` is the tenant the invitation
   seats the person in, and `tenantName` what people call it: the person reading the
@@ -2570,14 +2635,16 @@ one it sends.
   they did not open the invitation themselves, so they should tell the person who
   invited them. It speaks of no password, since the person may have no account yet.
   The account that holds the invited address, verified or not (an address an
-  administrator entered is kept for its account), is the one invited: with a password
+  administrator entered is kept for its account), or, where no account holds it, the
+  account whose username it is, is the one invited: with a password
   it is held for the password as any link is, without one and signing in through an
   identity it is refused (`identity_rejected`), and only where nobody signs in to it yet
   is it linked; no second account is made beside it. A person the identity is already
   linked to accepts at once where their account holds the invited address verified, and
   through the code, which then verifies the address onto the account, where it has
   verified none; an account that holds another verified address, and any account while
-  another one holds the invited address, is refused (`invitation_address`), as is an
+  another one holds the invited address or, where none holds it, has it as its
+  username, is refused (`invitation_address`), as is an
   account under another name on a store whose usernames are the addresses, which could
   not take the invited one. The code is the proof of that invitation's acceptance and of
   nothing else: entered once the invitation was used, withdrawn or ran out, it signs
@@ -2866,8 +2933,8 @@ judgment refuses is 400) and the username when the two are apart (one with an @ 
 is not the address the link was mailed to is 400), to `SignUp().Complete()`, which
 creates the account with the address verified and the method's default role, and signs
 the person in, answering as the password login does. `Start` answers `{}` whatever the
-address's state: an address an account already holds is pointed at that account by
-mail, and the screen says nothing.
+address's state: an address that belongs to an account, which holds it or whose
+username it is, is pointed at that account by mail, and the screen says nothing.
 
 Every application with the password method routes the three
 handlers; nothing in code offers or withholds sign-up. While the method is invite only,
@@ -3753,7 +3820,7 @@ table is the wire contract:
 | `organization_mismatch` | `RefusedOrganizationMismatch` | WorkOS: the profile belongs to another organization than the login requested. |
 | `no_roles` | `RefusedNoRoles` | The directory asserted no role the application recognizes: refused before anything is resolved or written, or by role synchronization once the session stood, for a method that cannot tell beforehand. |
 | `no_email_claim` | `RefusedNoEmailClaim` | Google: the ID token carries no `email` claim. |
-| `identity_rejected` | `RefusedIdentityRejected` | Auth: the account rule rejected the identity (its own code wins when it sets one), linked a user that has a password without confirmation, asked for a password confirmation on an Auth that registers no password method, a password-less user who signs in through another connection was matched or linked without trust, a password-less user who already signs in through an identity was matched by the sign-in name with no verified address to prove it, a password-less user who has never signed in and holds no email address was matched by a sign-in name the method does not vouch for, provisioned a new user for an identity whose verified address another user holds verified, a sign-in whose method vouches for its address reached a user who holds no verified address while another user holds that address verified, or the identity resolved to another user than it waited on. |
+| `identity_rejected` | `RefusedIdentityRejected` | Auth: the account rule rejected the identity (its own code wins when it sets one), linked a user that has a password without confirmation, asked for a password confirmation on an Auth that registers no password method, a password-less user who signs in through another connection was matched or linked without trust, a password-less user who already signs in through an identity was matched by the sign-in name with no verified address to prove it, a password-less user who has never signed in and holds no email address was matched by a sign-in name the method does not vouch for, provisioned a new user for an identity whose verified address another user holds verified, for one whose verified address no user holds and is a user's username, for a sign-in that entered the code mailed to an invited address that a user holds, confirmed or not, or that is a user's username, or under a username that is an address another user holds, confirmed or not, a sign-in whose method vouches for its address reached a user who holds no verified address while another user holds that address verified, or the identity resolved to another user than it waited on. |
 | `address_held_unconfirmed` | `RefusedAddressHeldUnconfirmed` | Auth: the sign-in would make a new account, its method vouches for its address, and an account with a password holds that address unconfirmed. Nothing is written; the person signs in to that account with its password and the mailed code confirms the address. |
 | `address_held_no_password` | `RefusedAddressHeldNoPassword` | Auth: the same, where the account that holds the address has no password to sign in with. Nothing is written; an administrator settles it. |
 | `not_invited` | `RefusedNotInvited` | Auth: the sign-in method is invite only, and the person holds no account and carries no invitation. |

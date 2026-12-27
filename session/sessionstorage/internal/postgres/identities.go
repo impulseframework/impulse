@@ -51,8 +51,13 @@ func (s *SessionStorageDriver) Transact(ctx context.Context, fn func(ctx context
 }
 
 // SignInConflict classifies a unique violation a sign-in's transaction ended with: the
-// user table's username indexes, its address index, or the identities table's key.
+// user table's username indexes, its address index, or the identities table's key. A
+// refusal of a username or an address that is the other field of another user is that
+// field's conflict (dbtype.CrossedFieldConflict).
 func (s *SessionStorageDriver) SignInConflict(err error) dbtype.SignInConflict {
+	if crossed := dbtype.CrossedFieldConflict(err); crossed != dbtype.NoSignInConflict {
+		return crossed
+	}
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
 		return dbtype.NoSignInConflict
@@ -220,13 +225,21 @@ func (s *SessionStorageDriver) UserByUsernameIn(ctx context.Context, tx pgx.Tx, 
 }
 
 // InsertUserIn writes a new user row inside tx and returns its ID: the one the insert
-// names, or a generated one where it names none.
+// names, or a generated one where it names none. A username that is an address another
+// user holds, or an address that is another user's username, is refused before the
+// write, read in tx (dbtype.RefuseNewUserCrossed), which SignInConflict names as that
+// field's conflict.
 func (s *SessionStorageDriver) InsertUserIn(ctx context.Context, tx pgx.Tx, user *dbtype.InsertSessionUser) (impulse.UUID, error) {
 	id := user.ID.UUID
 	if !user.ID.Valid {
 		var err error
 		if id, err = impulse.NewUUID(); err != nil {
 			return impulse.NilUUID, errors.Wrap(err, "impulse.NewUUID()")
+		}
+	}
+	if s.asksCrossing() {
+		if err := dbtype.RefuseNewUserCrossed(ctx, s, tx, id, user); err != nil {
+			return impulse.NilUUID, errors.Wrap(err, "dbtype.RefuseNewUserCrossed()")
 		}
 	}
 	query, args := s.userInsertStatement(id, user)

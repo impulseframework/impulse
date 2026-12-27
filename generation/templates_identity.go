@@ -1421,6 +1421,25 @@ func (store) UserByVerifiedEmail(ctx context.Context, txn resource.ReadWriteTran
 	return id, found, nil
 }
 
+func (store) UserByEmail(ctx context.Context, txn resource.ReadWriteTransaction, email string) (id impulse.UUID, found bool, err error) {
+	// A read that goes past the declarations, as UserByVerifiedEmail's is, and compared
+	// the same way. An address nobody confirmed counts: one an administrator entered is
+	// kept for its account, as in the session library.
+	stmt := spanner.Statement{
+		SQL:    "SELECT Id FROM {{ .Tables.Users }} WHERE NormalizedEmail = CAST(LOWER(CAST(@email AS BYTES)) AS STRING)",
+		Params: map[string]any{"email": email},
+	}
+	if err := txn.SpannerReadOnlyTransaction().Query(ctx, stmt).Do(func(row *spanner.Row) error {
+		found = true
+
+		return row.Column(0, &id)
+	}); err != nil {
+		return impulse.NilUUID, false, errors.Wrap(err, "spanner.RowIterator.Do()")
+	}
+
+	return id, found, nil
+}
+
 func (store) ConfirmedEmail(ctx context.Context, txn resource.ReadWriteTransaction, id impulse.UUID) (email string, found bool, err error) {
 	// A read that goes past the declarations, as UserByVerifiedEmail's is: an address
 	// nobody confirmed is no address to mail a person at, so it is not answered.
@@ -2805,7 +2824,8 @@ import (
 // takes what carries the name for people to read with it, in one transaction: the
 // sessions they hold and the impersonations they established. The roles stay where they
 // are: the permission store names a person by the id of their account. A name another
-// user holds is refused.` + identityTenantUserNote + identityCallerEntersNote + `
+// user holds is refused, and so is a name that is an email address another user holds,
+// confirmed or not, each in a sentence of its own.` + identityTenantUserNote + identityCallerEntersNote + `
 //
 // @rpc` + identityTenantScope + identityCallerEnters + `
 // @outlet({{ .Outlets }})

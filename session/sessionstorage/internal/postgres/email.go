@@ -75,9 +75,12 @@ func (s *SessionStorageDriver) UserByEmail(ctx context.Context, email string) (*
 
 // SetUserEmail puts an address on the user by hand, unverified, or takes it off (nil):
 // an administrator's entry for an invitation or a migration, which reserves the
-// address. An address another user holds is a Conflict. On a store whose usernames
-// are the addresses the entry is refused: the address is the username. Taking the
-// address off ends the sign-in codes mailed for the user before it (takeUserEmail).
+// address. An address another user holds is a Conflict, and so is one that is another
+// user's username, in its own sentence (dbtype.RefuseEmailNamed), read in the
+// transaction that writes it; record, nil for none, is inserted after the write. On a
+// store whose usernames are the addresses the entry is refused: the address is the
+// username. Taking the address off ends the sign-in codes mailed for the user before it
+// (takeUserEmail).
 func (s *SessionStorageDriver) SetUserEmail(ctx context.Context, userID impulse.UUID, email *string, record *auditlog.Record) error {
 	ctx, span := tracer.Start(ctx)
 	defer span.End()
@@ -90,21 +93,42 @@ func (s *SessionStorageDriver) SetUserEmail(ctx context.Context, userID impulse.
 	}
 	query := fmt.Sprintf(`UPDATE %s SET "Email" = $2, "EmailVerifiedAt" = NULL WHERE "Id" = $1`, s.userTable())
 
-	return s.recordedWrite(ctx, record, func(ctx context.Context, db statementRunner) error {
-		tag, err := db.Exec(ctx, query, userID, email)
+	return s.Transact(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := dbtype.RefuseEmailNamed(ctx, s, tx, userID, *email); err != nil {
+			return errors.Wrap(err, "dbtype.RefuseEmailNamed()")
+		}
+		tag, err := tx.Exec(ctx, query, userID, email)
 		if err != nil {
 			if s.isEmailConflict(err) {
 				return errEmailTaken(*email)
 			}
 
-			return errors.Wrap(err, "Exec()")
+			return errors.Wrap(err, "pgx.Tx.Exec()")
 		}
 		if tag.RowsAffected() == 0 {
 			return dbtype.AccountNotFound(userID)
 		}
 
-		return nil
+		return s.InsertAuditRecordIn(ctx, tx, record)
 	})
+}
+
+// asksCrossing reports whether the store asks each write of a username or an address
+// the other field (dbtype.CrossReader): on the auth schema, which keeps addresses, and
+// where the usernames are not the addresses, where the two fields would be one.
+func (s *SessionStorageDriver) asksCrossing() bool {
+	return s.users && !s.usernameIsEmail
+}
+
+// claimableWhere is the condition, over the user row u and the address $2, on which a
+// claim of the address writes it on u: no other user holds it, and, where u does not
+// hold it already, no other user is named by it (dbtype.RefuseEmailNamed), so a write
+// that leaves an address as u holds it is not asked the other field. The conditions are
+// in the statement that writes the row.
+func (s *SessionStorageDriver) claimableWhere() string {
+	return fmt.Sprintf(`NOT EXISTS (SELECT 1 FROM %[1]s other WHERE other."NormalizedEmail" = %[2]s AND other."Id" <> $1)
+			  AND (u."NormalizedEmail" = %[2]s OR NOT EXISTS (SELECT 1 FROM %[1]s other WHERE other."NormalizedUsername" = %[3]s AND other."Id" <> $1))`,
+		s.userTable(), addressFold("$2"), usernameFold("$2"))
 }
 
 // takeUserEmail takes the user's address off and, in the same transaction, consumes
@@ -141,7 +165,9 @@ func (s *SessionStorageDriver) takeUserEmail(ctx context.Context, userID impulse
 // at the transaction's time, replacing whatever the user held: VerifyUserEmailIn in a
 // transaction of its own. On a store whose usernames are the addresses it is written
 // as the username, which renames the user and its live sessions as SetUserUsername
-// does. An address another user holds, verified or not, is a Conflict.
+// does. An address another user holds, verified or not, is a Conflict, and so is one
+// that is another user's username, in the same sentence: to the person who proved the
+// address, either is an address that belongs to another account.
 func (s *SessionStorageDriver) VerifyUserEmail(ctx context.Context, userID impulse.UUID, email string) error {
 	ctx, span := tracer.Start(ctx)
 	defer span.End()
@@ -150,7 +176,7 @@ func (s *SessionStorageDriver) VerifyUserEmail(ctx context.Context, userID impul
 		return s.VerifyUserEmailIn(ctx, tx, userID, email)
 	})
 	switch {
-	case s.isEmailConflict(err), s.usernameIsEmail && s.isUsernameConflict(err):
+	case s.isEmailConflict(err), s.usernameIsEmail && s.isUsernameConflict(err), errors.Is(err, dbtype.ErrEmailHeldAsUsername):
 		return errEmailTaken(email)
 	case err != nil:
 		return err
@@ -164,10 +190,15 @@ func (s *SessionStorageDriver) VerifyUserEmail(ctx context.Context, userID impul
 // held. On a store whose usernames are the addresses it is written as the username,
 // which renames the user, its live sessions and the live impersonations it holds as an
 // actor (renameUserIn). A missing user is NotFound; an address or a name another user
-// holds is the database's unique violation, which ends tx (SignInConflict names it).
+// holds is the database's unique violation, which ends tx (SignInConflict names it). An
+// address that is another user's username is refused before the write, read in tx
+// (dbtype.RefuseEmailNamed), which SignInConflict names as the address's conflict.
 func (s *SessionStorageDriver) VerifyUserEmailIn(ctx context.Context, tx pgx.Tx, userID impulse.UUID, email string) error {
 	if s.usernameIsEmail {
 		return s.renameUserIn(ctx, tx, userID, email, `, "EmailVerifiedAt" = now()`)
+	}
+	if err := dbtype.RefuseEmailNamed(ctx, s, tx, userID, email); err != nil {
+		return errors.Wrap(err, "dbtype.RefuseEmailNamed()")
 	}
 
 	query := fmt.Sprintf(`UPDATE %s SET "Email" = $2, "EmailVerifiedAt" = now() WHERE "Id" = $1`, s.userTable())
@@ -228,12 +259,13 @@ func (s *SessionStorageDriver) ClaimVerifiedEmail(ctx context.Context, userID im
 	return claimed, nil
 }
 
-// ClaimVerifiedEmailIn writes email on the user as verified, at the transaction's
-// time, when the user holds no verified address yet and no other user holds email: a
-// Google sign-in's verified address, or the address an accepted invitation was sent
-// to. It reports whether it wrote. On a store whose usernames are the addresses only
-// the verified time is written, and only when the address is the user's username. A
-// user that already holds a verified address keeps it.
+// ClaimVerifiedEmailIn writes email on the user as verified, at the transaction's time,
+// when the user holds no verified address yet and email belongs to no other user, by
+// either field (claimableWhere): a Google sign-in's verified address, or the address an
+// accepted invitation was sent to. It reports whether it wrote. On a store whose
+// usernames are the addresses only the verified time is written, and only when the
+// address is the user's username. A user that already holds a verified address keeps
+// it.
 func (s *SessionStorageDriver) ClaimVerifiedEmailIn(ctx context.Context, tx pgx.Tx, userID impulse.UUID, email string) (bool, error) {
 	var query string
 	if s.usernameIsEmail {
@@ -244,7 +276,7 @@ func (s *SessionStorageDriver) ClaimVerifiedEmailIn(ctx context.Context, tx pgx.
 		query = fmt.Sprintf(`
 			UPDATE %s u SET "Email" = $2, "EmailVerifiedAt" = now()
 			WHERE u."Id" = $1 AND u."EmailVerifiedAt" IS NULL
-			  AND NOT EXISTS (SELECT 1 FROM %s other WHERE other."NormalizedEmail" = %s AND other."Id" <> $1)`, s.userTable(), s.userTable(), addressFold("$2"))
+			  AND %s`, s.userTable(), s.claimableWhere())
 	}
 	tag, err := tx.Exec(ctx, query, userID, email)
 	if err != nil {
@@ -256,13 +288,14 @@ func (s *SessionStorageDriver) ClaimVerifiedEmailIn(ctx context.Context, tx pgx.
 
 // VerifyUserEmailIfHeldIn writes email on the user as their address, verified at the
 // transaction's time, inside tx, only while the user's row still holds held byte for
-// byte (nil: no address) and no other user holds email, and reports whether it wrote:
-// the address a mailed sign-in code confirms, written in the transaction that inserts
-// the session. The conditions are in the one statement that writes the row, so a
-// change of the address that commits before it is never written over, and a write it
-// does not make fails no statement: tx goes on and can commit. On a store whose
-// usernames are the addresses only the verified time is written, and only where the
-// row holds held and email is the user's username; held nil writes nothing there.
+// byte (nil: no address) and email belongs to no other user, by either field
+// (claimableWhere), and reports whether it wrote: the address a mailed sign-in code
+// confirms, written in the transaction that inserts the session. The conditions are in
+// the one statement that writes the row, so a change of the address that commits before
+// it is never written over, and a write it does not make fails no statement: tx goes on
+// and can commit. On a store whose usernames are the addresses only the verified time
+// is written, and only where the row holds held and email is the user's username; held
+// nil writes nothing there.
 func (s *SessionStorageDriver) VerifyUserEmailIfHeldIn(ctx context.Context, tx pgx.Tx, userID impulse.UUID, held *string, email string) (bool, error) {
 	var query string
 	if s.usernameIsEmail {
@@ -276,7 +309,7 @@ func (s *SessionStorageDriver) VerifyUserEmailIfHeldIn(ctx context.Context, tx p
 		query = fmt.Sprintf(`
 			UPDATE %s u SET "Email" = $2, "EmailVerifiedAt" = now()
 			WHERE u."Id" = $1 AND u."Email" IS NOT DISTINCT FROM $3
-			  AND NOT EXISTS (SELECT 1 FROM %s other WHERE other."NormalizedEmail" = %s AND other."Id" <> $1)`, s.userTable(), s.userTable(), addressFold("$2"))
+			  AND %s`, s.userTable(), s.claimableWhere())
 	}
 	tag, err := tx.Exec(ctx, query, userID, email, held)
 	if err != nil {

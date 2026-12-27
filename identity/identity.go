@@ -101,6 +101,11 @@ type Store interface {
 	// compared as the table's unique index compares addresses; found is false when no
 	// user holds it, and when the one who does has not confirmed it.
 	UserByVerifiedEmail(ctx context.Context, txn resource.ReadWriteTransaction, email string) (userID impulse.UUID, found bool, err error)
+	// UserByEmail answers the id of the user who holds the address, confirmed or not,
+	// compared as the table's unique index compares addresses; found is false when no
+	// user holds it. An address belongs to the account that holds it, so a rename asks
+	// it of a new name that reads as an address (RenameUser).
+	UserByEmail(ctx context.Context, txn resource.ReadWriteTransaction, email string) (userID impulse.UUID, found bool, err error)
 	// ConfirmedEmail answers the address the user has confirmed, and found false for a
 	// user who has confirmed none (an address nobody confirmed is not answered) and
 	// for no such user.
