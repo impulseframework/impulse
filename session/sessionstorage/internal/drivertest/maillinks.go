@@ -658,6 +658,60 @@ func testMailLinkExpired(ctx context.Context, t *testing.T, h *AuthHarness) {
 	}
 }
 
+// testMailLinksByEmail pins the read of one address's live links of a kind: the address
+// is matched with its ASCII capital letters folded and nothing else, so an address that
+// differs by the Kelvin sign for its K is another address, and so is one stored with a
+// space before it, which nothing trims; links of another kind are left out, and so are
+// those that were withdrawn, used or have run out; the rest come oldest first.
+func testMailLinksByEmail(ctx context.Context, t *testing.T, h *AuthHarness) {
+	in := h.New(ctx, t, Auth, AuthConfig{Auth: true})
+	first := insertInvitation(ctx, t, in.Driver, "dana@example.com", "lakeside", []string{"Teacher"}, tokenHash(1))
+	second := insertInvitation(ctx, t, in.Driver, "dana@example.com", "harbor", []string{"Reader"}, tokenHash(2))
+	third := insertInvitation(ctx, t, in.Driver, "Dana@Example.COM", "", []string{"Admin"}, tokenHash(3))
+	kim := insertInvitation(ctx, t, in.Driver, "kim@example.com", "lakeside", nil, tokenHash(4))
+	kelvin := insertInvitation(ctx, t, in.Driver, "\u212aim@example.com", "lakeside", nil, tokenHash(5))
+	spaced := insertInvitation(ctx, t, in.Driver, " pat@example.com", "lakeside", nil, tokenHash(10))
+	verification := newMailLink(dbtype.MailLinkVerification, "dana@example.com", tokenHash(6))
+	verification.UserID = impulse.NullUUIDFromUUID(createUser(ctx, t, in.Driver, "dana").ID)
+	if err := in.Driver.InsertMailLink(ctx, verification, nil); err != nil {
+		t.Fatalf("InsertMailLink() error = %v", err)
+	}
+	withdrawn := insertInvitation(ctx, t, in.Driver, "dana@example.com", "lakeside", nil, tokenHash(7))
+	if err := in.Driver.RevokeMailLink(ctx, withdrawn.ID, time.Now(), nil); err != nil {
+		t.Fatalf("RevokeMailLink() error = %v", err)
+	}
+	used := insertInvitation(ctx, t, in.Driver, "dana@example.com", "lakeside", nil, tokenHash(8))
+	if err := in.Driver.ConsumeMailLink(ctx, used.TokenHash, time.Now()); err != nil {
+		t.Fatalf("ConsumeMailLink() error = %v", err)
+	}
+	runOut := newMailLink(dbtype.MailLinkInvitation, "dana@example.com", tokenHash(9))
+	runOut.TenantID, runOut.ExpiresAt = "lakeside", time.Now().Add(-time.Minute).Truncate(time.Microsecond)
+	if err := in.Driver.InsertMailLink(ctx, runOut, nil); err != nil {
+		t.Fatalf("InsertMailLink() error = %v", err)
+	}
+
+	for _, tt := range []struct {
+		email string
+		want  []*dbtype.MailLink
+	}{
+		{email: "dana@example.com", want: []*dbtype.MailLink{first, second, third}},
+		{email: "DANA@example.Com", want: []*dbtype.MailLink{first, second, third}},
+		{email: "kim@example.com", want: []*dbtype.MailLink{kim}},
+		{email: "\u212aim@example.com", want: []*dbtype.MailLink{kelvin}},
+		{email: "pat@example.com"},
+		{email: " pat@example.com", want: []*dbtype.MailLink{spaced}},
+		{email: "lee@example.com"},
+	} {
+		got, err := in.Driver.LiveMailLinksByEmail(ctx, dbtype.MailLinkInvitation, tt.email, time.Now())
+		if err != nil {
+			t.Fatalf("LiveMailLinksByEmail(%q) error = %v", tt.email, err)
+		}
+		if diff := cmp.Diff(tt.want, got, mailLinkOpts); diff != "" {
+			t.Errorf("LiveMailLinksByEmail(%q) mismatch (-want +got):\n%s", tt.email, diff)
+		}
+	}
+}
+
 func testMailLinkCascade(ctx context.Context, t *testing.T, h *AuthHarness) {
 	in := h.New(ctx, t, Auth, AuthConfig{Auth: true})
 	gone := createUser(ctx, t, in.Driver, "gone@lakeside.edu")

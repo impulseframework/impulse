@@ -157,6 +157,20 @@ func (s *SessionStorageDriver) emailIndex() string {
 	return s.userTableName + "ByNormalizedEmail"
 }
 
+// mailLinksEmailIndex is the index on the mail links table's normalized address and
+// kind, named after the table as the shipped DDL names it
+// (<MailLinksTable>ByNormalizedEmail).
+func (s *SessionStorageDriver) mailLinksEmailIndex() string {
+	return s.mailLinksTableName + "ByNormalizedEmail"
+}
+
+// mailLinksByEmailSource is the table a read of one address's links reads, with the hint
+// that names the index it reads through (mailLinksEmailIndex). The hint is written here
+// and nowhere else.
+func (s *SessionStorageDriver) mailLinksByEmailSource() string {
+	return fmt.Sprintf("%s@{FORCE_INDEX=%s}", s.mailLinksTableName, s.mailLinksEmailIndex())
+}
+
 // SetMailLinksTableName sets the name of the mail links table; a name that is not an
 // identifier is refused (dbtype.ValidateTableName).
 func (s *SessionStorageDriver) SetMailLinksTableName(name string) error {

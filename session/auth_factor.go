@@ -261,7 +261,7 @@ func (a *Auth[S, U, Tx]) codeDestination(ctx context.Context, p *pendingState) (
 //     (vouchedFor): Google's method alone, for a Gmail address and a Workspace
 //     account's. A method that vouches for none leaves the address to the person, as
 //     before.
-//   - The address can take the code (vouchedAddressTakesCode).
+//   - The address belongs to no other account (vouchedAddressTakesCode).
 //
 // The code mailed there is the account's own: it is counted with the account's sign-in
 // codes (limitCode), the wrong codes entered for it are counted under the account
@@ -294,27 +294,24 @@ func (a *Auth[S, U, Tx]) vouchedDestination(ctx context.Context, p *pendingState
 // vouchedAddressTakesCode reports whether vouched, the address a wait's sign-in vouched
 // for, can take the code of the wait's account, user, which holds no address. It cannot
 // where it belongs to another account, which holds it, confirmed or not, or whose
-// username it is (belongsToAnother), nor where an invitation that stands
-// was mailed to it (invitationStandsFor). These are the two cases where the same
-// address typed at the step is mailed no code (enrollEmail): its mailbox is told that
-// the address is another account's, or to open the invitation's link. So the step
-// answers them as it does for a method that vouches for no address, and asks the
-// person for one.
+// username it is (belongsToAnother): the same address typed at the step is mailed no
+// code (enrollEmail), and its mailbox is told that the address is another account's. So
+// the step answers it as it does for a method that vouches for no address, and asks the
+// person for one. An invitation that stands for the address takes nothing from it: the
+// code is the account's own, and entering it puts the address on the account and
+// accepts no invitation, which waits for its link, as every invitation to a person who
+// has an account does.
 func (a *Auth[S, U, Tx]) vouchedAddressTakesCode(ctx context.Context, user *sessionstorage.SessionUser, vouched string) (bool, error) {
 	holder, err := a.storage.UserByEmail(ctx, vouched)
 	if err != nil && !httpio.HasNotFound(err) {
 		return false, errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
 	}
 	taken, err := a.belongsToAnother(ctx, user.ID, holder, vouched)
-	if err != nil || taken {
-		return false, err
-	}
-	invited, err := a.invitationStandsFor(ctx, vouched)
 	if err != nil {
 		return false, err
 	}
 
-	return !invited, nil
+	return !taken, nil
 }
 
 // vouchedFor is the address identity's method vouched for, bare, and whether there is
@@ -535,8 +532,9 @@ func (a *Auth[S, U, Tx]) sendCodeToUser(ctx context.Context, p *pendingState) (*
 // address that an invitation which stands was mailed to is answered the same way: no
 // code is made, the mailbox is sent a message that says to open the invitation's link
 // (addressInvitedMessage), and the screen is answered as sent. While an invitation
-// stands, no code is mailed that would put its address on an account that does not hold
-// it: the account takes the address as that invitation is accepted. A code mailed to
+// stands, no code is mailed for its address because somebody typed it: the account takes
+// the address as that invitation is accepted, or by the code mailed to an address its
+// own sign-in through Google vouched for (vouchedDestination). A code mailed to
 // the address before the invitation was sent stays good until it expires. All three are
 // mail somebody asked for by typing an address, and are held
 // to that address's count of such mail (limitMail), never to the count of its own
@@ -770,11 +768,11 @@ func ownCode(p *pendingState, before *sessionstorage.SessionUser, code *sessions
 // not. In a wait whose sign-in vouched for an address, the step takes a typed address
 // only while the vouched one cannot take the code (vouchedAddressTakesCode), and the
 // vouched address typed then is mailed no code (enrollEmail): its mailbox is told that
-// the address is another account's, or to open the invitation's link. So a code that
-// stands at the vouched address was mailed there as the vouched one. The one exception
-// is a typed request during which the other account lets the address go, or the
-// invitation ends, between that request's two reads: its code is counted here as the
-// vouched one, under the account of the person Google vouched the address for.
+// the address is another account's. So a code that stands at the vouched address was
+// mailed there as the vouched one. The one exception is a typed request during which
+// the other account lets the address go between that request's two reads: its code is
+// counted here as the vouched one, under the account of the person Google vouched the
+// address for.
 func vouchedCode(p *pendingState, before *sessionstorage.SessionUser, code *sessionstorage.FactorCode) bool {
 	if before == nil || before.Email != nil || code == nil || code.InvitationID.Valid || p.Registration == "" {
 		return false

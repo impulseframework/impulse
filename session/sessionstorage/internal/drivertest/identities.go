@@ -1074,6 +1074,83 @@ func testInvitedFirstSignInRace(ctx context.Context, t *testing.T, h *AuthHarnes
 	}
 }
 
+// testWaitingFirstSignInRace races the two first sign-ins through Google of an invited
+// person through a method that is invite only, as testInvitedFirstSignInRace does, where
+// neither sign-in carries the invitation and each is handed it as one that waits for the
+// address Google vouched for (signinflow.Rules.Waiting): each takes it as its own. Both
+// are held where the standard rule asks for the directory's declaration, and the loser
+// is let go once the winner has consumed the invitation and made its account. Whatever
+// the loser's run then meets (the invitation used, the winner's address or link, or a
+// conflict), the resolution runs again and finds the winner's link: both are signed in
+// to the one account, which has one link, and the invitation is accepted.
+func testWaitingFirstSignInRace(ctx context.Context, t *testing.T, h *AuthHarness) {
+	const (
+		address = "waiting-race@lakeside.edu"
+		racers  = 2
+	)
+	race := newFirstSignInRace(h, racers)
+	var link *dbtype.MailLink
+	in := h.New(ctx, t, Auth, AuthConfig{
+		Auth: true, Accounts: InviteOnly,
+		Admission: &DirectoryAdmission{Directories: func(ctx context.Context, _ HookTx, _ signin.Directory) ([]signin.DeclaredDirectory, error) {
+			// No tenant declares the directory, so the method decides: invite only.
+			return nil, race.hold(ctx)
+		}},
+		Accept: func(context.Context, HookTx, impulse.UUID, string, *sessioninfo.Invitation) (func(context.Context), error) {
+			// The winner has consumed the invitation and written its account and link,
+			// and has not committed.
+			race.letGo()
+
+			return nil, nil
+		},
+		Waiting: func() []*sessioninfo.Invitation {
+			return []*sessioninfo.Invitation{invitationOf(link)}
+		},
+	})
+	link = insertInvitation(ctx, t, in.Driver, address, "lakeside", []string{"Teacher"}, tokenHash(1))
+
+	var wg sync.WaitGroup
+	ids := make([]impulse.UUID, racers)
+	errs := make([]error, racers)
+	for i := range racers {
+		wg.Go(func() {
+			defer race.letGo()
+
+			identity := google("g-waiting", address)
+			req := &sessioninfo.NewSessionRequest{Reason: sessioninfo.ReasonLogin, Username: identity.SignInName, Identity: identity}
+			errs[i] = signInRequest(race.racing(ctx, i), in, req)
+			ids[i] = req.UserID
+		})
+	}
+	wg.Wait()
+
+	race.check(t)
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("sign-in %d error = %v, want both racing sign-ins of the invited person signed in: the loser finds the winner's link", i, err)
+		}
+	}
+	user, err := in.Driver.UserByUserName(ctx, address)
+	if err != nil {
+		t.Fatalf("UserByUserName() error = %v", err)
+	}
+	for i, id := range ids {
+		if errs[i] == nil && id != user.ID {
+			t.Errorf("sign-in %d signed in to %v, want the one account made %v", i, id, user.ID)
+		}
+	}
+	links, err := in.Driver.IdentitiesByUser(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("IdentitiesByUser() error = %v", err)
+	}
+	if len(links) != 1 {
+		t.Errorf("IdentitiesByUser() = %d links, want exactly 1", len(links))
+	}
+	if h.MailLinkConsumedAt(ctx, t, in.Raw, tokenHash(1)) == nil {
+		t.Errorf("the invitation is still live, want it accepted by the sign-in that won")
+	}
+}
+
 func testLinkManagement(ctx context.Context, t *testing.T, h *AuthHarness) {
 	in := h.New(ctx, t, Auth, AuthConfig{Auth: true})
 	sso := createUser(ctx, t, in.Driver, "sso@lakeside.edu")

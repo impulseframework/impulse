@@ -302,6 +302,64 @@ func TestMigrations_sessionsByLastUse(t *testing.T) {
 	}
 }
 
+// TestMigrations_mailLinksByAddress holds the mail links table's address column and its
+// index by address and kind, which a person's invitations are read through, to the
+// session library's lines letter for letter under the auth's prefix, and the index's
+// drop to coming before the table's. The driver's statement names the index, so a
+// rendering without it fails that read.
+func TestMigrations_mailLinksByAddress(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join("..", "..", "..", "..", "session", "schema", "spanner", "auth", "migrations", "000001_Auth.up.sql")
+	library, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("os.ReadFile(%s) error = %v", file, err)
+	}
+	_, libraryTable, found := strings.Cut(string(library), "CREATE TABLE SessionMailLinks (")
+	if !found {
+		t.Fatalf("%s makes no mail links table", file)
+	}
+	libraryTable, _, _ = strings.Cut(libraryTable, ") PRIMARY KEY (Id);")
+	var columns, indexes []string
+	for _, line := range strings.SplitAfter(libraryTable, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "NormalizedEmail ") {
+			columns = append(columns, line)
+		}
+	}
+	for _, line := range strings.SplitAfter(string(library), "\n") {
+		if strings.HasPrefix(line, "CREATE INDEX SessionMailLinksByNormalizedEmail ON SessionMailLinks(") {
+			indexes = append(indexes, line)
+		}
+	}
+	if len(columns) != 1 || len(indexes) != 1 {
+		t.Fatalf("%s has %d lines of the mail links table's NormalizedEmail column and %d of its SessionMailLinksByNormalizedEmail index, want 1 of each", file, len(columns), len(indexes))
+	}
+	index := strings.ReplaceAll(indexes[0], "SessionMailLinks", "StaffSessionMailLinks")
+
+	var up, down strings.Builder
+	for _, m := range Migrations("Staff", "staff", false) {
+		up.WriteString(m.Up)
+		down.WriteString(m.Down)
+	}
+	_, table, found := strings.Cut(up.String(), "CREATE TABLE StaffSessionMailLinks (")
+	if !found {
+		t.Fatal("the migrations make no mail links table")
+	}
+	table, _, _ = strings.Cut(table, ") PRIMARY KEY (Id);")
+	if !strings.Contains(table, columns[0]) {
+		t.Errorf("the mail links table lacks %q:\n%s", columns[0], table)
+	}
+	if !strings.Contains(up.String(), index) {
+		t.Errorf("the migrations lack %q", index)
+	}
+	const drop, dropTable = "DROP INDEX StaffSessionMailLinksByNormalizedEmail;", "DROP TABLE StaffSessionMailLinks;"
+	if !strings.Contains(down.String(), drop) {
+		t.Errorf("the down migrations lack %q", drop)
+	} else if strings.Index(down.String(), drop) > strings.Index(down.String(), dropTable) {
+		t.Errorf("%q comes after %q", drop, dropTable)
+	}
+}
+
 // TestMigrations_usersIndexCopies holds the other places that write the users' index by
 // username to this package's rendering of it: the session library's Spanner auth set
 // (the same key and the same stored columns, in the set's own order), the example

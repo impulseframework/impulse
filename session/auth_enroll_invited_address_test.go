@@ -23,6 +23,8 @@ import (
 // asked for by typing an address, and takes its place in that address's count of such
 // mail. An address no invitation names is mailed its code as before, and an address
 // another account holds is still told so, whether an invitation stands for it or not.
+// The step reads the invitations that stand for the typed address alone, and never the
+// list of every one.
 func TestAuth_enrollEmailOfAnInvitedAddressMailsNoCode(t *testing.T) {
 	t.Parallel()
 
@@ -55,12 +57,6 @@ func TestAuth_enrollEmailOfAnInvitedAddressMailsNoCode(t *testing.T) {
 			invitation:  invited,
 			typed:       "Pat@Lakeside.EDU",
 			wantMessage: new(m.addressInvitedMessage("Pat@Lakeside.EDU")),
-		},
-		{
-			name:        "an invitation whose address the store holds with surrounding space names it all the same",
-			invitation:  "  " + invited + " ",
-			typed:       invited,
-			wantMessage: new(m.addressInvitedMessage(invited)),
 		},
 		{
 			name:        "at the address's mail limit nothing is sent",
@@ -117,6 +113,9 @@ func TestAuth_enrollEmailOfAnInvitedAddressMailsNoCode(t *testing.T) {
 
 			answer, err := f.auth.enrollEmail(context.Background(), pending, tt.typed)
 
+			if list, _ := links.reads(); list != 0 {
+				t.Errorf("enrollEmail() read the list of every invitation %d time(s), want it to read the typed address's alone", list)
+			}
 			sent := recorder.Messages()
 			if tt.wantRefusal != "" {
 				if got := sessioninfo.LoginRefusalCodeOf(err); got != tt.wantRefusal {

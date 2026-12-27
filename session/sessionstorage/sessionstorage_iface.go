@@ -262,6 +262,9 @@ type db interface {
 	MailLinkByToken(ctx context.Context, tokenHash []byte, now time.Time) (*dbtype.MailLink, error)
 	// LiveMailLinks lists the links of kind that are live at now, oldest first.
 	LiveMailLinks(ctx context.Context, kind dbtype.MailLinkKind, now time.Time) ([]*dbtype.MailLink, error)
+	// LiveMailLinksByEmail lists the links of kind mailed to email that are live at now,
+	// oldest first, the address matched without regard to the case of its ASCII letters.
+	LiveMailLinksByEmail(ctx context.Context, kind dbtype.MailLinkKind, email string, now time.Time) ([]*dbtype.MailLink, error)
 	// ConsumeMailLink marks the live mail link holding tokenHash consumed at now by a conditional update; NotFound when it is not live.
 	ConsumeMailLink(ctx context.Context, tokenHash []byte, now time.Time) error
 	// RevokeMailLink marks the live mail link id consumed and withdrawn, both at the

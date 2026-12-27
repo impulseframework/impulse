@@ -173,7 +173,7 @@ func TestAuth_TenantInvitationMessage(t *testing.T) {
 	carriesNothing := func(t *testing.T, got mail.Message) {
 		t.Helper()
 
-		want := settings.invitationMessage("pat@lakeside.edu", tokenIn(t, got.Text, "invitation"), 7*24*time.Hour)
+		want := settings.invitationMessage("pat@lakeside.edu", tokenIn(t, got.Text, "invitation"), 7*24*time.Hour, false)
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("the message of an invitation that makes a tenant is not the message of any invitation (-want +got):\n%s", diff)
 		}

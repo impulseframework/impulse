@@ -875,6 +875,21 @@ func (mr *MockdbMockRecorder) LiveMailLinks(ctx, kind, now any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LiveMailLinks", reflect.TypeOf((*Mockdb)(nil).LiveMailLinks), ctx, kind, now)
 }
 
+// LiveMailLinksByEmail mocks base method.
+func (m *Mockdb) LiveMailLinksByEmail(ctx context.Context, kind dbtype.MailLinkKind, email string, now time.Time) ([]*dbtype.MailLink, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LiveMailLinksByEmail", ctx, kind, email, now)
+	ret0, _ := ret[0].([]*dbtype.MailLink)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LiveMailLinksByEmail indicates an expected call of LiveMailLinksByEmail.
+func (mr *MockdbMockRecorder) LiveMailLinksByEmail(ctx, kind, email, now any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LiveMailLinksByEmail", reflect.TypeOf((*Mockdb)(nil).LiveMailLinksByEmail), ctx, kind, email, now)
+}
+
 // MailLinkByToken mocks base method.
 func (m *Mockdb) MailLinkByToken(ctx context.Context, tokenHash []byte, now time.Time) (*dbtype.MailLink, error) {
 	m.ctrl.T.Helper()

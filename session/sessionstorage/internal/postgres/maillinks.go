@@ -151,6 +151,26 @@ func (s *SessionStorageDriver) LiveMailLinks(ctx context.Context, kind dbtype.Ma
 	return s.queryMailLinks(ctx, query, string(kind), now)
 }
 
+// LiveMailLinksByEmail lists the links of kind mailed to email that are live at now,
+// oldest first. The address is matched as the users table's lookups match one: the
+// table's "NormalizedEmail", which its index by address and kind holds, against the fold
+// of email (liveMailLinksByEmailQuery).
+func (s *SessionStorageDriver) LiveMailLinksByEmail(ctx context.Context, kind dbtype.MailLinkKind, email string, now time.Time) ([]*dbtype.MailLink, error) {
+	ctx, span := tracer.Start(ctx)
+	defer span.End()
+
+	return s.queryMailLinks(ctx, s.liveMailLinksByEmailQuery(), email, string(kind), now)
+}
+
+// liveMailLinksByEmailQuery is LiveMailLinksByEmail's statement, with the address, the
+// kind and the time as its three parameters, in that order.
+func (s *SessionStorageDriver) liveMailLinksByEmailQuery() string {
+	return fmt.Sprintf(
+		`SELECT %s FROM %s WHERE "NormalizedEmail" = %s AND "Kind" = $2 AND "ConsumedAt" IS NULL AND "ExpiresAt" > $3 ORDER BY "CreatedAt", "Id"`,
+		mailLinkColumns, s.mailLinksTable(), addressFold("$1"),
+	)
+}
+
 // ConsumeMailLink marks the mail link holding tokenHash consumed, at the database's
 // time, when it is live at now. A link that is not live, because it was consumed, has
 // expired or does not exist, is NotFound: the update is conditional, so a link is

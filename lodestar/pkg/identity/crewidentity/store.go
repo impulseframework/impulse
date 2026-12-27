@@ -1380,7 +1380,7 @@ func (store) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransacti
 	costs := []int{
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
-		resource.DeleteCost{IndexEntries: 4}.Mutations(0),
+		resource.DeleteCost{IndexEntries: 5}.Mutations(0),
 		resource.DeleteCost{IndexEntries: 4}.Mutations(0),
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 	}
@@ -1455,7 +1455,7 @@ func (store) RowsWithUser(ctx context.Context, txn resource.ReadWriteTransaction
 	costs := []int{
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
-		resource.DeleteCost{IndexEntries: 4}.Mutations(0),
+		resource.DeleteCost{IndexEntries: 5}.Mutations(0),
 		resource.DeleteCost{IndexEntries: 4}.Mutations(0),
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 	}

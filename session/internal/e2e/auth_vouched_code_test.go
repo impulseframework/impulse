@@ -5,10 +5,11 @@
 // invitation, the code goes to the address Google vouched for in that sign-in, and
 // nobody is asked for one. That code is the account's own in every count: nothing
 // anybody types or enters for the address at a step of their own holds it up. Where
-// that address cannot take the code, because another account holds it or an invitation
-// that stands was mailed to it, the step asks for an address, as it does for a person
-// whose method vouches for none. The skipAuth build tag swaps the verifiers for
-// simulators, so these run against the production ones only.
+// that address cannot take the code, because another account holds it, the step asks
+// for an address, as it does for a person whose method vouches for none. An invitation
+// that stands for the address takes nothing from it: the person has an account, so the
+// invitation waits for its link, and the code accepts nothing. The skipAuth build tag
+// swaps the verifiers for simulators, so these run against the production ones only.
 
 package e2e
 
@@ -69,7 +70,7 @@ func runVouchedAddressSeams[Tx any](t *testing.T, be backend[Tx]) {
 			run:  seamVouchedAddressNotGivenAway[Tx],
 		},
 		{
-			name: "an address Google vouched for that an invitation which stands was mailed to takes no code in a browser that does not carry the invitation: the step asks for an address, and the vouched address typed there is told to open the invitation, with no code",
+			name: "an invitation mailed to the address Google vouched for while the first sign-in waits for the code takes nothing from it: the code goes to that address and completes the sign-in, the account holds the address confirmed, and the invitation stands until its link is opened",
 			run:  seamVouchedAddressInvited[Tx],
 		},
 		{
@@ -269,23 +270,43 @@ func seamVouchedAddressNotGivenAway[Tx any](ctx context.Context, t *testing.T, b
 	}
 }
 
-// seamVouchedAddressInvited is the scenario "an address Google vouched for that an
-// invitation which stands was mailed to takes no code in a browser that does not carry
-// the invitation". Dana is invited, and signs in through Google without opening the
-// link: the method is open to sign-up, so it admits her without it.
+// seamVouchedAddressInvited is the scenario "an invitation mailed to the address Google
+// vouched for while the first sign-in waits for the code takes nothing from it". Dana's
+// first sign-in made her account, and waits for the code, when she is invited: she has
+// an account, so the invitation waits for its link, and the code is hers all the same.
+// Entering it puts the address on her account, confirmed, and accepts nothing. Once
+// she opens the link, her account holds the invited address, and accepts it.
 func seamVouchedAddressInvited[Tx any](ctx context.Context, t *testing.T, be backend[Tx]) {
 	a := newVouchedApp(ctx, t, be)
-	if _, err := a.api.Invite(ctx, &session.InvitationRequest{Email: vouchedAddress}); err != nil {
+	b := a.heldDana(ctx, t)
+	inv, err := a.api.Invite(ctx, &session.InvitationRequest{Email: vouchedAddress})
+	if err != nil {
 		t.Fatalf("Invite() error = %v", err)
 	}
-	b := a.heldDana(ctx, t)
+	token := lastInvitationToken(t, a.mail)
 
-	a.assertStepAsksForAddress(ctx, t, b)
-	before := len(a.mail.Messages())
-	b.expect(ctx, http.StatusOK, http.MethodPost, "/pending/email", map[string]string{"email": vouchedAddress})
-	sent := a.mail.Messages()[before:]
-	if len(sent) != 1 || sent[0].To != vouchedAddress || !strings.HasPrefix(sent[0].Subject, "Your email address and ") || !strings.Contains(sent[0].Text, "is waiting for this address") || codePattern.MatchString(sent[0].Subject) {
-		t.Fatalf("mail after the vouched address was typed = %+v, want the one message to %s that says to open the invitation, and no code", sent, vouchedAddress)
+	if status := b.pendingStatus(ctx); status.EmailCode == nil || status.EmailCode.EnrollEmail || status.EmailCode.CodeSent || status.EmailCode.CodeEmail != "d•••@example.com" {
+		t.Fatalf("pending status with the invitation standing = %+v, want the code going to d•••@example.com and no address asked for", status.EmailCode)
+	}
+	b.expect(ctx, http.StatusOK, http.MethodPost, "/pending/code/send", nil)
+	code := a.lastCode(t, vouchedAddress)
+	if body := b.expect(ctx, http.StatusOK, http.MethodPost, "/pending/code/verify", map[string]any{"code": code}); !strings.Contains(string(body), `"mfaIsRequired":false`) {
+		t.Fatalf("code verification = %s, want the sign-in completed", body)
+	}
+	signedInAs(ctx, t, b, vouchedAddress)
+	if email, verified := b.authenticatedEmail(ctx); email != vouchedAddress || !verified {
+		t.Errorf("the account's address = %q (confirmed %v), want %s confirmed by the code", email, verified, vouchedAddress)
+	}
+	if standing := a.standingInvitations(ctx, t); len(standing) != 1 || standing[0].ID != inv.ID {
+		t.Errorf("standing invitations after the code = %v, want the invitation still standing: the code accepts nothing", standing)
+	}
+
+	// The link opened: the account holds the invited address, so the invitation is
+	// accepted by hand.
+	b.expect(ctx, http.StatusOK, http.MethodPost, "/invitation", map[string]string{"token": token}, b.xsrfToken())
+	b.expect(ctx, http.StatusOK, http.MethodPost, "/invitation/accept", nil, b.xsrfToken())
+	if standing := a.standingInvitations(ctx, t); len(standing) != 0 {
+		t.Errorf("standing invitations after the acceptance by hand = %v, want none", standing)
 	}
 }
 

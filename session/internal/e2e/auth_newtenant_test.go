@@ -183,7 +183,7 @@ func personalGoogleClaims(sub, email string) map[string]any {
 }
 
 // assertStanding fails unless exactly the invitations want stand.
-func (a *tenantInvitationApp[Tx]) assertStanding(ctx context.Context, t *testing.T, when string, want ...*sessioninfo.Invitation) {
+func (a *authApp[Tx]) assertStanding(ctx context.Context, t *testing.T, when string, want ...*sessioninfo.Invitation) {
 	t.Helper()
 
 	standing := a.standingInvitations(ctx, t)
@@ -239,6 +239,10 @@ func runTenantInvitationSeams[Tx any](t *testing.T, be backend[Tx]) {
 		{
 			name: "through a registration that declares seeded users: a tenant entered through its directory only is refused with organization_account_required at the sign-in and by hand, nothing written and the invitation standing, and one anyone may enter is accepted both ways, the hook told the provider and that it brings no directory",
 			run:  seamTenantInvitationSeededUsers[Tx],
+		},
+		{
+			name: "without the link opened: a Workspace account's first Google sign-in accepts the invitation waiting for its address and the tenant is made, the hook handed its details, while one entered through its directory only waits for a personal Google account, whose sign-in is refused as before",
+			run:  seamTenantInvitationWithoutTheLink[Tx],
 		},
 	}
 	for _, tt := range tests {
@@ -519,5 +523,48 @@ func seamTenantInvitationSeededUsers[Tx any](ctx context.Context, t *testing.T, 
 	if handed[1].Email != "kim@lakeside.edu" || handed[1].SignInMethod != sessioninfo.MethodOIDC || handed[1].SignInConnection != "persona" || !handed[1].SignInSeededUsers {
 		t.Errorf("the hook was handed the invitation to %s, signed in through %q %q (seeded users %v); want kim's, through oidc persona, declaring seeded users",
 			handed[1].Email, handed[1].SignInMethod, handed[1].SignInConnection, handed[1].SignInSeededUsers)
+	}
+}
+
+// seamTenantInvitationWithoutTheLink is the scenario "without the link opened". Google
+// vouches for a Gmail address and for a Workspace account's, so a person with no account
+// who signs in through Google with the address an invitation waits for is signed in as
+// if they had opened its link: the invitation's own rule still holds, so a tenant
+// entered through its directory only is not entered with a personal account.
+func seamTenantInvitationWithoutTheLink[Tx any](ctx context.Context, t *testing.T, be backend[Tx]) {
+	a := newTenantInvitationApp(ctx, t, be)
+
+	// A personal Google account, which Google answers for: the tenant it is invited to
+	// make is entered through its directory only, so the invitation waits, and the
+	// sign-in is refused as one with no invitation.
+	const personal = "pat@gmail.com"
+	waits := a.inviteTenant(ctx, t, personal, "Lakeside High", true)
+	p := a.browser(t)
+	p.prime(ctx)
+	assertRedirect(t, a.googleSignIn(ctx, p, personalGoogleClaims("g-sub-pat", personal)), "/login", url.Values{"code": {"not_invited"}})
+	a.assertNoRow(ctx, t, p, personal)
+	if handed := a.handed(); len(handed) != 0 {
+		t.Errorf("the hook was handed %d invitations by the refused sign-in, want none", len(handed))
+	}
+	a.assertStanding(ctx, t, "after the personal account's sign-in", waits)
+
+	// A Workspace account: the tenant is made, the hook handed its details and the
+	// Workspace the person signed in through.
+	const workspace = "sam@lakeside.edu"
+	a.inviteTenant(ctx, t, workspace, "Lakeside High", true)
+	b := a.browser(t)
+	b.prime(ctx)
+	assertRedirect(t, a.googleSignIn(ctx, b, googleClaims("sub-sam", workspace)), "/home", url.Values{})
+	signedInAs(ctx, t, b, workspace)
+	a.assertStanding(ctx, t, "after the Workspace account's sign-in", waits)
+	handed := a.handed()
+	if len(handed) != 1 {
+		t.Fatalf("the hook was handed %d invitations, want the one", len(handed))
+	}
+	if diff := cmp.Diff(lakesideTenant(true), handed[0].NewTenant); diff != "" {
+		t.Errorf("the tenant the hook was handed (-want +got):\n%s", diff)
+	}
+	if handed[0].Email != workspace || handed[0].SignInMethod != sessioninfo.MethodGoogle || handed[0].SignInConnection != "lakeside" {
+		t.Errorf("the hook was handed the invitation to %s, signed in through %q %q; want %s's, through google lakeside", handed[0].Email, handed[0].SignInMethod, handed[0].SignInConnection, workspace)
 	}
 }

@@ -234,6 +234,28 @@ func (s *SessionStorageDriver) UserIn(ctx context.Context, tx *spanner.ReadWrite
 	return user, nil
 }
 
+// EverSignedInIn reports whether userID's row holds the time of a last sign-in, inside
+// tx: whether anybody has ever signed in to the account (TouchUserSignIn writes it). It
+// reads that one column, which UserIn does not read: TouchUserSignIn writes it after
+// each sign-in's transaction, and the transactions of sign-ins, which read their user
+// through UserIn, are kept off it. A missing user is NotFound.
+func (s *SessionStorageDriver) EverSignedInIn(ctx context.Context, tx *spanner.ReadWriteTransaction, userID impulse.UUID) (bool, error) {
+	row, err := tx.ReadRow(ctx, s.userTableName, spanner.Key{userID.String()}, []string{"LastSignInAt"})
+	if err != nil {
+		if spanner.ErrCode(err) == codes.NotFound {
+			return false, dbtype.AccountNotFound(userID)
+		}
+
+		return false, errors.Wrap(err, "spanner.ReadWriteTransaction.ReadRow()")
+	}
+	var lastSignInAt spanner.NullTime
+	if err := row.Column(0, &lastSignInAt); err != nil {
+		return false, errors.Wrap(err, "spanner.Row.Column()")
+	}
+
+	return lastSignInAt.Valid, nil
+}
+
 // UserByUsernameIn reads the user named username inside tx, matched on the normalized
 // username as UserByUserName matches it, or nil when there is none.
 func (s *SessionStorageDriver) UserByUsernameIn(ctx context.Context, tx *spanner.ReadWriteTransaction, username string) (*dbtype.User, error) {

@@ -207,6 +207,25 @@ func (s *SessionStorageDriver) userIn(ctx context.Context, tx pgx.Tx, userID imp
 	return &u, nil
 }
 
+// EverSignedInIn reports whether userID's row holds the time of a last sign-in, inside
+// tx: whether anybody has ever signed in to the account (TouchUserSignIn writes it). It
+// is a statement of its own with no row lock, which reads what has committed when it
+// starts. A missing user is NotFound.
+func (s *SessionStorageDriver) EverSignedInIn(ctx context.Context, tx pgx.Tx, userID impulse.UUID) (bool, error) {
+	query := fmt.Sprintf(`SELECT "LastSignInAt" IS NOT NULL FROM %s WHERE "Id" = $1`, s.userTable())
+
+	var signedIn bool
+	if err := tx.QueryRow(ctx, query, userID).Scan(&signedIn); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, dbtype.AccountNotFound(userID)
+		}
+
+		return false, errors.Wrap(err, "pgx.Tx.QueryRow().Scan()")
+	}
+
+	return signedIn, nil
+}
+
 // UserByUsernameIn reads the user named username inside tx, matched on the normalized
 // username as UserByUserName matches it, or nil when there is none.
 func (s *SessionStorageDriver) UserByUsernameIn(ctx context.Context, tx pgx.Tx, username string) (*dbtype.User, error) {

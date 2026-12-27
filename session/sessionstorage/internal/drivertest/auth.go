@@ -82,6 +82,7 @@ type AuthDriver interface {
 	InsertMailLink(ctx context.Context, l *dbtype.MailLink, record *auditlog.Record) error
 	MailLinkByToken(ctx context.Context, tokenHash []byte, now time.Time) (*dbtype.MailLink, error)
 	LiveMailLinks(ctx context.Context, kind dbtype.MailLinkKind, now time.Time) ([]*dbtype.MailLink, error)
+	LiveMailLinksByEmail(ctx context.Context, kind dbtype.MailLinkKind, email string, now time.Time) ([]*dbtype.MailLink, error)
 	ConsumeMailLink(ctx context.Context, tokenHash []byte, now time.Time) error
 	RevokeMailLink(ctx context.Context, id impulse.UUID, now time.Time, record *auditlog.Record) error
 	FailMailLink(ctx context.Context, id impulse.UUID, now time.Time) error
@@ -207,6 +208,11 @@ type AuthConfig struct {
 	// inside the transaction that consumes the invitation, which the harness adapts to
 	// the driver's transaction; nil for none. See signinflow.InvitationAcceptor.
 	Accept func(ctx context.Context, tx HookTx, userID impulse.UUID, username string, inv *sessioninfo.Invitation) (committed func(ctx context.Context), err error)
+	// Waiting, nil for none, answers the invitations each sign-in of the instance's SignIn
+	// is handed as those that wait for the person's address (signinflow.Rules.Waiting),
+	// afresh for each sign-in, as the Auth reads them for each: the flow notes on each
+	// one how the person signed in.
+	Waiting func() []*sessioninfo.Invitation
 	// Admission is what a tenanted application gives a person who signs in through a
 	// tenant's directory; nil for none.
 	Admission *DirectoryAdmission
@@ -384,6 +390,10 @@ type AuthInstance struct {
 	// it, in a transaction of the driver's. The harness builds it with
 	// NewSignInSettingsIn.
 	SignInSettingsIn func(ctx context.Context) (*dbtype.SignInSettings, error)
+	// EverSignedInIn reads whether anybody has signed in to a user as a sign-in's
+	// transaction reads it, in a transaction of the driver's. The harness builds it with
+	// NewEverSignedInIn.
+	EverSignedInIn func(ctx context.Context, userID impulse.UUID) (bool, error)
 }
 
 // NewConfirmAddressByLink returns an instance's ConfirmAddressByLink over d: the flow's
@@ -588,6 +598,9 @@ func newSignIn[Tx any](
 			Directories: directories, Seat: seat, OnlyIn: onlyIn, Proven: proof, NoPassword: cfg.NoPassword,
 			ConfirmAddress: cfg.ConfirmAddress, CodeAddress: claim, NewAccount: account, TrustedDevice: trusted,
 		}
+		if cfg.Waiting != nil {
+			rules.Waiting = cfg.Waiting()
+		}
 		if err := signinflow.SignIn(ctx, d, id, insert, req, rules); err != nil {
 			return impulse.NilUUID, errors.Wrap(err, "signinflow.SignIn()")
 		}
@@ -723,6 +736,7 @@ func RunAuth(t *testing.T, h *AuthHarness) {
 		{name: "concurrent first sign-ins of one identity through a provisioning resolver all succeed and provision it once", run: testConcurrentFirstProvision},
 		{name: "a first sign-in that loses a race for its person's account, and whose rules then read the account the winner made, is not refused beside it: it runs once more and finds the winner's link", run: testFirstSignInRaceReadsTheWinner},
 		{name: "the first sign-ins of an invited person that race are both signed in: the one that finds the invitation used by the other runs once more and finds the other's link", run: testInvitedFirstSignInRace},
+		{name: "the first sign-ins through Google of an invited person that race, neither carrying the invitation and both handed it as waiting for the address, are both signed in to one account with one link, the invitation accepted", run: testWaitingFirstSignInRace},
 		{name: "links are managed outside sign-in, a link is read by its id, and the last means of sign-in stays", run: testLinkManagement},
 		{name: "an identity is unlinked from a password-less user only while another that signs them in remains", run: testUnlinkKeepsAMeansOfSignIn},
 		{name: "two unlinks of a password-less user's two identities, asked at once, leave the user one", run: testUnlinksRace},
@@ -752,6 +766,7 @@ func RunAuth(t *testing.T, h *AuthHarness) {
 		{name: "a link confirmed with a password is made only while the user holds that password", run: testProvenLinkConfirmed},
 		{name: "a sign-in on proof of a password and the write that replaces it, asked at once, leave no live session resting on the replaced password", run: testProvenSignInRacesPasswordWrite},
 		{name: "a user's last sign-in is the database's time at the touch after a sign-in, nil before the first", run: testUserLastSignIn},
+		{name: "the sign-in flow reads whether anybody has signed in to a user: not for a new user, once the touch after a sign-in has written its time, and NotFound for a user who is not there", run: testEverSignedIn},
 		{name: "a revocation stamps every session it expires and every record it ends with one time, the database's", run: testDatabaseTimeOnRevocation},
 		{name: "a failed sign-in attempt is recorded under the name, known or not, counted in its window and locked at the limit, at the database's time", run: testSignInAttemptsRecorded},
 		{name: "a failed sign-in attempt after the window ended or the lock passed opens a new window", run: testSignInAttemptsWindowAndLockPass},
@@ -788,6 +803,7 @@ func RunAuth(t *testing.T, h *AuthHarness) {
 		{name: "a mail link whose message could not be mailed is ended and says so, once, and no other end says it", run: testMailLinkMailFailed},
 		{name: "a mail link taken back is consumed and marked withdrawn at one time, once, and no other end marks it", run: testMailLinkWithdrawn},
 		{name: "an expired mail link is neither read, consumed nor listed", run: testMailLinkExpired},
+		{name: "an address's live links of a kind are read by the address, its capitals folded, oldest first", run: testMailLinksByEmail},
 		{name: "a verification link goes with its user", run: testMailLinkCascade},
 		{name: "a sign-in that carries an invitation accepts it in the resolution's transaction: consumed, the address set, the hook's writes committed with the user", run: testInvitationSignIn},
 		{name: "an invitation that died is skipped through an open method and refuses through an invite-only one, provisioning nothing", run: testInvitationDead},

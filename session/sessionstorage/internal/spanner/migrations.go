@@ -376,6 +376,8 @@ CREATE TABLE %[1]sSessionMailLinks (
     TokenHash  BYTES(32) NOT NULL,
     Kind       STRING(16) NOT NULL,
     Email      STRING(MAX) NOT NULL,
+    -- The address as a lookup by address compares it (its ASCII capital letters lowercased), which the database derives from Email, as on the users table.
+    NormalizedEmail STRING(MAX) AS (CAST(LOWER(CAST(Email AS BYTES)) AS STRING)) STORED,
     Name       STRING(MAX),
     UserId     STRING(36),
     TenantId   STRING(MAX),
@@ -396,6 +398,9 @@ CREATE TABLE %[1]sSessionMailLinks (
 CREATE UNIQUE INDEX %[1]sSessionMailLinksByTokenHash ON %[1]sSessionMailLinks(TokenHash);
 
 CREATE INDEX %[1]sSessionMailLinksByKind ON %[1]sSessionMailLinks(Kind, ConsumedAt, ExpiresAt);
+
+-- A person's links of one kind are read through this index, by the address they were mailed to.
+CREATE INDEX %[1]sSessionMailLinksByNormalizedEmail ON %[1]sSessionMailLinks(NormalizedEmail, Kind);
 
 -- A tenant's links, newest first, with every column of the table a tenant's list of its
 -- invitations reads: a page of that list reads its own rows from the index and no row of
@@ -558,6 +563,7 @@ func sessionsDown(p string) string {
 		"DROP INDEX %[1]sSessionTokensByTokenHash;",
 		"DROP TABLE %[1]sSessionTokens;",
 		"DROP INDEX %[1]sSessionMailLinksByTenantId;",
+		"DROP INDEX %[1]sSessionMailLinksByNormalizedEmail;",
 		"DROP INDEX %[1]sSessionMailLinksByKind;",
 		"DROP INDEX %[1]sSessionMailLinksByTokenHash;",
 		"DROP TABLE %[1]sSessionMailLinks;",

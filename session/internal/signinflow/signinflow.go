@@ -18,6 +18,7 @@ import (
 	"github.com/impulseframework/impulse/eventsource"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/internal/actor"
+	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/session/internal/dbtype"
 	"github.com/impulseframework/impulse/session/internal/util"
 	"github.com/impulseframework/impulse/session/sessioninfo"
@@ -50,6 +51,16 @@ type Driver[Tx any] interface {
 	// not raced; a session insert for the user, and an account rule's own reads of the
 	// user, are not held. A missing user is NotFound.
 	LockUserIn(ctx context.Context, tx Tx, userID impulse.UUID) (*dbtype.User, error)
+	// EverSignedInIn reports whether userID's row holds the time of a last sign-in,
+	// inside tx: whether anybody has ever signed in to the account, the application's
+	// own sessions among them (the Auth writes the time once a sign-in has established
+	// its session). It tells an account made ahead that nobody has signed in to from one
+	// somebody uses. It is a read of its own, asked only of an account with no password
+	// and no link, and not a column of UserIn's: every sign-in reads its user through
+	// UserIn in its transactions, and the time is written after the sign-in's
+	// transaction, as a write of its own (AuthStore.TouchUserSignIn), so the
+	// transactions of sign-ins are kept off it. A missing user is NotFound.
+	EverSignedInIn(ctx context.Context, tx Tx, userID impulse.UUID) (bool, error)
 	// UserByUsernameIn reads the user whose username is username, matched as the users
 	// table's normalized username is (a name with an @ in it by the case of its ASCII
 	// letters alone, any other without regard to case), or nil when there is none.
@@ -263,6 +274,14 @@ type Rules[Tx any] struct {
 	// other (nil). The account is written in the transaction that consumes the invitation
 	// and runs the acceptor, so it exists only with the acceptance; see acceptBySignUp.
 	NewAccount *dbtype.InsertSessionUser
+	// Waiting are the invitations that stand for the address the sign-in's method
+	// vouched for, oldest first, but the one the browser carries: the Auth gives them to
+	// the first pass of a sign-in through Google that carries Google's word for its
+	// address, and none to any other, a sign-in that completes a wait among them. The
+	// sign-in that makes the person's account accepts them whether or not their links
+	// were opened, and a person who has an account accepts each from its link alone; see
+	// SignIn.
+	Waiting []*sessioninfo.Invitation
 }
 
 // SignIn establishes session id for a request that carries a verified identity, in two
@@ -334,6 +353,30 @@ type Rules[Tx any] struct {
 // fails the transaction: the invitation stands, a user the resolution would have
 // provisioned or linked is not, and Accepted is false.
 //
+// The invitations that wait for the person's address (rules.Waiting) are accepted by
+// the sign-in that makes the person's account and by no other: one that provisions the
+// account, or that links the first sign-in of an account made ahead for the person with
+// no password and no sign-in linked to it, that nobody has signed in to, which counts as
+// no account. Where the identity is linked to nobody and the browser carries no
+// invitation, the oldest that waits becomes the sign-in's invitation before the account
+// rules decide, noted with how the person signed in as a carried one is, and is treated
+// as one from there: a method that is invite only admits the person, an open one gives
+// its roles in place of the method's default role, and the new account holds the
+// invited address. Where the rules answer with an account that stands (a confirmation
+// by password, or a link to an account that has a password or a sign-in, or that
+// somebody signs in to another way), the run is decided against it: it is passed over
+// at once and stands, and the sign-in is answered by the run that holds none, as with
+// none waiting, whatever rule answered. A linked identity is never given one. A run
+// that is decided against the invitation it took from those that wait commits nothing,
+// and the resolution runs again with the next, and at last with none, which is the
+// sign-in as it is without them; a run that fails runs once more with the same
+// invitation first (resolveIdentity). A disabled account accepts none: its run commits
+// what it would without them, and the sign-in is refused once it is decided. Once the
+// account is made, each invitation left is accepted on Google's word for its address,
+// as its opened link would be at that sign-in, in a transaction of its own, before the
+// policy decides (acceptWaiting); one that cannot be accepted stands, and stops neither
+// the others nor the sign-in. Each one accepted is marked (Invitation.Accepted).
+//
 // A person's first sign-in through a directory some tenant declares is decided by the
 // tenant's row when rules.Directories is set (standardRule): the default seat is given
 // by rules.Seat inside the resolution's transaction, the one that links the identity,
@@ -372,24 +415,23 @@ func SignIn[Tx any](
 	source, tenant := sessioninfo.UserNamed, ""
 	switch {
 	case dbtype.IsExternal(req.Identity):
-		var (
-			committed committedWork
-			stop      error
-			err       error
-		)
-		source, tenant, committed, stop, err = resolveIdentity(ctx, d, &resolved, rules)
+		found, stop, err := resolveIdentity(ctx, d, &resolved, rules)
 		if err != nil {
 			return err
 		}
 		// The resolution has committed with the default seats and the invitation's
 		// roles in it: what the hooks asked to have run after the commit runs now,
 		// before the policy reads the memberships.
-		committed.run(ctx)
+		found.committed.run(ctx)
 		if stop != nil {
 			return stop
 		}
+		source, tenant = found.source, found.tenant
 		// A link or a provisioned user is reported even when the decision then fails.
 		resolved.User = &sessioninfo.SignInUser{ID: resolved.UserID, Username: resolved.Username, Source: source, Tenant: tenant}
+		if found.made {
+			acceptWaiting(ctx, d, &resolved, found.others, rules)
+		}
 	case req.UserID.IsNil():
 		return errors.New("a password sign-in names its user in req.UserID")
 	case rules.NewAccount != nil:
@@ -685,9 +727,66 @@ func signedInThrough(req *sessioninfo.NewSessionRequest, seeded bool) error {
 	if inv == nil {
 		return nil
 	}
-	inv.SignInMethod, inv.SignInConnection, inv.SignInSeededUsers = req.Identity.Method, req.Identity.Connection, seeded
+	noteSignIn(inv, req.Identity, seeded)
 
 	return organizationAccountRefusal(inv)
+}
+
+// noteSignIn notes on inv how the person signed in: the method and the connection of
+// the sign-in's identity, and whether its registration declares seeded users (seeded).
+func noteSignIn(inv *sessioninfo.Invitation, identity *sessioninfo.Identity, seeded bool) {
+	inv.SignInMethod, inv.SignInConnection, inv.SignInSeededUsers = identity.Method, identity.Connection, seeded
+}
+
+// waitingFor are the invitations that wait for the person's address (rules.Waiting)
+// that the sign-in could accept, oldest first, each noted with how the person signed in,
+// as a carried one is (signedInThrough). An invitation whose link was not opened is
+// accepted on the method's word for the invited address alone, since nobody waits for a
+// code for it: an identity whose method did not verify its address
+// (Identity.EmailVerified, which the library keeps for Google's word alone) takes none,
+// and one that did takes only those mailed to that address, as a carried invitation is
+// held to it (invitedAddressRefusal). One that makes a tenant entered through its
+// directory only is left out for a sign-in that came through no organization's
+// directory (organizationAccountRefusal), and keeps waiting: the opened link would be
+// refused it too.
+func waitingFor[Tx any](req *sessioninfo.NewSessionRequest, rules Rules[Tx]) []*sessioninfo.Invitation {
+	if !req.Identity.EmailVerified {
+		return nil
+	}
+	var kept []*sessioninfo.Invitation
+	for _, inv := range rules.Waiting {
+		if !sameAddress(inv.Email, req.Identity.Email) {
+			continue
+		}
+		noteSignIn(inv, req.Identity, rules.SeededUsers)
+		if organizationAccountRefusal(inv) == nil {
+			kept = append(kept, inv)
+		}
+	}
+
+	return kept
+}
+
+// acceptWaiting accepts, for the account the sign-in has just made, each invitation
+// that waits for the person's address that the resolution did not take (others),
+// oldest first, each in a transaction of its own and before the policy decides, on
+// Google's word for its address, as its opened link would be accepted at that sign-in
+// (acceptInvitation, for a sign-in that vouches for the address): it is held to no
+// address of the account's, the invited address is written on the account, confirmed,
+// where the account has confirmed none, and the invited name is claimed. waitingFor has
+// already held each one to Google's word for its address and to its own rule. An
+// acceptance that fails runs once more (acceptInvitation). One that cannot be accepted
+// (it is no longer live, or its acceptance fails both times, the application's acceptor
+// refusing it or failing among the causes) stands, and stops neither the others nor the
+// sign-in; a failure is logged. A disabled account accepts none. Each one accepted is
+// marked (Invitation.Accepted).
+func acceptWaiting[Tx any](ctx context.Context, d Driver[Tx], req *sessioninfo.NewSessionRequest, others []*sessioninfo.Invitation, rules Rules[Tx]) {
+	hold := &signInHold{proven: rules.Proven, vouched: true}
+	for _, inv := range others {
+		if _, _, err := acceptInvitation(ctx, d, req.UserID, req.Username, inv, rules.Accept, nil, hold); err != nil {
+			logger.FromCtx(ctx).Error(errors.Wrapf(err, "the invitation %s waiting for the new account's address was not accepted, and stands", inv.ID))
+		}
+	}
 }
 
 // organizationAccountRefusal is the refusal (organization_account_required) of an
@@ -1075,10 +1174,14 @@ var errAcceptanceSkipped = errors.New("the user is disabled: the sign-in accepts
 // signInHold is what the acceptance a sign-in makes outside a resolution is held to:
 // the password the sign-in proved (proven, the rules' Proven; the nil proof holds it to
 // nothing), and the address the account's own mailed code confirms (claim, the rules'
-// CodeAddress), nil where the sign-in carries none.
+// CodeAddress), nil where the sign-in carries none. vouched says the sign-in's method
+// vouches for the invited address, as Google's word does for an invitation that waits
+// for the person's address (waitingFor): the acceptance is then held to no address of
+// the account's.
 type signInHold struct {
-	proven dbtype.PasswordProof
-	claim  *dbtype.CodeAddress
+	proven  dbtype.PasswordProof
+	claim   *dbtype.CodeAddress
+	vouched bool
 }
 
 // acceptInvitation is the transaction of an acceptance outside a resolution: a password
@@ -1090,12 +1193,13 @@ type signInHold struct {
 // to the invited address. An account that holds another address by then, confirmed or
 // not, is refused there as it is before the transaction (addressRefusal). A transaction
 // the users table ends because another account took the invited address at the same
-// moment (dbtype.EmailConflict, the sign-in carrying no claim) is answered as it is
-// where that account held the address before: stop is the refusal of an acceptance with
-// another address, and nothing is written. So is an acceptance whose claim of the
-// invited address writes nothing because that account's write had committed by then
-// (takenByAnother): the two moments are answered alike. An error is the driver's or the
-// acceptor's, and nothing is written either. inv.Accepted is set to the outcome.
+// moment (dbtype.EmailConflict, the sign-in carrying no claim and not vouching for the
+// address) is answered as it is where that account held the address before: stop is the
+// refusal of an acceptance with another address, and nothing is written. So is an
+// acceptance whose claim of the invited address writes nothing because that account's
+// write had committed by then (takenByAnother): the two moments are answered alike. An
+// error is the driver's or the acceptor's, and nothing is written either. inv.Accepted
+// is set to the outcome.
 //
 // signIn is what the acceptance a sign-in makes is held to, nil for one by hand. It
 // goes on only while the user, read in its transaction, still holds the password the
@@ -1114,6 +1218,23 @@ type signInHold struct {
 // sees what it gave: a sign-in the policy then denies or holds leaves the invitation
 // accepted and the address written.
 //
+// Where the sign-in's method vouches for the invited address (signIn.vouched), the
+// acceptance is made as the resolution makes one for such a sign-in (claimInvitation),
+// which is what the invitation's opened link would do at that sign-in: it is held to no
+// address of the account's, so unproven is not asked and may be nil; the invited address
+// is written on the account, confirmed, where the account has confirmed none and no
+// other account holds it, and the acceptance goes on whether or not it was written. A
+// transaction that fails runs once more, whatever failed (the commit, a driver's call,
+// the acceptor): one failure is the database's or the application's bad moment, not the
+// invitation's answer, and nobody is asked again, since the account is made by then and
+// the invitation waits for its link from that moment. One the users table ends because
+// another account wrote the invited address at the same moment (dbtype.EmailConflict)
+// is among them, and its second run goes on without the address, as it does where that
+// account held it before. Two ends decide the acceptance and do not run again: the
+// invitation is no longer live, and the user is disabled. That run is the one more run a
+// lock conflict gets, not another beside it: a second run that fails is the error, and
+// the invitation stands.
+//
 // A transaction the database ends to break a deadlock or a serialization failure
 // (dbtype.LockConflict) runs once more, as the resolution's does, and the acceptance is
 // answered by what the second run finds.
@@ -1129,6 +1250,8 @@ func acceptInvitation[Tx any](
 	if signIn != nil {
 		claim = signIn.claim
 	}
+	// vouched says the sign-in's method vouches for the invited address.
+	vouched := signIn != nil && signIn.vouched
 	inv.Accepted = false
 	var committed committedWork
 	run := func(ctx context.Context, tx Tx) error {
@@ -1151,7 +1274,13 @@ func acceptInvitation[Tx any](
 				return errAcceptanceSkipped
 			}
 		}
-		if stop, wrote, err = acceptanceAddress(ctx, d, tx, userID, user, inv, unproven(user, inv), claim); err != nil {
+		if vouched {
+			// The method's word for the address is the acceptance's proof, as at an
+			// opened link: a confirmed address the account holds already stays.
+			if _, err := d.ClaimVerifiedEmailIn(ctx, tx, userID, inv.Email); err != nil {
+				return errors.Wrap(err, "Driver.ClaimVerifiedEmailIn()")
+			}
+		} else if stop, wrote, err = acceptanceAddress(ctx, d, tx, userID, user, inv, unproven(user, inv), claim); err != nil {
 			return err
 		}
 		if stop != nil {
@@ -1170,9 +1299,12 @@ func acceptInvitation[Tx any](
 		return nil
 	}
 	txErr := d.Transact(ctx, run)
-	if runsOnceMore(d, txErr) {
-		// The database broke a deadlock or a serialization failure: the acceptance runs
-		// once more, and what it answers is decided on that run.
+	if acceptanceRunsOnceMore(d, vouched, dead, txErr) {
+		// The database broke a deadlock or a serialization failure, or the acceptance of a
+		// vouching sign-in failed in a way that decides nothing: the acceptance runs once
+		// more, and what it answers is decided on that run. The first run's failure is
+		// logged: nobody is answered it, and what the second run finds may hide it.
+		logger.FromCtx(ctx).Warn(errors.Wrapf(txErr, "the acceptance of the invitation %s failed, and runs once more", inv.ID))
 		txErr = d.Transact(ctx, run)
 	}
 	if txErr != nil {
@@ -1185,7 +1317,7 @@ func acceptInvitation[Tx any](
 		if errors.Is(txErr, errAcceptanceSkipped) {
 			return false, nil, nil
 		}
-		if d.SignInConflict(txErr) == dbtype.EmailConflict {
+		if !vouched && d.SignInConflict(txErr) == dbtype.EmailConflict {
 			return false, addressTakenMeanwhile(userID, inv, claim), nil
 		}
 
@@ -1345,6 +1477,22 @@ func addressTakenMeanwhile(userID impulse.UUID, inv *sessioninfo.Invitation, cla
 // a second such end is the store's error.
 func runsOnceMore[Tx any](d Driver[Tx], err error) bool {
 	return err != nil && d.SignInConflict(err) == dbtype.LockConflict
+}
+
+// acceptanceRunsOnceMore says acceptInvitation's transaction that ended with err runs
+// once more: the database ended it to break a deadlock or a serialization failure
+// (runsOnceMore), or, for a sign-in whose method vouches for the invited address
+// (vouched), it failed in any way but the two that decide the acceptance: the
+// invitation is no longer live (dead), or the user is disabled (errAcceptanceSkipped).
+// A failed commit, a driver's call that failed, the acceptor's error and the users
+// table's refusal of an address another account wrote at the same moment
+// (dbtype.EmailConflict) each run once more.
+func acceptanceRunsOnceMore[Tx any](d Driver[Tx], vouched, dead bool, err error) bool {
+	if runsOnceMore(d, err) {
+		return true
+	}
+
+	return vouched && err != nil && !dead && !errors.Is(err, errAcceptanceSkipped)
 }
 
 // claimInvitedAddress writes the invited address on user, confirmed, for an acceptance
@@ -1707,9 +1855,88 @@ func LinkConfirmed[Tx any](
 	return nil
 }
 
+// resolution is what the first transaction of SignIn found for an external identity:
+// how the user was found and the link's tenant, what the hooks of the run that
+// committed asked to have run after the commit, whether the sign-in made the person's
+// account (made: it provisioned the account, or linked the first sign-in of an account
+// made ahead with no password and no sign-in linked to it, that nobody has signed in to,
+// which counts as no account),
+// and the invitations that wait for the person's address that the run did not take
+// (others), which a sign-in that made the account accepts next (acceptWaiting).
+type resolution struct {
+	source    sessioninfo.UserSource
+	tenant    string
+	committed committedWork
+	made      bool
+	others    []*sessioninfo.Invitation
+}
+
+// errWaitingNotAccepted ends a run of the resolution whose invitation, taken from those
+// that wait for the person's address, was not accepted: the account rules refused the
+// sign-in or held it, or answered with an account that stands. The run is decided
+// against the invitation (decidedAgainst): nothing of it is kept, and the resolution
+// runs again with the next invitation (resolveIdentity).
+var errWaitingNotAccepted = errors.New("the invitation taken from those that wait for the address was not accepted")
+
+// decidedAgainst says a run of the resolution that ended with err, holding the invitation
+// it took from those that wait, was decided against that invitation: the account rules
+// refused the sign-in or held it, or answered with an account that stands
+// (errWaitingNotAccepted), or the invitation is no longer live (errInvitationDead,
+// which a second read of the link finding none confirms). Any other end is a failure of
+// the run: the database ended it in a conflict, its commit failed, a driver's call
+// failed, or the acceptor, another hook or the account rule answered an error.
+func decidedAgainst(err error) bool {
+	return errors.Is(err, errWaitingNotAccepted) || errors.Is(err, errInvitationDead)
+}
+
+// waitingQueue is what the resolution has left of the invitations that wait for the
+// person's address (waitingFor), oldest first: the one at the head is the one the next
+// run takes, where the browser carries none. failed says a run that held the head has
+// failed once.
+type waitingQueue struct {
+	waiting []*sessioninfo.Invitation
+	failed  bool
+}
+
+// head is the invitation the next run takes, nil for none left.
+func (q *waitingQueue) head() *sessioninfo.Invitation {
+	if len(q.waiting) == 0 {
+		return nil
+	}
+
+	return q.waiting[0]
+}
+
+// heldRunEnded answers a run that ended with err, holding the head, not accepted. A run
+// decided against it (decidedAgainst), or a second run that failed, passes it over: it
+// stands, and the next run takes the one after it. A first run that failed leaves it at
+// the head, for one more run with the same invitation, and its failure is logged: nobody
+// is answered it, and what the second run finds may hide it.
+func (q *waitingQueue) heldRunEnded(ctx context.Context, err error) {
+	if !decidedAgainst(err) && !q.failed {
+		// The run failed, and not on the invitation's account.
+		logger.FromCtx(ctx).Warn(errors.Wrapf(err, "the run that took the invitation %s from those that wait for the address failed, and runs once more with it", q.waiting[0].ID))
+		q.failed = true
+
+		return
+	}
+	q.waiting, q.failed = q.waiting[1:], false
+}
+
+// left are the invitations the run that committed did not take, for the sign-in to
+// accept once it has made the account (acceptWaiting): all but the head where that run
+// took it (taken), every one otherwise.
+func (q *waitingQueue) left(taken bool) []*sessioninfo.Invitation {
+	if taken {
+		return q.waiting[1:]
+	}
+
+	return q.waiting
+}
+
 // resolveIdentity is the first transaction of SignIn. It sets req.UserID (and
-// req.Username for a provisioned user) and reports how the user was found and the
-// link's tenant. stop is a refusal or a pending confirmation; it still commits. When two
+// req.Username for a provisioned user) and reports what it found. stop is a refusal or
+// a pending confirmation; it still commits. When two
 // first sign-ins of one identity race, the loser's link fails on the identities key (a
 // provisioning loser on the username first), and its resolution runs once more and
 // finds the winner's link. A loser that read what the winner wrote once it was
@@ -1717,11 +1944,29 @@ func LinkConfirmed[Tx any](
 // found the invitation both carry consumed, runs once more too: a run gives a refusal
 // of an unlinked identity, or the end of its invitation, only where a second read still
 // finds no link (linkedSince). A transaction the database ends to break a deadlock or a
-// serialization failure between racing sign-ins runs once more too. The resolution runs
-// three times at most: a conflict sends it round on its first run alone, and a link
-// found at the second read sends it round once. A run that finds the invited address
-// taken by another account as it claims it (errInvitedAddressTaken) commits nothing,
-// and stop is the refusal of an acceptance with another address.
+// serialization failure between racing sign-ins runs once more too.
+//
+// Where the browser carries no invitation, a run of an identity linked to nobody takes
+// the oldest of the invitations that wait for the person's address (waitingFor) as the
+// sign-in's own (resolveUnlinked). A run that ends holding it, not accepted, commits
+// nothing, and is answered by how it ended. An identity linked meanwhile is answered
+// first, as for any run (errLinkedSince). A run decided against the invitation (the
+// account rules refused the sign-in or held it, or answered with an account that stands,
+// or the invitation is no longer live: decidedAgainst) passes it over at once: it
+// stands, and the resolution runs again with the next, and at last with none, which is
+// the resolution as it is without them. A run that failed (the database ended it in a
+// conflict, its commit failed, a driver's call failed, or the acceptor, another hook or
+// the account rule answered an error) runs once more with the same invitation, and the
+// invitation is passed over only when that run fails too: a write the database refuses at
+// the commit cannot be told from a commit that failed, and an invitation the person never
+// opened must not refuse every sign-in of theirs. A disabled account accepts none: its
+// run commits what it would without them, and the sign-in is refused once it is decided.
+// Apart from the runs that hold such an invitation, two for each at most, the resolution
+// runs three times at most, the database's own retries of a transaction aside: a conflict
+// sends it round on its first such run alone, and a link found at the second read sends
+// it round once. A run that finds the invited address taken by another account as it
+// claims it (errInvitedAddressTaken) commits nothing, and stop is the refusal of an
+// acceptance with another address.
 //
 // committed is what the hooks of the run that committed asked to have run after the
 // commit, for the caller to run: every run of the closure, the database's own retries
@@ -1730,24 +1975,46 @@ func LinkConfirmed[Tx any](
 // the causes, leaves the invitation the sign-in carries unaccepted.
 func resolveIdentity[Tx any](
 	ctx context.Context, d Driver[Tx], req *sessioninfo.NewSessionRequest, rules Rules[Tx],
-) (source sessioninfo.UserSource, tenant string, committed committedWork, stop, err error) {
+) (found resolution, stop, err error) {
 	base := *req
 	reread := true
-	for attempt := 1; ; attempt++ {
+	queue := &waitingQueue{waiting: waitingFor(req, rules)}
+	// runs counts the runs that ended holding no invitation taken from those that wait.
+	runs := 0
+	for {
+		var next *sessioninfo.Invitation
+		if base.Invitation == nil {
+			next = queue.head()
+		}
 		err = d.Transact(ctx, func(ctx context.Context, tx Tx) error {
-			// Each run starts from the caller's request, with nothing owed.
+			// Each run starts from the caller's request, with nothing owed, and with the
+			// invitation it may take unmarked: a run the database runs again after it
+			// marked one may find the identity linked by another sign-in meanwhile.
 			*req = base
+			if next != nil {
+				next.Accepted = false
+			}
 			var err error
-			source, tenant, committed, stop, err = resolveIn(ctx, d, tx, req, rules, reread)
+			found, stop, err = resolveIn(ctx, d, tx, req, rules, reread, next)
+			if err == nil && stop != nil && next != nil && req.Invitation == next {
+				return errWaitingNotAccepted
+			}
 
 			return err
 		})
+		// held says the run ended holding the invitation it took from those that wait.
+		held := next != nil && req.Invitation == next
 		if err == nil {
-			return source, tenant, committed, stop, nil
+			found.others = queue.left(held)
+
+			return found, stop, nil
 		}
 		// Nothing was committed: the invitation was not accepted, whatever the run set.
 		if req.Invitation != nil {
 			req.Invitation.Accepted = false
+		}
+		if !held {
+			runs++
 		}
 		if errors.Is(err, errLinkedSince) {
 			// The identity is linked now, so the next run resolves it by its link. No
@@ -1757,11 +2024,16 @@ func resolveIdentity[Tx any](
 
 			continue
 		}
+		if held {
+			queue.heldRunEnded(ctx, err)
+
+			continue
+		}
 		if errors.Is(err, errInvitationDead) {
-			return "", "", nil, Refusal("", sessioninfo.RefusedInvitationExpired, signin.ErrInvitationExpired, InvitationEnded), nil
+			return resolution{}, Refusal("", sessioninfo.RefusedInvitationExpired, signin.ErrInvitationExpired, InvitationEnded), nil
 		}
 		if errors.Is(err, errInvitedAddressTaken) {
-			return "", "", nil, Refusal("", sessioninfo.RefusedInvitationAddress, signin.ErrInvitationAddress, InvitedAddressMessage(req.Invitation)), nil
+			return resolution{}, Refusal("", sessioninfo.RefusedInvitationAddress, signin.ErrInvitationAddress, InvitedAddressMessage(req.Invitation)), nil
 		}
 
 		switch d.SignInConflict(err) {
@@ -1770,28 +2042,28 @@ func resolveIdentity[Tx any](
 			// the username before it reaches the identities key: the winner's link is
 			// there now, so the resolution runs once more and finds it. A username that
 			// is simply taken is refused on the second run.
-			if attempt == 1 {
+			if runs == 1 {
 				continue
 			}
 
-			return "", "", nil, nil, httpio.NewConflictMessageWithError(errors.Newf("username %q already exists", req.Username), dbtype.UsernameTakenMessage)
+			return resolution{}, nil, httpio.NewConflictMessageWithError(errors.Newf("username %q already exists", req.Username), dbtype.UsernameTakenMessage)
 		case dbtype.IdentityConflict, dbtype.EmailConflict:
 			// The identities key, or the address a racing provisioning of the same identity
 			// wrote on its own user: the resolution runs once more and finds the link.
-			if attempt == 1 {
+			if runs == 1 {
 				continue
 			}
 		case dbtype.LockConflict:
 			// The database broke a deadlock (a rule that shared the user row's lock
 			// before the link decision locked it) or a serialization failure between
 			// racing sign-ins: the loser runs once more and sees what the winner wrote.
-			if attempt == 1 {
+			if runs == 1 {
 				continue
 			}
 		case dbtype.NoSignInConflict:
 		}
 
-		return "", "", nil, nil, errors.Wrap(err, "Driver.Transact()")
+		return resolution{}, nil, errors.Wrap(err, "Driver.Transact()")
 	}
 }
 
@@ -1813,13 +2085,15 @@ func resolveIdentity[Tx any](
 // committed. Where reread says so, a refusal of an unlinked identity, or the end of the
 // invitation it stands on, is given only once a second read of the link still finds
 // none; an identity linked since ends the run with errLinkedSince, for the resolution
-// to run once more (linkedSince).
+// to run once more (linkedSince). next is the invitation that waits for the person's
+// address that an unlinked identity takes where the browser carries none, nil for none
+// (resolveUnlinked).
 func resolveIn[Tx any](
-	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, rules Rules[Tx], reread bool,
-) (source sessioninfo.UserSource, tenant string, committed committedWork, stop, err error) {
+	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, rules Rules[Tx], reread bool, next *sessioninfo.Invitation,
+) (found resolution, stop, err error) {
 	link, err := d.IdentityIn(ctx, tx, req.Identity.Method, req.Identity.Connection, req.Identity.Subject)
 	if err != nil {
-		return "", "", nil, nil, errors.Wrap(err, "Driver.IdentityIn()")
+		return resolution{}, nil, errors.Wrap(err, "Driver.IdentityIn()")
 	}
 	var (
 		live       bool
@@ -1827,18 +2101,19 @@ func resolveIn[Tx any](
 		signUpRole string
 	)
 	if link != nil {
-		source = sessioninfo.UserExistingLink
-		tenant, seats, live, stop, err = resolveLinked(ctx, d, tx, req, link, rules)
+		found.source = sessioninfo.UserExistingLink
+		found.tenant, seats, live, stop, err = resolveLinked(ctx, d, tx, req, link, rules)
 	} else {
 		var resolved unlinkedUser
-		resolved, stop, err = resolveUnlinked(ctx, d, tx, req, rules)
-		source, tenant, seats, live, signUpRole = resolved.source, resolved.tenant, resolved.seats, resolved.live, resolved.signUpRole
+		resolved, stop, err = resolveUnlinked(ctx, d, tx, req, rules, next)
+		found.source, found.tenant, found.made = resolved.source, resolved.tenant, resolved.made
+		seats, live, signUpRole = resolved.seats, resolved.live, resolved.signUpRole
 		if reread {
 			err = linkedSince(ctx, d, tx, req.Identity, stop, err)
 		}
 	}
 	if err != nil || stop != nil {
-		return "", "", nil, stop, err
+		return resolution{}, stop, err
 	}
 	if live {
 		seats = seatsBeyondInvitation(seats, req.Invitation)
@@ -1847,28 +2122,28 @@ func resolveIn[Tx any](
 	}
 	seated, err := seatDeclared(ctx, tx, req.UserID, req.Username, throughDirectory(req.Identity, seats), rules.Seat)
 	if err != nil {
-		return "", "", nil, nil, err
+		return resolution{}, nil, err
 	}
-	committed.add(seated)
+	found.committed.add(seated)
 	enrolled, err := seatSignedUp(ctx, tx, req.UserID, req.Username, rules.Method, signUpRole, rules.SignUp)
 	if err != nil {
-		return "", "", nil, nil, err
+		return resolution{}, nil, err
 	}
-	committed.add(enrolled)
+	found.committed.add(enrolled)
 	if live {
-		if err := claimInvitation(ctx, d, tx, req, source, provenAddress(req, rules.ConfirmAddress) != ""); err != nil {
-			return "", "", nil, nil, err
+		if err := claimInvitation(ctx, d, tx, req, found.source, provenAddress(req, rules.ConfirmAddress) != ""); err != nil {
+			return resolution{}, nil, err
 		}
 		granted, err := grantConsumed(ctx, tx, req.UserID, req.Username, req.Invitation, rules.Accept)
 		if err != nil {
-			return "", "", nil, nil, err
+			return resolution{}, nil, err
 		}
-		committed.add(granted)
+		found.committed.add(granted)
 		// Consumed and granted for this user, once the transaction commits.
 		req.Invitation.Accepted = true
 	}
 
-	return source, tenant, committed, nil, nil
+	return found, nil, nil
 }
 
 // resolveLinked resolves an identity that is linked to a user, link: the user is named
@@ -1927,15 +2202,16 @@ func resolveLinked[Tx any](
 
 // unlinkedUser is how an identity linked to no user resolved: the user's source and
 // the tenant key for the link, the default seats the user is granted in the transaction
-// that makes the link, whether the invitation the sign-in carries is live, and the
-// default role of the open method that admitted a person no user was created for, ""
-// for none.
+// that makes the link, whether the invitation the sign-in carries is live, the default
+// role of the open method that admitted a person no user was created for, "" for none,
+// and whether the sign-in made the person's account (a resolution's made).
 type unlinkedUser struct {
 	source     sessioninfo.UserSource
 	tenant     string
 	seats      []signin.DirectorySeat
 	live       bool
 	signUpRole string
+	made       bool
 }
 
 // resolveUnlinked resolves an identity that is linked to no user: the account rules
@@ -1945,15 +2221,21 @@ type unlinkedUser struct {
 // so a completion that came with one is not checked against it here: once the code is
 // entered the sign-in is decided afresh, as a new one from the invitation's link is.
 // The sign-in that completes a wait applies an answer for the wait's user and no other
-// (waitedOnAnother).
+// (waitedOnAnother). Where the browser carries no invitation, next, the oldest of those
+// that wait for the person's address (nil for none), becomes the sign-in's invitation
+// before the rules decide (taken), and the rules answer as for one the browser carried.
 func resolveUnlinked[Tx any](
-	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, rules Rules[Tx],
+	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, rules Rules[Tx], next *sessioninfo.Invitation,
 ) (resolved unlinkedUser, stop, err error) {
 	if acceptsByCode(req, rules.ConfirmAddress) && !req.Invitation.AddressProven {
 		// Nobody is made or linked before the code mailed to the invited address is
 		// entered. Once it is, the rules know the person by that address
 		// (provenAddress).
 		return unlinkedUser{}, invitedCodeWait(), nil
+	}
+	taken := req.Invitation == nil && next != nil
+	if taken {
+		req.Invitation = next
 	}
 	decided, stop, err := decideAccount(ctx, d, tx, req, rules)
 	if err != nil || stop != nil {
@@ -1962,11 +2244,11 @@ func resolveUnlinked[Tx any](
 	if stop := waitedOnAnother(rules.WaitedOn, decided.res); stop != nil {
 		return unlinkedUser{}, stop, nil
 	}
-	source, tenant, live, stop, err := applyResolution(ctx, d, tx, req, decided, rules)
+	resolved, stop, err = applyResolution(ctx, d, tx, req, decided, taken, rules)
 	if err != nil || stop != nil {
 		return unlinkedUser{}, stop, err
 	}
-	resolved = unlinkedUser{source: source, tenant: tenant, live: live}
+	source := resolved.source
 	// The seats follow the link: given where it is made, to a new user and to one who
 	// stood before alike, and none to one who stood before and is disabled, who is refused
 	// once the sign-in is decided, as a linked identity's is (resolveLinked).
@@ -2398,10 +2680,16 @@ func preCreatedUser[Tx any](ctx context.Context, d Driver[Tx], tx Tx, identity *
 // confirmation, returned as stop, consumes nothing, and neither does a disabled user,
 // who is refused once the sign-in is decided. decided.byInvitation says the invitation
 // alone admitted the person, so a dead one is a refusal, and decided.onName that a link
-// rests on the name alone, which linkUser decides under rules.
+// rests on the name alone, which linkUser decides under rules. taken says the
+// invitation was taken from those that wait for the person's address: the sign-in
+// stands on it, so a dead one ends the run, and where the answer is an account that
+// stands (a confirmation by its password, or a link that linkUser finds standing) the
+// run is decided against it (errWaitingNotAccepted): it is passed over at once and
+// stands, and the sign-in is answered by the run that holds none, as with none waiting,
+// whatever rule answered. resolved.made says the sign-in made the person's account.
 func applyResolution[Tx any](
-	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, decided accountDecision, rules Rules[Tx],
-) (source sessioninfo.UserSource, tenant string, live bool, stop, err error) {
+	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, decided accountDecision, taken bool, rules Rules[Tx],
+) (resolved unlinkedUser, stop, err error) {
 	res := decided.res
 	if res == nil {
 		res = signin.Reject("")
@@ -2409,45 +2697,51 @@ func applyResolution[Tx any](
 
 	switch res.Outcome() {
 	case signin.RejectIdentity:
-		return "", "", false, Refusal(res.Refusal(), sessioninfo.RefusedIdentityRejected, signin.ErrIdentityRejected, "identity rejected"), nil
+		return unlinkedUser{}, Refusal(res.Refusal(), sessioninfo.RefusedIdentityRejected, signin.ErrIdentityRejected, "identity rejected"), nil
 	case signin.LinkIdentity:
-		live, stop, err = linkUser(ctx, d, tx, req, res, decided.onName, rules)
+		live, ahead, stop, err := linkUser(ctx, d, tx, req, res, decided.onName, taken, rules)
 		if err != nil || stop != nil {
-			return "", "", false, stop, err
+			return unlinkedUser{}, stop, err
 		}
 
-		return sessioninfo.UserNewLink, res.Tenant(), live, nil, nil
+		return unlinkedUser{source: sessioninfo.UserNewLink, tenant: res.Tenant(), live: live, made: ahead}, nil, nil
 	case signin.ProvisionUser:
-		live, stop, err = provisionUser(ctx, d, tx, req, res, decided.byInvitation, provenAddress(req, rules.ConfirmAddress), rules.NoPassword)
+		live, stop, err := provisionUser(ctx, d, tx, req, res, decided.byInvitation || taken, provenAddress(req, rules.ConfirmAddress), rules.NoPassword)
 		if err != nil || stop != nil {
-			return "", "", false, stop, err
+			return unlinkedUser{}, stop, err
 		}
 
-		return sessioninfo.UserProvisioned, res.Tenant(), live, nil, nil
+		return unlinkedUser{source: sessioninfo.UserProvisioned, tenant: res.Tenant(), live: live, made: true}, nil, nil
 	case signin.RequireConfirmation:
+		// The account has a password: it stands, and accepts an invitation taken from
+		// those that wait only from the invitation's link. The run is decided against
+		// it, and the sign-in is answered by the run that holds none.
+		if taken {
+			return unlinkedUser{}, nil, errWaitingNotAccepted
+		}
 		// A confirmation is the user's password, and an Auth with no password method
 		// serves nothing that takes one: the sign-in would wait on what nobody can
 		// give. It is refused, and never made a link, which would join the account on
 		// less proof than the rule asked for.
 		if rules.NoPassword {
-			return "", "", false, Refusal("", sessioninfo.RefusedIdentityRejected, signin.ErrConfirmNeedsPasswordMethod, "identity requires a confirmation that cannot be given"), nil
+			return unlinkedUser{}, Refusal("", sessioninfo.RefusedIdentityRejected, signin.ErrConfirmNeedsPasswordMethod, "identity requires a confirmation that cannot be given"), nil
 		}
 		// Nobody is asked for a password to confirm a link that cannot be made.
 		if stop, err := secondDirectory(ctx, d, tx, res.UserID(), req.Identity, rules.Directories); err != nil || stop != nil {
-			return "", "", false, stop, err
+			return unlinkedUser{}, stop, err
 		}
 		user, err := d.UserIn(ctx, tx, res.UserID())
 		if err != nil {
-			return "", "", false, nil, errors.Wrap(err, "Driver.UserIn()")
+			return unlinkedUser{}, nil, errors.Wrap(err, "Driver.UserIn()")
 		}
 
-		return "", "", false, &signin.PendingSignInError{
+		return unlinkedUser{}, &signin.PendingSignInError{
 			Reason: sessioninfo.PendingConfirmation, UserID: impulse.NullUUIDFromUUID(res.UserID()), Username: user.Username, Tenant: res.Tenant(),
 		}, nil
 	case signin.ApplyStandardRule:
-		return "", "", false, nil, errors.New("the standard rule answered signin.Standard: the standard rule decides the identity itself")
+		return unlinkedUser{}, nil, errors.New("the standard rule answered signin.Standard: the standard rule decides the identity itself")
 	default:
-		return "", "", false, nil, errors.Newf("unknown account rule outcome %d", res.Outcome())
+		return unlinkedUser{}, nil, errors.Newf("unknown account rule outcome %d", res.Outcome())
 	}
 }
 
@@ -2477,65 +2771,123 @@ func applyResolution[Tx any](
 // tenant's directory is never linked to a user who signs in through another tenant's,
 // trusted or not (secondDirectory). The invitation is consumed before the link is
 // written, so a dead one the sign-in stands on ends the run with nothing linked by it.
+//
+// An account made ahead for the person, with no password and no sign-in linked to it,
+// that nobody has signed in to, counts as no account (ahead, madeAhead): the link is the
+// account's first sign-in, which keeps an invitation taken from those that wait for the
+// person's address (taken) and stands on it, so a dead one ends the run. An account that
+// has a password or a sign-in, or that somebody signs in to another way, stands, and
+// accepts such an invitation from its link alone: the run is decided against the
+// invitation (errWaitingNotAccepted) before anything reads it, whichever rule named the
+// account, so it is passed over at once and stands, and the sign-in is answered by the
+// run that holds none, as with none waiting.
 func linkUser[Tx any](
-	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, res *signin.Resolution, onName bool, rules Rules[Tx],
-) (live bool, stop, err error) {
+	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, res *signin.Resolution, onName, taken bool, rules Rules[Tx],
+) (live, ahead bool, stop, err error) {
 	// The row is held until the transaction ends, so two link decisions for one
 	// user run one after the other and the second sees the first's link.
 	user, err := lockedAsRegistered(ctx, d, tx, res.UserID(), rules)
 	if err != nil {
-		return false, nil, err
+		return false, false, nil, err
 	}
 	if err := rules.Proven.Check(user.PasswordProof); err != nil {
-		return false, nil, errors.Wrap(err, "dbtype.PasswordProof.Check()")
+		return false, false, nil, errors.Wrap(err, "dbtype.PasswordProof.Check()")
+	}
+	links, ahead, err := madeAhead(ctx, d, tx, user)
+	if err != nil {
+		return false, false, nil, err
+	}
+	if taken && !ahead {
+		// The account stands, and accepts an invitation taken from those that wait only
+		// from the invitation's link. The run is decided against it, and the sign-in is
+		// answered by the run that holds none.
+		return false, false, nil, errWaitingNotAccepted
 	}
 	if stop, err := notTheInvited(ctx, d, tx, req.Invitation, provenAddress(req, rules.ConfirmAddress), user); err != nil || stop != nil {
-		return false, stop, err
+		return false, false, stop, err
 	}
 	if user.HasPassword && !res.Trusted() {
-		return false, Refusal("", sessioninfo.RefusedIdentityRejected, signin.ErrLinkRequiresConfirmation, "identity requires confirmation"), nil
+		return false, false, Refusal("", sessioninfo.RefusedIdentityRejected, signin.ErrLinkRequiresConfirmation, "identity requires confirmation"), nil
 	}
 	byInvitation := false
 	if !user.HasPassword && !res.Trusted() {
-		links, err := d.IdentitiesByUserIn(ctx, tx, res.UserID())
-		if err != nil {
-			return false, nil, errors.Wrap(err, "Driver.IdentitiesByUserIn()")
-		}
-		switch {
-		case len(links) == 0 && onName:
-			byInvitation, stop, err = firstLink(ctx, d, tx, req, user, res.Tenant(), rules)
-			if err != nil || stop != nil {
-				return false, stop, err
-			}
-		case linksAnotherConnection(links, req.Identity):
-			return false, Refusal("", sessioninfo.RefusedIdentityRejected, signin.ErrLinkCrossConnection, "identity from another connection needs a trusted link"), nil
-		case len(links) > 0 && onName:
-			proven, err := holdsAddress(ctx, d, tx, user.ID, req.Identity)
-			if err != nil {
-				return false, nil, err
-			}
-			if !proven {
-				return false, Refusal("", sessioninfo.RefusedIdentityRejected, signin.ErrLinkSecondIdentity, "the account under this sign-in name signs in through another identity"), nil
-			}
+		if byInvitation, stop, err = untrustedLink(ctx, d, tx, req, user, links, onName, res.Tenant(), rules); err != nil || stop != nil {
+			return false, false, stop, err
 		}
 	}
 	if stop, err = beforeLinking(ctx, d, tx, req, user, rules); err != nil || stop != nil {
-		return false, stop, err
+		return false, false, stop, err
 	}
 	req.UserID, req.Username = res.UserID(), user.Username
 	// Consumed before the link is written, as before a new user's row (provisionUser):
 	// where a dead invitation ends the run, tx holds no link of the run's own, so a link
 	// the second read finds there is another sign-in's (linkedSince).
 	if !user.Disabled {
-		if live, err = consumeInvitation(ctx, d, tx, req, byInvitation || provenAddress(req, rules.ConfirmAddress) != ""); err != nil {
-			return false, nil, err
+		if live, err = consumeInvitation(ctx, d, tx, req, byInvitation || taken || provenAddress(req, rules.ConfirmAddress) != ""); err != nil {
+			return false, false, nil, err
 		}
 	}
 	if err := d.LinkIdentityIn(ctx, tx, res.UserID(), req.Identity, res.Tenant()); err != nil {
-		return false, nil, errors.Wrap(err, "Driver.LinkIdentityIn()")
+		return false, false, nil, errors.Wrap(err, "Driver.LinkIdentityIn()")
 	}
 
-	return live, nil, nil
+	return live, ahead, nil, nil
+}
+
+// madeAhead reads whether user, an account a rule linked a sign-in to, was made ahead
+// for the person: it has no password and no sign-in linked to it, and nobody has ever
+// signed in to it (ahead; Driver.EverSignedInIn, asked of such an account alone), and
+// counts as no account. It returns the account's links, read where it has no password,
+// none where it has one. An account that has a password or a sign-in, or that somebody
+// signs in to another way (a session the application starts itself among them), stands,
+// and accepts an invitation taken from those that wait for the person's address from its
+// link alone, which linkUser answers.
+func madeAhead[Tx any](
+	ctx context.Context, d Driver[Tx], tx Tx, user *dbtype.User,
+) (links []*dbtype.SessionIdentity, ahead bool, err error) {
+	if !user.HasPassword {
+		if links, err = d.IdentitiesByUserIn(ctx, tx, user.ID); err != nil {
+			return nil, false, errors.Wrap(err, "Driver.IdentitiesByUserIn()")
+		}
+	}
+	if !user.HasPassword && len(links) == 0 {
+		signedIn, err := d.EverSignedInIn(ctx, tx, user.ID)
+		if err != nil {
+			return nil, false, errors.Wrap(err, "Driver.EverSignedInIn()")
+		}
+		ahead = !signedIn
+	}
+
+	return links, ahead, nil
+}
+
+// untrustedLink decides a link the rule does not vouch for (signin.Link, not trusted)
+// to user, an account with no password, whose links are links: the first link of an
+// account on the name alone is firstLink's to decide, an identity of a connection the
+// account does not sign in through yet is refused, and a second identity on the name is
+// linked only where the account holds its address verified (holdsAddress).
+// byInvitation says the sign-in's invitation admitted the link (firstLink); tenant is the
+// link's tenant key.
+func untrustedLink[Tx any](
+	ctx context.Context, d Driver[Tx], tx Tx, req *sessioninfo.NewSessionRequest, user *dbtype.User, links []*dbtype.SessionIdentity, onName bool, tenant string,
+	rules Rules[Tx],
+) (byInvitation bool, stop, err error) {
+	switch {
+	case len(links) == 0 && onName:
+		return firstLink(ctx, d, tx, req, user, tenant, rules)
+	case linksAnotherConnection(links, req.Identity):
+		return false, Refusal("", sessioninfo.RefusedIdentityRejected, signin.ErrLinkCrossConnection, "identity from another connection needs a trusted link"), nil
+	case len(links) > 0 && onName:
+		proven, err := holdsAddress(ctx, d, tx, user.ID, req.Identity)
+		if err != nil {
+			return false, nil, err
+		}
+		if !proven {
+			return false, Refusal("", sessioninfo.RefusedIdentityRejected, signin.ErrLinkSecondIdentity, "the account under this sign-in name signs in through another identity"), nil
+		}
+	}
+
+	return false, nil, nil
 }
 
 // beforeLinking is what linkUser asks last, once the rule's link has passed its own

@@ -932,6 +932,11 @@ only answers `signUp: false`, and the server refuses a password sign-in, a sign-
 acceptance by hand for it with `organization_account_required`: it is accepted through an
 organization's directory alone. A directory sign-in of an organization that already has a
 tenant is refused with `organization_has_tenant`, which says nothing more of that tenant.
+A person with no account who signs in through Google with an address Google vouches for (a
+Gmail address, or a Workspace account's) accepts the invitations waiting for that address at
+that sign-in, whether or not the browser opened their links, and the application opens in the
+tenant of the one opened, or else of the oldest one accepted: nothing on the login page
+changes for it. A person who has an account accepts each invitation from its link alone.
 
 A sign-up (`#signUp=<token>`), where the password method offers it: `startSignUp(email)` asks
 for the link, answering `sent` whatever the address's state (an address an account already

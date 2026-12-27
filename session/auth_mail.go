@@ -301,9 +301,17 @@ func count(n int, unit string) string {
 
 // invitationMessage is the mail an invitation sends: the invitation, the link that
 // accepts it and how long the link is good for (lifetime), then what to do if no
-// invitation was expected and a word to keep the link to oneself.
-func (m *mailSettings) invitationMessage(to, token string, lifetime time.Duration) mail.Message {
+// invitation was expected and a word to keep the link to oneself. Where the
+// application's login page offers a sign-in through Google that could admit the invited
+// address (google), a person with no account accepts the invitation by signing in with
+// Google for the first time, whether or not they open the link, so the mail says so
+// where it tells them that ignoring it changes nothing.
+func (m *mailSettings) invitationMessage(to, token string, lifetime time.Duration, google bool) mail.Message {
 	app := m.settings.Application
+	unchanged := "Nothing changes."
+	if google {
+		unchanged = fmt.Sprintf("Nothing changes, unless you sign in to %s with Google for the first time. That accepts the invitation.", app)
+	}
 
 	return mail.Message{
 		To:      to,
@@ -316,11 +324,11 @@ To accept the invitation, open this link:
 The link is good for %s.
 
 Didn't expect this?
-If you were not expecting an invitation, ignore this message. Nothing changes.
+If you were not expecting an invitation, ignore this message. %s
 
 Keep the link to yourself
 Anyone who opens the link can accept the invitation in your place. Don't forward it.
-`, app, m.link("invitation", token), goodFor(lifetime)),
+`, app, m.link("invitation", token), goodFor(lifetime), unchanged),
 	}
 }
 

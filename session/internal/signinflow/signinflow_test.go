@@ -68,6 +68,9 @@ type memUser struct {
 	// disabled says the user is disabled.
 	proof    dbtype.PasswordProof
 	disabled bool
+	// signedIn says the row holds the time of a last sign-in: somebody has signed in to
+	// the account.
+	signedIn bool
 }
 
 // memStore is the committed state, the steps taken against it, and what the next
@@ -89,7 +92,8 @@ type memStore struct {
 	steps    []string
 	next     []commitOutcome
 	// meanwhile is what another transaction commits while the next one that ends in a
-	// lock conflict runs, applied as that one ends; nil for nothing.
+	// lock conflict or an address conflict runs, applied as that one ends; nil for
+	// nothing.
 	meanwhile func()
 }
 
@@ -112,6 +116,15 @@ func (s *memStore) invite(email, tenant string, roles ...string) *sessioninfo.In
 	s.invitations[id] = true
 
 	return &sessioninfo.Invitation{ID: id, Email: email, TenantID: tenant, RoleNames: roles}
+}
+
+// commitMeanwhile applies what another transaction commits meanwhile, once, as a
+// transaction that ends in a conflict ends.
+func (s *memStore) commitMeanwhile() {
+	if s.meanwhile != nil {
+		s.meanwhile()
+		s.meanwhile = nil
+	}
 }
 
 // userNamed finds a committed user by username.
@@ -186,14 +199,12 @@ func (d *memDriver) Transact(ctx context.Context, fn func(ctx context.Context, t
 			return errCommitFailed
 		case emailConflicts:
 			d.store.notef("address conflict")
+			d.store.commitMeanwhile()
 
 			return errEmailConflict
 		case lockConflicts:
 			d.store.notef("lock conflict")
-			if d.store.meanwhile != nil {
-				d.store.meanwhile()
-				d.store.meanwhile = nil
-			}
+			d.store.commitMeanwhile()
 
 			return errLockConflict
 		case commits:
@@ -245,6 +256,16 @@ func (d *memDriver) UserIn(_ context.Context, _ *memTx, userID impulse.UUID) (*d
 
 func (d *memDriver) LockUserIn(ctx context.Context, tx *memTx, userID impulse.UUID) (*dbtype.User, error) {
 	return d.UserIn(ctx, tx, userID)
+}
+
+// EverSignedInIn reads a committed user's mark of a last sign-in.
+func (d *memDriver) EverSignedInIn(_ context.Context, _ *memTx, userID impulse.UUID) (bool, error) {
+	user, ok := d.store.users[userID]
+	if !ok {
+		return false, httpio.NewNotFoundMessagef("user %s not found", userID)
+	}
+
+	return user.signedIn, nil
 }
 
 // UserByUsernameIn finds a committed user more widely than the stores find a username
@@ -910,6 +931,10 @@ func TestAcceptInvitation_inOneTransaction(t *testing.T) {
 		}
 		if inv.Accepted || !store.invitations[inv.ID] || len(store.granted) != 0 || hooks.committed != 0 {
 			t.Errorf("Accepted = %t, live = %t, granted = %v, committed runs = %d; want nothing written", inv.Accepted, store.invitations[inv.ID], store.granted, hooks.committed)
+		}
+		// One run: the person is answered the failure, and may ask again.
+		if diff := cmp.Diff([]string{"accept in run 1", "rolled back"}, store.steps); diff != "" {
+			t.Errorf("steps (-want +got):\n%s", diff)
 		}
 	})
 

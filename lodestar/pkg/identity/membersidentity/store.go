@@ -1203,7 +1203,7 @@ func (store) TenantHoldings(ctx context.Context, txn resource.ReadWriteTransacti
 	}
 	costs := []int{
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
-		resource.DeleteCost{IndexEntries: 4}.Mutations(0),
+		resource.DeleteCost{IndexEntries: 5}.Mutations(0),
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 	}
 	if err := tenantHoldingsRows(ctx, txn, "SELECT 0 AS CascadeAt, w.UserId, w.WithUser FROM (SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM MembersSessionIdentities c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId) w UNION ALL SELECT 1 AS CascadeAt, w.UserId, w.WithUser FROM (SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM MembersSessionMailLinks c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId) w UNION ALL SELECT 2 AS CascadeAt, w.UserId, w.WithUser FROM (SELECT c0.UserId AS UserId, COUNT(*) AS WithUser FROM MembersSessionTrustedDevices c0 WHERE c0.UserId IN UNNEST(@people) GROUP BY c0.UserId) w", ids, func(rows *tenantHoldingsWithUser) error {
@@ -1271,7 +1271,7 @@ func (store) RowsWithUser(ctx context.Context, txn resource.ReadWriteTransaction
 	}
 	costs := []int{
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
-		resource.DeleteCost{IndexEntries: 4}.Mutations(0),
+		resource.DeleteCost{IndexEntries: 5}.Mutations(0),
 		resource.DeleteCost{IndexEntries: 3}.Mutations(0),
 	}
 	rows := 0

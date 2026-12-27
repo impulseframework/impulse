@@ -767,13 +767,14 @@ func (a *Auth[SessionData, UserData, Tx]) SetUserRenamed(hook UserRenamedHook) {
 // gives what the invitation names, its roles in its tenant, to the user who accepted
 // it, inside the transaction that consumes the invitation, which it is handed (tx, the
 // storage's transaction type): the invitation is spent and its roles given together,
-// or neither. It runs for every acceptance: the one a sign-in or a sign-up performs
-// with the invitation the browser carries, and Invitation().Accept() for a person
-// already signed in. The user is named by id, the key role memberships are held under,
-// and by username, what a log line reads; a user the same transaction makes (one a
-// directory sign-in provisions, and the account of a sign-up with a password through
-// the invitation) is buffered in it and is not readable until the commit, so the hook
-// writes under the id it is given and looks nobody up.
+// or neither. It runs for every acceptance: the one a sign-in or a sign-up performs with
+// the invitation the browser carries, each one a person's first sign-in through Google
+// performs for the invitations that wait for their address with no link opened, and
+// Invitation().Accept() for a person already signed in. The user is named by id, the key
+// role memberships are held under, and by username, what a log line reads; a user the
+// same transaction makes (one a directory sign-in provisions, and the account of a
+// sign-up with a password through the invitation) is buffered in it and is not readable
+// until the commit, so the hook writes under the id it is given and looks nobody up.
 //
 // For an invitation that makes a tenant (inv.NewTenant), the hook makes the tenant and
 // seats the user in it, and sets inv.MadeTenantID to the key of the tenant it made,
@@ -788,12 +789,16 @@ func (a *Auth[SessionData, UserData, Tx]) SetUserRenamed(hook UserRenamedHook) {
 //
 // committed, nil for none, is work the library runs once that transaction has
 // committed and before the sign-in policy decides: the word to a permission engine
-// that its rows changed, so the policy sees the membership. Spanner runs a
-// transaction's closure again when it aborts, so the hook may be called more than
-// once for one acceptance; only the committed function of the call whose transaction
-// committed is run, once. A hook that fails fails the transaction and ends the sign-in
-// with its error: nothing is consumed, a user the sign-in would have made is not
-// created, and the invitation stands for the next attempt.
+// that its rows changed, so the policy sees the membership. Spanner runs a transaction's
+// closure again when it aborts, a transaction the database ends to break a deadlock or a
+// serialization failure runs once more, and so does the acceptance of an invitation that
+// waits for the person's address where it fails, on either database, so the hook may be
+// called more than once for one acceptance; only the committed function of the call whose
+// transaction committed is run, once. A hook that fails fails the transaction and ends
+// the sign-in with its error: nothing is consumed, a user the sign-in would have made is
+// not created, and the invitation stands for the next attempt. For an invitation that
+// waits, a hook that fails both times leaves that invitation standing, and the sign-in
+// goes on without it.
 type InvitationAcceptedHook[Tx any] = func(ctx context.Context, tx Tx, userID impulse.UUID, username string, inv *sessioninfo.Invitation) (committed func(ctx context.Context), err error)
 
 // SetInvitationAccepted sets the application's invitation acceptor, the hook that

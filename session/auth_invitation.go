@@ -120,19 +120,15 @@ func (a *Auth[S, U, Tx]) invitationOf(ctx context.Context) (*sessioninfo.Invitat
 // invitationStandsFor reports whether an invitation that stands was mailed to email:
 // one the store holds as live (not used, not withdrawn, not run out), whatever the
 // browser carries. An invitation that has taken its twenty-five codes still stands, and
-// counts here.
+// counts here. Only the invitations mailed to email are read
+// (sessionstorage.AuthStore.LiveMailLinksByEmail).
 func (a *Auth[S, U, Tx]) invitationStandsFor(ctx context.Context, email string) (bool, error) {
-	links, err := a.storage.LiveMailLinks(ctx, sessionstorage.MailLinkInvitation)
+	links, err := a.storage.LiveMailLinksByEmail(ctx, sessionstorage.MailLinkInvitation, email)
 	if err != nil {
-		return false, errors.Wrap(err, "sessionstorage.AuthStore.LiveMailLinks()")
-	}
-	for _, link := range links {
-		if sameAddress(strings.TrimSpace(link.Email), email) {
-			return true, nil
-		}
+		return false, errors.Wrap(err, "sessionstorage.AuthStore.LiveMailLinksByEmail()")
 	}
 
-	return false, nil
+	return len(links) > 0, nil
 }
 
 // invitationOf renders a mail link row as the invitation a sign-in carries.
@@ -965,7 +961,7 @@ func (a *Auth[S, U, Tx]) invitee(to string) (*mailSettings, string, error) {
 // sent ends the invitation and marks it as not mailed, so no link stands that nobody
 // holds and a list of the links says why this one ended, and is the error.
 func (a *Auth[S, U, Tx]) sendInvitation(ctx context.Context, m *mailSettings, id impulse.UUID, email, token string, lifetime time.Duration) error {
-	if err := a.send(ctx, m.invitationMessage(email, token, lifetime)); err != nil {
+	if err := a.send(ctx, m.invitationMessage(email, token, lifetime, a.offersGoogle(email))); err != nil {
 		if rerr := a.storage.FailMailLink(ctx, id); rerr != nil {
 			logger.FromCtx(ctx).Error(errors.Wrap(rerr, "sessionstorage.AuthStore.FailMailLink()"))
 		}
@@ -974,6 +970,25 @@ func (a *Auth[S, U, Tx]) sendInvitation(ctx context.Context, m *mailSettings, id
 	}
 
 	return nil
+}
+
+// offersGoogle reports whether the login page offers a sign-in through Google that could
+// admit email, the invited address (admittingMethodNames, the judgment the invitation's
+// page makes for its buttons, and signin.Method.AddressAuthority, which only
+// session/google sets): there a person with no account accepts the invitations that wait
+// for their address at their first sign-in through Google, whether or not they open the
+// links. A Google registration the page's list leaves out offers nothing, and so does
+// one that admits no identity with that address, as one held to a Workspace the address
+// is outside of; one that cannot tell admits.
+func (a *Auth[S, U, Tx]) offersGoogle(email string) bool {
+	m := a.registered()
+	for _, name := range a.admittingMethodNames(email) {
+		if m.external[name].AddressAuthority.IsGoogle() {
+			return true
+		}
+	}
+
+	return false
 }
 
 // InvitationRow is the row a prepared invitation is stored as, in the mail links table

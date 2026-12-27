@@ -154,9 +154,16 @@ func (a *Auth[S, U, Tx]) signIn(ctx context.Context, w http.ResponseWriter, at *
 		return nil, err
 	}
 	req.Invitation = inv
+	// The invitations that wait for the address Google vouched for go with it too: the
+	// store accepts them where the sign-in makes the person's account.
+	waiting, err := a.invitationsWaiting(ctx, at, inv)
+	if err != nil {
+		return nil, err
+	}
+	rules := a.signInRules(at, waiting)
 
 	id, err := sessioncore.EstablishSession(ctx, w, a.baseSession, at.sameSite, func(ctx context.Context) (impulse.UUID, error) {
-		id, err := a.storage.SignIn(ctx, req, a.signInRules(at))
+		id, err := a.storage.SignIn(ctx, req, rules)
 		if err != nil {
 			return impulse.NilUUID, errors.Wrap(err, "sessionstorage.AuthStore.SignIn()")
 		}
@@ -199,7 +206,7 @@ func (a *Auth[S, U, Tx]) signIn(ctx context.Context, w http.ResponseWriter, at *
 		// The store accepts an invitation before the policy decides, so a sign-in that
 		// waits may have accepted one already: the tenant it seated the person in is
 		// carried to the session the waiting step ends in.
-		a.noteSeated(w, wait.UserID.UUID, req.Invitation)
+		a.noteSeated(w, wait.UserID.UUID, seatedBy(req.Invitation, waiting))
 
 		return &signInOutcome{pending: pending}, nil
 	}
@@ -211,7 +218,7 @@ func (a *Auth[S, U, Tx]) signIn(ctx context.Context, w http.ResponseWriter, at *
 	events := signedInEvents(at, req)
 	a.endPending(ctx, w, at)
 	a.endInvitation(ctx, w, req.Invitation)
-	a.noteSeated(w, req.UserID, req.Invitation)
+	a.noteSeated(w, req.UserID, seatedBy(req.Invitation, waiting))
 	a.touchTrustedDevice(ctx, req.UserID, events)
 	sessioncore.LogSessionStarted(ctx, req.Username, id)
 	a.notifySignedIn(ctx, &SignedIn{SessionID: id, UserID: req.UserID, Username: req.Username, Reason: at.reason, Events: events})
@@ -223,8 +230,9 @@ func (a *Auth[S, U, Tx]) signIn(ctx context.Context, w http.ResponseWriter, at *
 // is decided by its registration's own account rule where it has one, and otherwise by
 // what an administrator chose for the method, which the store reads by the
 // registration's name; a password identity, or the application's own, names its user
-// and needs neither.
-func (a *Auth[S, U, Tx]) signInRules(at *signInAttempt) sessionstorage.SignInRules[Tx] {
+// and needs neither. waiting are the invitations that wait for the person's address
+// (invitationsWaiting).
+func (a *Auth[S, U, Tx]) signInRules(at *signInAttempt, waiting []*sessioninfo.Invitation) sessionstorage.SignInRules[Tx] {
 	var (
 		rule             signin.AccountRule[Tx]
 		method, audience string
@@ -248,7 +256,58 @@ func (a *Auth[S, U, Tx]) signInRules(at *signInAttempt) sessionstorage.SignInRul
 		ConfirmAddress: method != "" && !seeded,
 		CodeAddress:    at.codeAddress,
 		NewAccount:     at.newAccount,
+		Waiting:        waiting,
 	}
+}
+
+// invitationsWaiting returns the invitations that stand for the address Google vouched
+// for in the sign-in at, oldest first, but the one the browser carries (carried, nil for
+// none): what a person with no account accepts at the sign-in that makes the account,
+// whether or not their links were opened (sessionstorage.SignInRules.Waiting). There are
+// none for a sign-in that completes a wait, which names an account that stands, and
+// none for an identity that carries no word of Google's for an address it can be mailed
+// at (vouchedFor): every other method, and a Google account made with an address from
+// outside Google, accept an invitation from its link alone. They are read once, by the
+// vouched address (sessionstorage.AuthStore.LiveMailLinksByEmail), before the store is
+// asked, which uses them only for an identity linked to nobody.
+func (a *Auth[S, U, Tx]) invitationsWaiting(ctx context.Context, at *signInAttempt, carried *sessioninfo.Invitation) ([]*sessioninfo.Invitation, error) {
+	if at.registration == "" || at.fromPending {
+		return nil, nil
+	}
+	vouched, ok := vouchedFor(at.identity)
+	if !ok {
+		return nil, nil
+	}
+	links, err := a.storage.LiveMailLinksByEmail(ctx, sessionstorage.MailLinkInvitation, vouched)
+	if err != nil {
+		return nil, errors.Wrap(err, "sessionstorage.AuthStore.LiveMailLinksByEmail()")
+	}
+	var waiting []*sessioninfo.Invitation
+	for _, link := range links {
+		if carried != nil && link.ID == carried.ID {
+			continue
+		}
+		waiting = append(waiting, invitationOf(link))
+	}
+
+	return waiting, nil
+}
+
+// seatedBy is the invitation whose tenant the application opens in once the sign-in
+// has accepted it: the one the browser carried, and otherwise the oldest that the
+// sign-in accepted of those that waited for the person's address (waiting), nil where
+// it accepted none.
+func seatedBy(carried *sessioninfo.Invitation, waiting []*sessioninfo.Invitation) *sessioninfo.Invitation {
+	if carried != nil && carried.Accepted {
+		return carried
+	}
+	for _, inv := range waiting {
+		if inv.Accepted {
+			return inv
+		}
+	}
+
+	return nil
 }
 
 // invitationCarried returns the live invitation the browser carries as the sign-in at

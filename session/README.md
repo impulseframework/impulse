@@ -18,7 +18,7 @@ The Session repository is designed to handle the management of user sessions, in
   - WorkOS SSO (`session/internal/workos`): built and tested, in an internal package, so an application cannot import it
 - `The second factor`: a session carries one while the Auth's sign-in settings require it of everyone, as they do until an administrator turns it off (`AuthAPI.SetSecondFactorRequired`), and whenever the sign-in policy asks (`signin.RequireMFA`): the attestation a sign-in's connection makes, by evidence in the token (Entra's `amr`) or by the application's declaration of a directory it administers (`Attesting()`), or else the library's own factor, a one-time code mailed to the user's address, with the browser remembered afterwards as a trusted device and an administrator's reset. See "The second factor" under the Auth session.
 - `Open to sign-up, or invite only`: whether a person with no account and no invitation may sign in is one choice an administrator makes in the running application, for each sign-in method, kept in a table of the auth; every method is invite only until it is opened, and an open method gives a new person its default role. See "Open to sign-up, or invite only" under the Auth session.
-- `Invitations, email addresses and sign-up`: an invitation mailed to an address, carrying the roles its acceptance grants, accepted only by the account it was sent to and, wherever the sign-in does not itself prove the invited address, only by a code mailed to that address, or carrying the tenant its acceptance makes, held to an organization's directory where the tenant is entered through its directory only; a user's email address in two states, unverified and verified, the person proving it by a mailed link; and self-service sign-up with a password while an administrator has the password method open to it. See "Users and their email address", "Invitations" and "Sign-up" under the Auth session.
+- `Invitations, email addresses and sign-up`: an invitation mailed to an address, carrying the roles its acceptance grants, accepted only by the account it was sent to and, wherever the sign-in does not itself prove the invited address, only by a code mailed to that address, and accepted without its link by a person with no account whose first sign-in through Google is at the invited address, or carrying the tenant its acceptance makes, held to an organization's directory where the tenant is entered through its directory only; a user's email address in two states, unverified and verified, the person proving it by a mailed link; and self-service sign-up with a password while an administrator has the password method open to it. See "Users and their email address", "Invitations" and "Sign-up" under the Auth session.
 - `A person's first password`: a person who has only ever signed in through a directory chooses a password while signed in, with a code mailed to the address their account holds confirmed, so the password is tied to that mailbox. See "A person's first password".
 - `Mail`: one interface the invitation, verification, sign-up and sign-in code flows send through (`session/mail`), with the Google Workspace SMTP relay as the first driver (`session/mail/workspace`). See the "Sending mail" section.
 - `Preauth`: trust-the-caller stepping-stone sessions (`session.NewPreauth`).
@@ -79,10 +79,12 @@ columns `LookScheme` and `LookPalette` to the users table, and creates the mail 
 table (`SessionMailLinks`) and the second factor's tables (`SessionFactorCodes`,
 `SessionTrustedDevices`). The mail links table holds the tenant an invitation makes
 (`NewTenant`), the mark that an invitation's roles are held in every tenant
-(`EveryTenant`), the time a link's message could not be mailed (`MailFailedAt`) and the
-time a link was taken back (`WithdrawnAt`); the factor codes table holds the invitation
-a code was mailed for (`InvitationId`). See "Users and their email address" for the two
-shapes the address columns take, "A person's name" and "Invitations".
+(`EveryTenant`), the time a link's message could not be mailed (`MailFailedAt`), the
+time a link was taken back (`WithdrawnAt`) and the address a link was mailed to as a
+lookup by address compares it (`NormalizedEmail`), with an index by it and the kind; the
+factor codes table holds the invitation a code was mailed for (`InvitationId`). See
+"Users and their email address" for the two shapes the address columns take, "A
+person's name" and "Invitations".
 
 **PostgreSQL time columns are `timestamp with time zone`.** The driver writes `time.Time`
 values as instants, which `timestamptz` stores faithfully whatever zone the host runs in.
@@ -273,6 +275,16 @@ as it is, and a mail links table named per group, or kept in the application's o
 migrations, carries the column as the shipped one does. A table without it fails the
 first link written or read.
 
+The mail links table also holds `NormalizedEmail`, the address a link was mailed to in
+the form a lookup by address compares it (its ASCII capital letters lowercased), which
+the database derives from `Email` on both databases, and an index by it and the kind
+(`SessionMailLinksByNormalizedEmail` on Spanner, `SessionMailLinks_NormalizedEmail_idx`
+on PostgreSQL). A sign-in through Google, and the step that mails a sign-in code to an
+address a person types, read a person's invitations through it. A mail links table
+named per group, or kept in the application's own migrations, carries both as the
+shipped one does. One without the column fails those reads; on Spanner one without the
+index fails them too, since the driver's statement names it.
+
 A session names its user (`UserId`, null only for a role-principal impersonation) and
 is not held to it by a foreign key: a deleted user's sessions are ended in code, and
 their rows stay until the timed removal takes them. The auth set declares no foreign key
@@ -296,7 +308,10 @@ table's unique indexes after the table as the shipped DDL does
 (`<UsersTable>_NormalizedUsername_idx`, `<UsersTable>_Username_idx` and
 `<UsersTable>_NormalizedEmail_idx` on PostgreSQL, `<UsersTable>ByNormalizedUsername`,
 `<UsersTable>ByUsername` and `<UsersTable>ByNormalizedEmail` on Spanner): the drivers
-read a username or an address conflict by those names. Build the
+read a username or an address conflict by those names. Name the mail links table's
+index by address after its table as the shipped DDL does
+(`<MailLinksTable>ByNormalizedEmail` on Spanner): the Spanner driver's statement names
+it. Build the
 storage with `NewSpannerAuth` / `NewPostgresAuth`. The application's rules are given to
 the `Auth` and to each method,
 typed to the storage's transaction (`*spanner.ReadWriteTransaction` or `pgx.Tx`) so
@@ -1698,7 +1713,9 @@ whatever a tenant says.
    the address the account holds now. A user who holds no address, in a sign-in
    through Google that vouched for one, is sent the code at that address and gives
    none (`Pending().EnrollEmail()` answers `409`), except where another account holds
-   the address or an invitation which stands was mailed to it. That code is the
+   the address. An invitation which stands for that address takes nothing from it: the
+   person has an account, so the invitation waits for its link, and the code accepts
+   nothing (see "Without the link, through Google" under "Invitations"). That code is the
    account's own in every count: the codes sent are counted with its sign-in codes
    (`CODE:`), and the wrong codes entered under the account (`CODE-GUESS:`), so what
    anybody types and enters for that address at a step of their own (`MAIL:`,
@@ -2331,8 +2348,9 @@ How an address gets onto a user:
   person's first is, writes it through the code instead: the code is mailed to the
   address Google vouched for, nobody types one, and the code confirms it as the
   session starts. Where another
-  account holds that address, or an invitation which stands was mailed to it, the step
-  asks for an address, as it does after any other method. Google's word counts only
+  account holds that address, the step asks for an address, as it does after any other
+  method; an invitation which stands for it takes nothing from it, and the code accepts
+  no invitation. Google's word counts only
   where Google is the address's authority: a Gmail address (`gmail.com`,
   `googlemail.com`) and the address of a Workspace account (the token carries `hd`). A
   Google account made with an address from anywhere else is treated as another
@@ -2705,7 +2723,11 @@ one it sends.
   created. Neither is the account of a sign-up through the invitation: its row is
   written in the transaction that consumes the invitation, once the code is entered,
   so there is no account where the invitation was withdrawn, used or ran out by then,
-  or where the hook fails. Through a method that is invite only
+  or where the hook fails. For an invitation that waits for a person's address, its
+  link not opened, a hook that fails does not end the sign-in: the acceptance runs once
+  more, so the hook may be called twice for it on either database, and a hook that
+  fails both times leaves that invitation standing while the sign-in goes on without it
+  (see "Without the link, through Google" below). Through a method that is invite only
   the invitation is the account: a
   stranger who carries one is provisioned under their sign-in name, and so is a
   stranger from a directory a tenant declares with no default seat
@@ -2735,6 +2757,66 @@ one it sends.
   the sign-in came through a registration that declares seeded users: at a sign-in the
   registration's own declaration, by hand whether a registration that takes the method
   and the connection declares them, whether or not the login page offers it.
+- **Without the link, through Google**: a person with no account who signs in through
+  Google with an address Google vouches for (a Gmail address, or a Workspace account's;
+  see "Google writes its own") accepts the invitations that wait for that address at
+  that sign-in, whether or not they opened the links. The link proves nothing, and
+  Google's word for the address is what accepts an opened invitation too. The sign-in
+  is taken as one from the oldest invitation's link: a method that is invite only admits
+  the person, and so does a tenant's own directory that admits by invitation; an open
+  method gives the invitation's roles in place of its default role; the new account
+  holds the invited address, verified; and the application opens in that invitation's
+  tenant, or in the opened one's where the browser carries one. Where an opened
+  invitation ends in the instant of the sign-in, none that waits takes its place. A
+  sign-in that the opened invitation alone admitted, as through a method that is invite
+  only, is refused (`invitation_expired`) with nothing accepted, and the person's next
+  sign-in, which then carries none, accepts those that wait. One that makes the account
+  without it, as an open method makes a new one with its default role, accepts those
+  that wait beside it, and the application opens in the tenant of the first one
+  accepted. Each other invitation that waits is then accepted in a transaction of its
+  own, before the policy decides, on Google's word for its address, as its opened link
+  would be at that sign-in, the hook handed each one: the invited address is written on
+  the account, confirmed, where the account has confirmed none, and an account that
+  holds another address confirmed keeps it. One that cannot be accepted stands, and
+  stops neither the others nor the sign-in: the hook refuses it or fails, it ended in
+  that instant, or its own rule refuses the sign-in, as a tenant entered through its
+  directory only refuses a personal account. Where the oldest cannot be accepted,
+  nothing of that run is kept and the next is taken, and with none left the sign-in is
+  answered as it is without them. A run that fails (the database ends it in a conflict,
+  its commit fails, or a hook or the account rule answers an error) runs once more with
+  the same invitation, and the invitation is passed over only when that run fails too;
+  so the hook may be called twice for an invitation it refuses. So does the acceptance
+  of each other invitation that the database or the hook fails: it runs once more, and
+  the invitation stands where that run fails too. An account made ahead for the person,
+  with no password and no sign-in linked to it, that nobody has signed in to, counts as
+  no account: its first sign-in through Google accepts them the same way. A person who
+  has an account accepts each invitation from its link alone: a Google sign-in already
+  linked, one confirmed with the account's password, one linked to an account that
+  somebody signs in to another way, a session the application starts itself among them,
+  and every sign-in that completes a wait (a password's confirmation, a mailed code, a
+  second factor) accept nothing the browser does not carry. So an invitation that could
+  not be accepted at the sign-in that made the account waits for its link from then on,
+  and so does one sent later. A disabled account accepts none: its account or its link
+  is made as without them, the sign-in is refused, and once it is enabled it has an
+  account, so its invitations wait for their links. Every other provider, and a Google
+  account made with an address from outside Google, accept an invitation from its link
+  alone. The application's account rule and its sign-in policy see the invitation the
+  sign-in took as the sign-in's own (`NewSessionRequest.Invitation`). The rule is asked
+  again in each run: once more for a run that failed, and for each invitation that is
+  passed over. Where the rule answers with an account that stands, the invitation it saw
+  is passed over too, and the rule is asked again with the next, and at last with none:
+  a person who has an account is answered as with no invitation waiting. The hook may be
+  handed, one after the other, two invitations that name the same role in the same
+  tenant, as it may at an acceptance by hand: a hook that fails on a role the person
+  already holds, from the other invitation or from her directory's default seat a moment
+  before, leaves that invitation standing. The Auth reads the invitations that stand
+  once for a sign-in through Google that carries Google's word and completes no wait,
+  before the store is asked, and hands them to it
+  (`sessionstorage.SignInRules.Waiting`). Where the application's login page offers a
+  sign-in through Google that could admit the invited address, the invitation mail says
+  so where it tells a person who did not expect it to ignore it: "Nothing changes,
+  unless you sign in to <application> with Google for the first time. That accepts the
+  invitation." Elsewhere it says "Nothing changes."
 - **Where the application opens afterwards**: a person who accepts an invitation into a
   tenant came for that tenant, so the application opens in it, whatever other tenants
   the person holds a seat in and wherever they last worked. A person whose invitation

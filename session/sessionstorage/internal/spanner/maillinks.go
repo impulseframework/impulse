@@ -196,6 +196,26 @@ func (s *SessionStorageDriver) LiveMailLinks(ctx context.Context, kind dbtype.Ma
 	return s.queryMailLinks(ctx, stmt)
 }
 
+// LiveMailLinksByEmail lists the links of kind mailed to email that are live at now,
+// oldest first. The address is matched as the users table's lookups match one: the
+// table's NormalizedEmail against the fold of email. The statement names the index it
+// reads through (mailLinksByEmailSource), since another of the table's indexes also
+// serves its conditions: named, the read goes through this one or fails.
+func (s *SessionStorageDriver) LiveMailLinksByEmail(ctx context.Context, kind dbtype.MailLinkKind, email string, now time.Time) ([]*dbtype.MailLink, error) {
+	ctx, span := tracer.Start(ctx)
+	defer span.End()
+
+	stmt := spanner.NewStatement(fmt.Sprintf(
+		`SELECT %s FROM %s WHERE NormalizedEmail = %s AND Kind = @kind AND ConsumedAt IS NULL AND ExpiresAt > @now ORDER BY CreatedAt, Id`,
+		mailLinkColumns, s.mailLinksByEmailSource(), addressFold("@email"),
+	))
+	stmt.Params["kind"] = string(kind)
+	stmt.Params["email"] = email
+	stmt.Params["now"] = now
+
+	return s.queryMailLinks(ctx, stmt)
+}
+
 // errMailLinkNotLive is the transaction's signal that the conditional update changed no
 // row.
 var errMailLinkNotLive = errors.New("no live mail link")

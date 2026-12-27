@@ -367,3 +367,39 @@ func TestSessionsByLastUse(t *testing.T) {
 		}
 	}
 }
+
+// TestMailLinksByAddress pins the mail links table's address column and its index by
+// address and kind on each of Lodestar's two auths, which a person's invitations are read
+// through, as the session library declares them, and the index's drop before its table's.
+func TestMailLinksByAddress(t *testing.T) {
+	t.Parallel()
+
+	up, err := os.ReadFile("../../schema/migrations/000001_Baseline.up.sql")
+	if err != nil {
+		t.Fatalf("os.ReadFile() error = %v", err)
+	}
+	down, err := os.ReadFile("../../schema/migrations/000001_Baseline.down.sql")
+	if err != nil {
+		t.Fatalf("os.ReadFile() error = %v", err)
+	}
+	const column = "    NormalizedEmail STRING(MAX) AS (CAST(LOWER(CAST(Email AS BYTES)) AS STRING)) STORED,\n"
+	for _, auth := range []string{"Crew", "Members"} {
+		_, table, found := strings.Cut(string(up), "CREATE TABLE "+auth+"SessionMailLinks (")
+		if !found {
+			t.Errorf("the migration makes no %sSessionMailLinks table", auth)
+			continue
+		}
+		table, _, _ = strings.Cut(table, ") PRIMARY KEY (Id);")
+		if !strings.Contains(table, column) {
+			t.Errorf("the %sSessionMailLinks table lacks %q", auth, column)
+		}
+		stmt := "CREATE INDEX " + auth + "SessionMailLinksByNormalizedEmail ON " + auth + "SessionMailLinks(NormalizedEmail, Kind)"
+		if !strings.Contains(string(up), stmt+";") {
+			t.Errorf("the migration does not carry the statement:\n%s", stmt)
+		}
+		drop, dropTable := "DROP INDEX "+auth+"SessionMailLinksByNormalizedEmail;", "DROP TABLE "+auth+"SessionMailLinks;"
+		if i := bytes.Index(down, []byte(drop)); i < 0 || i > bytes.Index(down, []byte(dropTable)) {
+			t.Errorf("the down migration does not carry the statement before %q:\n%s", dropTable, drop)
+		}
+	}
+}

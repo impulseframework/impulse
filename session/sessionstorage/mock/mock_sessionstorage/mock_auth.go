@@ -695,6 +695,21 @@ func (mr *MockAuthStoreMethodsMockRecorder[Tx]) LiveMailLinks(ctx, kind any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LiveMailLinks", reflect.TypeOf((*MockAuthStoreMethods[Tx])(nil).LiveMailLinks), ctx, kind)
 }
 
+// LiveMailLinksByEmail mocks base method.
+func (m *MockAuthStoreMethods[Tx]) LiveMailLinksByEmail(ctx context.Context, kind sessionstorage.MailLinkKind, email string) ([]*sessionstorage.MailLink, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LiveMailLinksByEmail", ctx, kind, email)
+	ret0, _ := ret[0].([]*sessionstorage.MailLink)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LiveMailLinksByEmail indicates an expected call of LiveMailLinksByEmail.
+func (mr *MockAuthStoreMethodsMockRecorder[Tx]) LiveMailLinksByEmail(ctx, kind, email any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LiveMailLinksByEmail", reflect.TypeOf((*MockAuthStoreMethods[Tx])(nil).LiveMailLinksByEmail), ctx, kind, email)
+}
+
 // MailLink mocks base method.
 func (m *MockAuthStoreMethods[Tx]) MailLink(ctx context.Context, tokenHash []byte) (*sessionstorage.MailLink, error) {
 	m.ctrl.T.Helper()

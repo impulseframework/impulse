@@ -103,6 +103,7 @@ func newAuthInstance(
 
 		ConfirmAddressByLink: drivertest.NewConfirmAddressByLink(d),
 		SignInSettingsIn:     drivertest.NewSignInSettingsIn(d),
+		EverSignedInIn:       drivertest.NewEverSignedInIn(d),
 	}
 }
 
