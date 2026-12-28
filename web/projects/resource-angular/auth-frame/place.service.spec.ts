@@ -89,8 +89,14 @@ const rememberKey = 'impulse-place:/:gale';
 describe('PlaceService', () => {
   let harness: RouterTestingHarness;
 
-  beforeEach(() => localStorage.clear());
-  afterEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
 
   const signIn = async (
     digest: PermissionDigest,
@@ -225,6 +231,17 @@ describe('PlaceService', () => {
     // server names the tenant once.
     server.session = gale;
     await firstValueFrom(TestBed.inject(AuthService).checkUserSession());
+    expect(await go('/')).toBe('/tenants/a-id/dashboard');
+    expect(localStorage.getItem(rememberKey)).toBe('a-id');
+  });
+
+  it("lands a person in the tenant the sign-in page carried across its load, which the server named on that page's read", async () => {
+    // The sign-in page read the session that named the tenant, then had the browser load
+    // the address a provider's sign-in returns to: the application starts again, and its
+    // first read names no tenant.
+    sessionStorage.setItem('impulse-invited:/', JSON.stringify({ username: 'gale', tenant: 'a-id' }));
+    localStorage.setItem(rememberKey, 'b-id');
+    await signIn(holdsOutside, {}, { session: gale });
     expect(await go('/')).toBe('/tenants/a-id/dashboard');
     expect(localStorage.getItem(rememberKey)).toBe('a-id');
   });

@@ -199,6 +199,8 @@ interface Server {
   sessionName?: string;
   /** The signed-in account has not confirmed the address it holds; an address is confirmed by default. */
   sessionEmailUnconfirmed?: boolean;
+  /** The tenant an invitation accepted in the sign-in seated the person in, as the session read names it; none by default. */
+  sessionInvitedTenant?: string;
 }
 
 function server(overrides: Partial<Server> = {}): Server {
@@ -297,6 +299,7 @@ function transportOf(state: Server): ScriptedTransport {
             passwordChangeRequired: state.passwordChangeRequired,
             ...(state.sessionEmail === undefined ? {} : { email: state.sessionEmail }),
             ...(state.sessionName === undefined ? {} : { name: state.sessionName }),
+            ...(state.sessionInvitedTenant === undefined ? {} : { invitedTenant: state.sessionInvitedTenant }),
             emailVerified: state.sessionEmail !== undefined && state.sessionEmailUnconfirmed !== true,
           },
         };
@@ -1002,6 +1005,9 @@ describe('LoginMethodsComponent forwards a deep link to the only redirect method
 });
 
 describe('LoginMethodsComponent returns the browser to the address the login URL names', () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => sessionStorage.clear());
+
   /** The persona sign-in's picker: a page the server serves behind the session, which no route of the application draws. */
   const picker = '/persona/pick/req-1';
   const googleTo = (address: string): string =>
@@ -1076,6 +1082,15 @@ describe('LoginMethodsComponent returns the browser to the address the login URL
     expect(page.signedIn).toEqual([]);
   });
 
+  it('a sign-in that routes in place carries nothing: the tenant an invitation seated the person in stays with the service', async () => {
+    const page = await pageOver(server({ sessionInvitedTenant: 't-2' }), {}, { home: '/dashboard' });
+    await signIn(page);
+    expect(page.signedIn).toEqual(['/dashboard']);
+    expect(page.left).toEqual([]);
+    expect(sessionStorage.getItem('impulse-invited:/')).toBeNull();
+    expect(TestBed.inject(AuthService).invitedTenant()).toBe('t-2');
+  });
+
   for (const returnUrl of [
     'https://evil.example/pick',
     '//evil.example/pick',
@@ -1100,6 +1115,9 @@ describe('LoginMethodsComponent returns the browser to the address the login URL
 });
 
 describe('LoginMethodsComponent renders the pending step', () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => sessionStorage.clear());
+
   it('entered with ?pending=, reads the status after the list and shows the confirmation form', async () => {
     const page = await pageOver(server({ status: { status: 200, body: waiting } }), { pending: 'confirmation' });
     expect(sent(page.transport)).toEqual(['GET /console/api/user/methods', 'GET /console/api/user/pending']);
@@ -1255,6 +1273,28 @@ describe('LoginMethodsComponent renders the pending step', () => {
       } finally {
         unmount();
       }
+    });
+  }
+
+  // A provider's sign-in held for the code comes back to this page with the address it
+  // returns to; the page reads the session, the read the server names an accepted
+  // invitation's tenant on, and then loads the address, which starts the application again.
+  const codeStepReturning = { ...waiting, reason: 'mfa', factors: ['email-code'], emailCode: codeMailed };
+  for (const invitedTenant of ['t-2', undefined]) {
+    it(`carries the tenant the session read named across the load that follows the code, and nothing where it named none (${invitedTenant ?? 'none'})`, async () => {
+      const page = await pageOver(
+        server({ status: { status: 200, body: codeStepReturning }, sessionInvitedTenant: invitedTenant }),
+        { pending: 'mfa' },
+      );
+      page.component.signInCode = '123456';
+      await page.component.verifyCode();
+      await page.settle();
+      expect(page.left).toEqual(['/console/missions']);
+      expect(page.signedIn).toEqual([]);
+      const record = sessionStorage.getItem('impulse-invited:/');
+      expect(record === null ? null : JSON.parse(record)).toEqual(
+        invitedTenant === undefined ? null : { username: 'overseer', tenant: invitedTenant },
+      );
     });
   }
 
@@ -3525,8 +3565,11 @@ describe('LoginMethodsComponent takes a mailed link out of the address', () => {
   });
 
   /** The page as the router opens it at url, over a route of its own: the address is the router's, and nothing of the page is stubbed. */
-  async function opened(url: string): Promise<{ router: Router; transport: ScriptedTransport }> {
-    const transport = transportOf(server({ methods: administratorOnly }));
+  async function opened(
+    url: string,
+    state: Server = server({ methods: administratorOnly }),
+  ): Promise<{ router: Router; transport: ScriptedTransport }> {
+    const transport = transportOf(state);
     await TestBed.configureTestingModule({
       providers: [
         provideResourceTesting({
@@ -3583,6 +3626,25 @@ describe('LoginMethodsComponent takes a mailed link out of the address', () => {
       expect(JSON.stringify([request.url, request.body ?? null])).not.toContain('tok-2');
     }
     loads.mockRestore();
+  });
+
+  it('carries the tenant its session read named across the load it makes for a mailed link, as across a landing', async () => {
+    sessionStorage.clear();
+    const loads = loadsAgain();
+    try {
+      // The page found her signed in, on the read the server named an accepted invitation's tenant on.
+      const page = await opened(
+        '/login',
+        server({ methods: administratorOnly, arrivesSignedIn: true, sessionInvitedTenant: 't-2' }),
+      );
+      expect(sessionStorage.length).toBe(0);
+      await page.router.navigateByUrl('/login#invitation=tok-2');
+      expect(loads).toHaveBeenCalledTimes(1);
+      expect(sessionStorage.getItem('impulse-invited:/')).toBe(JSON.stringify({ username: 'overseer', tenant: 't-2' }));
+    } finally {
+      loads.mockRestore();
+      sessionStorage.clear();
+    }
   });
 
   it('loads the page again for a second link, after it has used the one it was opened with', async () => {

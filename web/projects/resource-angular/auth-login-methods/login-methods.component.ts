@@ -568,7 +568,8 @@ export class LoginMethodsComponent implements OnInit {
     // alone: nothing loads and no arrival runs, so the page loads itself again for it. The
     // link the page was opened with is the arrival's to read, so an address is looked at
     // here only once the arrival has read its own; taking that link out leaves an address
-    // with no link in it.
+    // with no link in it. The page may have read the session by then, so the tenant an
+    // invitation seated the person in is carried across this load as across a landing's.
     this.router.events
       .pipe(
         filter((event) => event instanceof NavigationEnd),
@@ -576,6 +577,7 @@ export class LoginMethodsComponent implements OnInit {
       )
       .subscribe(() => {
         if (this.linkRead && mailedLink(this.router.parseUrl(this.router.url).fragment) !== undefined) {
+          this.auth.carryInvitedTenant();
           this.loadAgain();
         }
       });
@@ -1652,10 +1654,14 @@ export class LoginMethodsComponent implements OnInit {
   /**
    * Hands the landing on: a page of the application is emitted as `signedIn`, the idle
    * watch started first where the application runs it from here (IDLE_WATCH); an address
-   * the server named is loaded by the browser.
+   * the server named is loaded by the browser. The load comes after this page's session
+   * read, the one the server named an invitation's tenant on, so the tenant is carried
+   * across it first (`AuthService.carryInvitedTenant`), for the application's next start
+   * in the tab: the page the load opens, unless the address is a page the server serves.
    */
   private land(landing: Landing): void {
     if (landing.load) {
+      this.auth.carryInvitedTenant();
       this.leaveFor(landing.url);
       return;
     }
