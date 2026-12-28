@@ -69,8 +69,8 @@ type Opening struct {
 	// the mail says it, and the login page every mailed link opens. Its sender is
 	// required; Open refuses nil.
 	Mail session.MailSettings
-	// CookieKey signs session cookies: a Base64-encoded string of at least 32 bytes of
-	// cryptographically secure random data.
+	// CookieKey encrypts and authenticates session cookies: a Base64-encoded string of at
+	// least 32 bytes of cryptographically secure random data.
 	CookieKey string
 	// SessionTimeout is the idle timeout of a browser session.
 	SessionTimeout time.Duration

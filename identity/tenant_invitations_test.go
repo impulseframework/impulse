@@ -578,9 +578,20 @@ func tenantInvitation(directoryOnly bool, method sessioninfo.AuthMethod, connect
 	}
 }
 
+// personaInvitation is tenantInvitation accepted through a registration that declares
+// seeded users, as the persona provider of the test environments does, under the generic
+// OpenID Connect method.
+func personaInvitation(directoryOnly bool) *sessioninfo.Invitation {
+	inv := tenantInvitation(directoryOnly, sessioninfo.MethodOIDC, "persona")
+	inv.SignInSeededUsers = true
+
+	return inv
+}
+
 // TestManager_acceptTenantInvitation pins the acceptance of an invitation that makes a
 // tenant: the tenant is made from the invitation's details, with the directory the
-// person signed in through where it is an organization's and with none otherwise, and
+// person signed in through where it is an organization's and with none otherwise (a
+// password, a personal account, a registration that declares seeded users), and
 // the person is seated with the roles that administer a tenant; a directory-only
 // invitation makes nothing without a directory; and whatever refuses, the maker or the
 // membership, nothing is left written by the rules.
@@ -635,6 +646,28 @@ func TestManager_acceptTenantInvitation(t *testing.T) {
 			wantErr: func(err error) bool {
 				return sessioninfo.LoginRefusalCodeOf(err) == sessioninfo.RefusedOrganizationAccountRequired
 			},
+		},
+		{
+			name:       "through a registration that declares seeded users: the tenant has no directory, as by password",
+			inv:        personaInvitation(false),
+			maker:      &fakeMaker{seats: true},
+			wantMade:   []string{`fields={"Name":"Dawn"} directory-only=false directory=/ role=Reader trusted source=dana, through the process AcceptInvitation`},
+			wantWrites: []string{seat},
+		},
+		{
+			name:  "directory only, through a registration that declares seeded users: refused as by password, and nothing is made",
+			inv:   personaInvitation(true),
+			maker: &fakeMaker{seats: true, directoryOnly: true},
+			wantErr: func(err error) bool {
+				return sessioninfo.LoginRefusalCodeOf(err) == sessioninfo.RefusedOrganizationAccountRequired
+			},
+		},
+		{
+			name:       "through an organization's own provider, whose registration declares no seeded users: the tenant takes it as its directory",
+			inv:        tenantInvitation(false, sessioninfo.MethodOIDC, "harbor"),
+			maker:      &fakeMaker{seats: true},
+			wantMade:   []string{`fields={"Name":"Dawn"} directory-only=false directory=oidc/harbor role=Reader trusted source=dana, through the process AcceptInvitation`},
+			wantWrites: []string{seat},
 		},
 		{
 			name:     "a directory another tenant has: the maker's refusal is the sign-in's, and nobody is seated",

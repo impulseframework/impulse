@@ -28,11 +28,23 @@ func TestReadCast(t *testing.T) {
 				{Login: "navigator", Name: "navigator"},
 			}},
 		},
+		{
+			name: "a persona with roles in one tenant, named by the tenant's name, beside its roles",
+			data: `{"personas": [{"login": "member", "roles": ["Administrator"], "tenantRoles": {"North": ["TenantAdministrator", "DeviceOperator"], "South": ["DeviceOperator"]}}]}`,
+			want: &Cast{Personas: []Persona{
+				{Login: "member", Name: "member", Roles: []string{"Administrator"}, TenantRoles: map[string][]string{"North": {"TenantAdministrator", "DeviceOperator"}, "South": {"DeviceOperator"}}},
+			}},
+		},
 		{name: "no persona", data: `{"personas": []}`, wantErr: "the cast names no persona"},
 		{name: "a login with a space", data: `{"personas": [{"login": "cadet one"}]}`, wantErr: `the login "cadet one" is not lowercase letters`},
 		{name: "a capitalized login", data: `{"personas": [{"login": "Cadet"}]}`, wantErr: `the login "Cadet" is not`},
 		{name: "a login twice", data: `{"personas": [{"login": "cadet"}, {"login": "cadet"}]}`, wantErr: `the login "cadet" names two personas`},
 		{name: "an unknown field", data: `{"personas": [{"login": "cadet", "password": "x"}]}`, wantErr: "unknown field"},
+		{
+			name:    "an empty tenant name",
+			data:    `{"personas": [{"login": "member", "tenantRoles": {"North": ["DeviceOperator"], "": ["TenantAdministrator"]}}]}`,
+			wantErr: "the persona member has an empty tenant name under tenantRoles: key each list of roles by its tenant's name",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

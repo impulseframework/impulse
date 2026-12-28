@@ -409,8 +409,11 @@ mail is from an alias of that account) and the relay sends it. Every
 link opens the login page under `APP_PUBLIC_URL`.
 
 The server builds with the session library's `skipAuth` tag (see the Procfile), which
-simulates the staff auth's Google registration: every sign-in through the Google button is
-`APP_GOOGLE_USERNAME` from `.envrc` (`newcomer`, or `APP_USERNAME` when that is unset), no
+simulates the staff auth's Google registration: the Google button opens the development
+sign-in page, where you pick a person or type a name: it lists the development logins
+(`admin`, `member` and `newcomer`) and takes any other name typed under "Someone else",
+and a script or a test names the person in the address of the registration's login route
+(`user/google/login?as=newcomer`). No
 directory is contacted, and beyond the client ID only `APP_STAFF_GOOGLE_REDIRECT_URL` is
 read. The registration is made only where `APP_STAFF_GOOGLE_CLIENT_ID` is set, so
 `.envrc.template` sets a placeholder: with none the method is not registered and the login
@@ -560,9 +563,9 @@ listed tenant-scoped resource wants, a tenant resolved through a join path, an e
 table too large to bake), and `warnings_test.go` pins the accepted set as typed values, none
 to start: a new warning fails `go test` until the schema is fixed or the warning's value is
 added to the test, which records the acceptance in code. The two tests that regenerate
-(`cmd/generate`'s and each program's) take the module's generation lock first
-(`cmd/generate/internal/regen`): `go test` runs packages in parallel processes, and one
-module is regenerated once at a time. Run with `-audit`, the program also
+(`cmd/generate`'s and each program's) take the module's generation lock first (the
+framework's `generationtest.Exclusive`): `go test` runs packages in parallel processes,
+and one module is regenerated once at a time. Run with `-audit`, the program also
 prints the audit pass's findings (`Audit:` lines, advisory and never printed by a plain
 generation); `impulse audit` runs every program that way, and `impulse check` lists the
 warning lines under its regen result.

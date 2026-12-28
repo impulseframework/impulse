@@ -24,7 +24,8 @@ import (
 // With the provider configured (the stack sets the issuer in a pull-request environment
 // and the first environment), the method is offered last, under its label and at its
 // route, and its login is mounted: under the skipAuth build the provider is simulated and
-// the login returns the browser straight to the console's own callback, as the simulated
+// the login, given a persona in its address as the development sign-in page's form sends
+// one, returns the browser straight to the console's own callback, as the simulated
 // directories do; against the provider itself the login sends the browser to its
 // authorization endpoint as a public client with PKCE, which the session library's own
 // tests hold and the lab proves.
@@ -38,7 +39,7 @@ func TestPersonaMethod(t *testing.T) {
 	t.Run("no provider configured: the method is neither offered nor mounted", func(t *testing.T) {
 		t.Parallel()
 
-		s := newServed(ctx, t)
+		s := newServedWith(ctx, t, servedOptions{noPersona: true})
 		b := newBrowser(t, s, consoleAPI)
 		status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/methods", nil)
 		if status != http.StatusOK {
@@ -78,7 +79,9 @@ func TestPersonaMethod(t *testing.T) {
 			t.Errorf("the last method = %+v, want the persona method under its label at its route", last)
 		}
 
-		status, location := b.Redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login")
+		// A login whose address names nobody answers the development sign-in page; one
+		// that names a persona goes on to the callback.
+		status, location := b.Redirect(ctx, consoleAPI+"/user/"+crew.PersonaRegistration+"/login?as=hq")
 		if status != http.StatusFound && status != http.StatusSeeOther && status != http.StatusTemporaryRedirect {
 			t.Fatalf("GET /user/persona/login: status %d, want a redirect (the route is mounted where the provider is configured)", status)
 		}
@@ -91,8 +94,9 @@ func TestPersonaMethod(t *testing.T) {
 // TestPersonaCast seeds the cast: a password-less crew login per persona, seated in the
 // roles the cast names where the role file holds them (Headquarters, and the warden's
 // CrewCommon, ClientBrowser and BriefingClerk, in the global partition; SectorMarshal and
-// Cadet in every sector), with the persona's address. The
-// roles are held by the id of each login's account, never by its name, and the id is the
+// Cadet in every sector), and in the roles it names in one sector in that sector alone,
+// found by its name (the purser's Purser in Anvil, the liaison's Archivist in Cinder),
+// with the persona's address. The roles are held by the id of each login's account, never by its name, and the id is the
 // one the seed chose for the login (session.SeedUserID): the seed writes the roles under
 // it first and creates the login under it last. So a run that stopped after a persona's
 // roles and before its login is repeated by the next run, which writes no second set of
@@ -106,7 +110,7 @@ func TestPersonaCast(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s := newServed(ctx, t)
+	s := newServedWith(ctx, t, servedOptions{castUnseeded: true})
 	api := s.crew.Session().API()
 	manager := s.access.UserManager()
 
@@ -123,17 +127,50 @@ func TestPersonaCast(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SeedCast() error = %v", err)
 	}
-	if created != 3 {
-		t.Errorf("SeedCast() created %d logins, want the cast's 3", created)
+	if created != 13 {
+		t.Errorf("SeedCast() created %d logins, want the cast's 13", created)
 	}
-	// The rookie's role was held before the run, so the run gave the other five roles and
-	// says five, a persona's roles of the whole application before its roles of every
-	// sector.
+	// The rookie's role was held before the run, so the run gave every other role and
+	// says each, a persona's roles of the whole application before its roles of every
+	// sector, and those before its roles in one sector, by the sector's name.
 	if got, want := said.String(), "Gave the crew auth's persona hq the role Headquarters\n"+
 		"Gave the crew auth's persona warden the role CrewCommon\n"+
 		"Gave the crew auth's persona warden the role ClientBrowser\n"+
 		"Gave the crew auth's persona warden the role BriefingClerk\n"+
-		"Gave the crew auth's persona warden the role SectorMarshal in every tenant domain\n"; got != want {
+		"Gave the crew auth's persona warden the role SectorMarshal in every tenant domain\n"+
+		"Gave the crew auth's persona surveyor the role CrewCommon\n"+
+		"Gave the crew auth's persona surveyor the role Surveyor\n"+
+		"Gave the crew auth's persona surveyor the role SectorCrew in every tenant domain\n"+
+		"Gave the crew auth's persona salvor the role CrewCommon\n"+
+		"Gave the crew auth's persona salvor the role SalvageDesk\n"+
+		"Gave the crew auth's persona salvor the role SectorCrew in the tenant Anvil\n"+
+		"Gave the crew auth's persona yeoman the role CrewCommon\n"+
+		"Gave the crew auth's persona yeoman the role OrdersDesk\n"+
+		"Gave the crew auth's persona yeoman the role SectorCrew in the tenant Anvil\n"+
+		"Gave the crew auth's persona purser the role CrewCommon\n"+
+		"Gave the crew auth's persona purser the role Purser in the tenant Anvil\n"+
+		"Gave the crew auth's persona purser the role SectorCrew in the tenant Anvil\n"+
+		"Gave the crew auth's persona registrar the role CrewCommon\n"+
+		"Gave the crew auth's persona registrar the role Registrar in the tenant Anvil\n"+
+		"Gave the crew auth's persona registrar the role SectorCrew in the tenant Anvil\n"+
+		"Gave the crew auth's persona photographer the role CrewCommon\n"+
+		"Gave the crew auth's persona photographer the role Photographer in the tenant Anvil\n"+
+		"Gave the crew auth's persona photographer the role SectorCrew in the tenant Anvil\n"+
+		"Gave the crew auth's persona assessor the role CrewCommon\n"+
+		"Gave the crew auth's persona assessor the role Assessor in the tenant Anvil\n"+
+		"Gave the crew auth's persona harbormaster the role CrewCommon\n"+
+		"Gave the crew auth's persona harbormaster the role Harbormaster in the tenant Anvil\n"+
+		"Gave the crew auth's persona harbormaster the role MusterClerk in the tenant Anvil\n"+
+		"Gave the crew auth's persona harbormaster the role SectorCrew in the tenant Anvil\n"+
+		"Gave the crew auth's persona adjutant the role CrewCommon\n"+
+		"Gave the crew auth's persona adjutant the role Adjutant\n"+
+		"Gave the crew auth's persona adjutant the role FeatureAdministrator\n"+
+		"Gave the crew auth's persona adjutant the role SectorCrew in the tenant Anvil\n"+
+		"Gave the crew auth's persona liaison the role CrewCommon\n"+
+		"Gave the crew auth's persona liaison the role BriefingClerk\n"+
+		"Gave the crew auth's persona liaison the role Cadet in the tenant Anvil\n"+
+		"Gave the crew auth's persona liaison the role SectorCrew in the tenant Anvil\n"+
+		"Gave the crew auth's persona liaison the role Archivist in the tenant Cinder\n"; got != want {
 		t.Errorf("SeedCast() said\n%swant\n%s", got, want)
 	}
 	for _, tt := range []struct {
@@ -147,6 +184,8 @@ func TestPersonaCast(t *testing.T) {
 		{login: "warden", scope: accesstypes.GlobalPolicyScope(), role: "ClientBrowser"},
 		{login: "warden", scope: accesstypes.GlobalPolicyScope(), role: "BriefingClerk"},
 		{login: "rookie", scope: accesstypes.EveryDomainPolicyScope(), role: "Cadet"},
+		{login: "purser", scope: accesstypes.DomainPolicyScope(sectorsByName["Anvil"]), role: "Purser"},
+		{login: "liaison", scope: accesstypes.DomainPolicyScope(sectorsByName["Cinder"]), role: "Archivist"},
 	} {
 		user, err := api.UserByUsername(ctx, tt.login)
 		if err != nil {

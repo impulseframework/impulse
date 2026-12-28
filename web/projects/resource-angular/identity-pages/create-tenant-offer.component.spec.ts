@@ -71,10 +71,38 @@ describe('CreateTenantOfferComponent', () => {
     const offer = element.querySelector<HTMLButtonElement>('.impulse-create-tenant-offer-card button');
     expect(offer?.textContent).toContain('Create your tenant');
     offer?.click();
-    expect(opened).toHaveBeenCalledWith(
-      CreateTenantDialogComponent,
-      expect.objectContaining({ width: '480px', data: api }),
+    // The dialog's code is loaded when it is first opened, so the dialog opens a moment later.
+    await vi.waitFor(() =>
+      expect(opened).toHaveBeenCalledWith(
+        CreateTenantDialogComponent,
+        expect.objectContaining({ width: '480px', data: api }),
+      ),
     );
+    http.verify();
+  });
+
+  it('holds the button while the dialog is on its way, so a second click opens no second dialog', async () => {
+    const { fixture, http, element } = await place([]);
+    const opened = vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({} as MatDialogRef<unknown>);
+    http.expectOne(offerUrl).flush({ offered: true });
+    fixture.detectChanges();
+    const offer = element.querySelector('.impulse-create-tenant-offer-card button') as HTMLButtonElement;
+
+    offer.click();
+    fixture.detectChanges();
+    // Held, it reads as disabled and keeps keyboard focus: Chrome takes focus off a button
+    // given the `disabled` attribute, and the dialog would have no button to give it back to.
+    const held = offer.getAttribute('aria-disabled');
+    const disabled = offer.disabled;
+    // A person who clicks again before the dialog's code has arrived.
+    offer.click();
+    await vi.waitFor(() => expect(opened).toHaveBeenCalled());
+    fixture.detectChanges();
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(held).toBe('true');
+    expect(disabled).toBe(false);
+    // Once the dialog is open the button is free again, for when it is dismissed.
+    expect(offer.getAttribute('aria-disabled')).toBeNull();
     http.verify();
   });
 

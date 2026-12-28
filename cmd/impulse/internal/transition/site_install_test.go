@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/impulseframework/impulse/cmd/impulse/internal/brand"
 )
 
 // treeOf reads every file under a root by its root-relative path.
@@ -256,6 +258,38 @@ func TestSiteApplyInstallsTheSitesPackages(t *testing.T) {
 			return strings.HasPrefix(did, "apps/portal/web: the portal site's browser workspace, rendered from the skeleton under the name Beacon Portal,")
 		}) {
 			t.Errorf("no did line names the portal's workspace Beacon Portal: %q", ch.Did)
+		}
+	})
+
+	t.Run("the site's brand is written for the server and handed to the site's own main", func(t *testing.T) {
+		t.Parallel()
+
+		a := skeletonSiteApp(t, nil)
+		ch := addPortalSite(t, a)
+		// The portal's main is the console's copied, so it handed the console's brand: it
+		// hands the portal's now, and the console's main its own still.
+		wantHolds(t, a, "apps/portal/main.go", `maintenance.Brands{"/": brand.Portal()}`)
+		wantHolds(t, a, "apps/console/main.go", `maintenance.Brands{"/": brand.Console()}`)
+		wantHolds(t, a, "pkg/brand/brand.go", "const PortalName = \"Beacon Portal\"\n", "func Portal() maintenance.Brand {\n", "func Console() maintenance.Brand {\n")
+		if !exists(a, "pkg/brand/portal.png") {
+			t.Error("pkg/brand/portal.png is not there: the server shows no logo of the portal's")
+		}
+		wantDid(t, ch,
+			"pkg/brand: the server's brands, from every browser application's brand.json: pkg/brand/portal.png and pkg/brand/brand.go",
+			"apps/portal/main.go: hands the maintenance page the brand of apps/portal/web/portal under / (brand.Portal())",
+		)
+		// impulse brand over the result finds every brand served and nothing to say.
+		result, err := brand.Apply(t.Context(), mustDiscover(t, a.Root), &fakeExec{})
+		if err != nil {
+			t.Fatalf("brand.Apply() error = %v", err)
+		}
+		if len(result.Unserved) != 0 || len(result.Served) != 0 {
+			t.Errorf("brand.Apply() handed %+v and left %q, want nothing: the site's brand is handed already", result.Served, result.Unserved)
+		}
+		for _, w := range result.Server {
+			if w.State == brand.Left {
+				t.Errorf("brand.Apply() left %s: %s", w.File, w.Note)
+			}
 		}
 	})
 }

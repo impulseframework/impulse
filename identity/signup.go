@@ -160,6 +160,40 @@ func (m *Manager) SessionMethodOpen(ctx context.Context, reader resource.ReadOnl
 	}), nil
 }
 
+// CreatorDirectory answers the organization's directory the person of the session in ctx
+// signed in through, by its first sign-in event: the directory a tenant they create
+// takes as its own, where the application holds a person to one tenant (the generated
+// create-your-tenant route). ok is false for a password, a personal account, a session
+// that came through a registration that declares seeded users
+// (session.RegisteredMethod.SeededUsers, as the persona provider of the test
+// environments does), an impersonation, a session that records no event and a context
+// with no session. The registrations asked are the ones the login page offers
+// (SessionAPI.SignsInThrough), as SessionMethodOpen asks them: a session that came
+// through a registration the page does not list is answered by its method and
+// connection alone, and the route offers such a session no creation. It reads nothing.
+func (m *Manager) CreatorDirectory(ctx context.Context) (signin.Directory, bool) {
+	sess, ok := ctx.Value(sessioninfo.CtxSessionInfo).(*sessioninfo.SessionData)
+	if !ok {
+		return signin.Directory{Method: "", Connection: ""}, false
+	}
+	event, ok := sess.EstablishedBy()
+	if !ok {
+		return signin.Directory{Method: "", Connection: ""}, false
+	}
+	directory := signin.Directory{Method: event.Method, Connection: event.Connection}
+	if !directory.Organization() {
+		return signin.Directory{Method: "", Connection: ""}, false
+	}
+	through := m.sessions.SignsInThrough(event.Method, event.Connection)
+	for _, method := range m.sessions.SignInMethods() {
+		if method.SeededUsers && slices.Contains(through, method.Name) {
+			return signin.Directory{Method: "", Connection: ""}, false
+		}
+	}
+
+	return directory, true
+}
+
 // sessionRegistrations names the registrations the session in ctx came through, by its
 // first sign-in event: each registration of the password method for a password, and
 // for any other method the registrations that take the event's connection

@@ -440,13 +440,47 @@ func TestExecute_retireSecret(t *testing.T) {
 
 // castSeeded is what the seed says on a database that holds none of the persona cast's
 // accounts: every role of Lodestar's cast (pkg/auth/crew/cast.json), a persona's roles of
-// the whole application before its roles of every tenant domain.
+// the whole application before its roles of every tenant domain, and those before its
+// roles in one tenant, found by the tenant's name, the tenants in the order of their names.
 const castSeeded = "Gave the crew auth's persona hq the role Headquarters\n" +
 	"Gave the crew auth's persona warden the role CrewCommon\n" +
 	"Gave the crew auth's persona warden the role ClientBrowser\n" +
 	"Gave the crew auth's persona warden the role BriefingClerk\n" +
 	"Gave the crew auth's persona warden the role SectorMarshal in every tenant domain\n" +
-	"Gave the crew auth's persona rookie the role Cadet in every tenant domain\n"
+	"Gave the crew auth's persona rookie the role Cadet in every tenant domain\n" +
+	"Gave the crew auth's persona surveyor the role CrewCommon\n" +
+	"Gave the crew auth's persona surveyor the role Surveyor\n" +
+	"Gave the crew auth's persona surveyor the role SectorCrew in every tenant domain\n" +
+	"Gave the crew auth's persona salvor the role CrewCommon\n" +
+	"Gave the crew auth's persona salvor the role SalvageDesk\n" +
+	"Gave the crew auth's persona salvor the role SectorCrew in the tenant Anvil\n" +
+	"Gave the crew auth's persona yeoman the role CrewCommon\n" +
+	"Gave the crew auth's persona yeoman the role OrdersDesk\n" +
+	"Gave the crew auth's persona yeoman the role SectorCrew in the tenant Anvil\n" +
+	"Gave the crew auth's persona purser the role CrewCommon\n" +
+	"Gave the crew auth's persona purser the role Purser in the tenant Anvil\n" +
+	"Gave the crew auth's persona purser the role SectorCrew in the tenant Anvil\n" +
+	"Gave the crew auth's persona registrar the role CrewCommon\n" +
+	"Gave the crew auth's persona registrar the role Registrar in the tenant Anvil\n" +
+	"Gave the crew auth's persona registrar the role SectorCrew in the tenant Anvil\n" +
+	"Gave the crew auth's persona photographer the role CrewCommon\n" +
+	"Gave the crew auth's persona photographer the role Photographer in the tenant Anvil\n" +
+	"Gave the crew auth's persona photographer the role SectorCrew in the tenant Anvil\n" +
+	"Gave the crew auth's persona assessor the role CrewCommon\n" +
+	"Gave the crew auth's persona assessor the role Assessor in the tenant Anvil\n" +
+	"Gave the crew auth's persona harbormaster the role CrewCommon\n" +
+	"Gave the crew auth's persona harbormaster the role Harbormaster in the tenant Anvil\n" +
+	"Gave the crew auth's persona harbormaster the role MusterClerk in the tenant Anvil\n" +
+	"Gave the crew auth's persona harbormaster the role SectorCrew in the tenant Anvil\n" +
+	"Gave the crew auth's persona adjutant the role CrewCommon\n" +
+	"Gave the crew auth's persona adjutant the role Adjutant\n" +
+	"Gave the crew auth's persona adjutant the role FeatureAdministrator\n" +
+	"Gave the crew auth's persona adjutant the role SectorCrew in the tenant Anvil\n" +
+	"Gave the crew auth's persona liaison the role CrewCommon\n" +
+	"Gave the crew auth's persona liaison the role BriefingClerk\n" +
+	"Gave the crew auth's persona liaison the role Cadet in the tenant Anvil\n" +
+	"Gave the crew auth's persona liaison the role SectorCrew in the tenant Anvil\n" +
+	"Gave the crew auth's persona liaison the role Archivist in the tenant Cinder\n"
 
 // noPersona reads, through the data level the command opens in the case's environment,
 // that no account carries the persona's login.
@@ -499,6 +533,8 @@ func commandEnvironment(t *testing.T) {
 	t.Setenv("APP_CREW_OIDC_CONNECTION", "example")
 	t.Setenv("APP_CREW_OIDC_HOSTED_DOMAIN", "example.com")
 	t.Setenv("APP_PUBLIC_URL", "http://lodestar.test")
+	// The data level refuses to open without a session cookie key; any 32 bytes will do.
+	t.Setenv("APP_COOKIE_KEY", "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY=")
 	// No run names a mailbox, and the data level opens without one in development alone,
 	// where the log takes the mail, so the runs say they are in development.
 	t.Setenv("APP_ENVIRONMENT", "development")

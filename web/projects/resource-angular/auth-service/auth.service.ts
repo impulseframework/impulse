@@ -1,6 +1,8 @@
+import { DOCUMENT } from '@angular/common';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { RESOURCE_CLIENT, storeSignal } from '@impulseframework/resource-angular/resource-client';
 import {
+  BASE_URL,
   CHANGE_FEED,
   Domain,
   FRONTEND_LOGIN_PATH,
@@ -69,6 +71,9 @@ export class AuthService {
   private logoutAction = inject(LOGOUT_ACTION);
   /** The selected tenant, which a domain-scoped question naming no domain is asked in. */
   private domain = inject(RESOURCE_DOMAIN);
+  private document = inject(DOCUMENT);
+  /** The application's base, which the record carryInvitedTenant writes is kept under. */
+  private base = inject(BASE_URL);
 
   /** The client every request of this service goes through: the application's. */
   private readonly client: ClientBase = inject(RESOURCE_CLIENT);
@@ -87,6 +92,10 @@ export class AuthService {
   private authenticatedSignal = signal(false);
   private sessionInfoSignal = signal({} as SessionInfo);
   private invitedTenantSignal = signal('');
+  /** The username of the session the invited tenant was named to, or carried for: it is that person's alone. */
+  private invitedFor = '';
+  /** Whether this service's first session read has answered, and so looked for a tenant carried to it. */
+  private carriedLooked = false;
   private permissionsLoaded = false;
 
   // The scopes whose digest could not be read, by the digest's key: written when a read
@@ -126,9 +135,14 @@ export class AuthService {
    * The tenant an invitation the person has just accepted seated them in, until they have
    * landed; empty otherwise. The server names it on one session read only (the session
    * info's `invitedTenant`), and the sign-in page reads the session more than once before
-   * it hands the person on, so the service keeps it: through later reads that name none,
-   * until `invitationLanded` or the end of the session. PlaceService lands the person
-   * there.
+   * it hands the person on, so the service keeps it: through later reads of the same
+   * person's session that name none, until `invitationLanded`, the end of the session, or
+   * a read that answers for another person. PlaceService lands the person there. A page
+   * load after the read that named it would lose it, so the sign-in page carries it across
+   * the loads it makes (`carryInvitedTenant`), and the next page's first read takes it
+   * back. A tenant taken back that way is what the tab kept, not the server's word: it
+   * says where to open and vouches for nothing, and PlaceService lands there only where
+   * the session's own places hold it.
    */
   invitedTenant = this.invitedTenantSignal.asReadonly();
 
@@ -386,6 +400,36 @@ export class AuthService {
   }
 
   /**
+   * Carries the tenant an invitation seated the person in across a page load that follows
+   * the session read which named it. The server names the tenant on one session read
+   * alone, and the sign-in page loads a page after its own read: the address a provider's
+   * sign-in returns to once a step on the page has been answered, an address the page's
+   * own URL named, or the page itself for a mailed link opened in its tab. While the
+   * service holds such a tenant and the session names its person, it writes the username
+   * and the tenant to the tab's session storage, under one key per application. The
+   * application's next service in the tab takes the record back at its first session read
+   * that answers (`checkUserSession`): on the page the load opens or, where that page is
+   * not the application's (a page the server serves), when the application next starts in
+   * the tab. Holding no tenant, or no username, it writes nothing, and a browser that
+   * refuses the storage keeps nothing: the person then lands as if no invitation had
+   * seated them. A sign-in page of the application's own that loads a page after reading
+   * the session calls this first.
+   */
+  carryInvitedTenant(): void {
+    const tenant = this.invitedTenantSignal();
+    const username = this.sessionInfoSignal().username;
+    if (!tenant || !username) {
+      return;
+    }
+    const record: CarriedTenant = { username, tenant };
+    try {
+      this.document.defaultView?.sessionStorage.setItem(this.carriedKey(), JSON.stringify(record));
+    } catch {
+      // Storage is blocked: nothing is carried.
+    }
+  }
+
+  /**
    * Checks a user's session with the server. The first authenticated answer of a
    * session also loads the global permission digest, the user's domains, and the enabled
    * set of feature flags when the API serves them, and starts the live session when a
@@ -400,7 +444,13 @@ export class AuthService {
    * answer carrying `passwordChangeRequired` loads nothing: the server refuses every
    * request but the password change until the person sets a password of their own, and
    * the first check after the change loads them. An answer naming the tenant an accepted
-   * invitation seated the person in is kept (`invitedTenant`).
+   * invitation seated the person in is kept (`invitedTenant`), until an answer for another
+   * person: somebody who signs in over a session on the same page is not the one it was
+   * named to. So is the tenant a page before this one carried across its load
+   * (`carryInvitedTenant`), which the first answer this service has takes back: only for
+   * an answer that is the same person's session, authenticated, not impersonated, and
+   * naming no tenant of its own. A read that fails is no answer, and leaves what was
+   * carried for the next.
    *
    * @returns Observable with the user session info
    */
@@ -409,10 +459,19 @@ export class AuthService {
       tap((sessionInfo) => {
         this.authenticatedSignal.set(!!sessionInfo?.authenticated);
         this.sessionInfoSignal.set(sessionInfo);
-        if (!sessionInfo?.authenticated) {
+        const carried = this.takeCarriedTenant(sessionInfo);
+        const username = sessionInfo?.username ?? '';
+        if (carried) {
+          this.invitedTenantSignal.set(carried);
+          this.invitedFor = username;
+        } else if (!sessionInfo?.authenticated) {
           this.invitedTenantSignal.set('');
         } else if (sessionInfo.invitedTenant) {
           this.invitedTenantSignal.set(sessionInfo.invitedTenant);
+          this.invitedFor = username;
+        } else if (username !== this.invitedFor) {
+          // Another person's session stands now: the tenant was named to the one before.
+          this.invitedTenantSignal.set('');
         }
       }),
       switchMap((sessionInfo) => {
@@ -471,10 +530,67 @@ export class AuthService {
     return this.loginUrl;
   }
 
+  /**
+   * The tenant a page before this one carried across its load (`carryInvitedTenant`), for
+   * the session read's answer. It is looked for once, at the first answer this service
+   * has, and the record is removed as it is read, used or not, so it is the application's
+   * first answer in the tab after the load that decides it, and a read of the page that
+   * carried it never takes it back. It is the answer's only where the answer is
+   * authenticated, names no tenant of its own (a newer acceptance's), is no impersonated
+   * session, and is the session of the person it was carried for. Empty otherwise: where
+   * nothing was carried, the record does not parse, or the storage cannot be read.
+   */
+  private takeCarriedTenant(sessionInfo: SessionInfo | undefined): string {
+    if (this.carriedLooked) {
+      return '';
+    }
+    this.carriedLooked = true;
+    let carried: unknown;
+    try {
+      const storage = this.document.defaultView?.sessionStorage;
+      const record = storage?.getItem(this.carriedKey()) ?? null;
+      storage?.removeItem(this.carriedKey());
+      carried = record === null ? undefined : JSON.parse(record);
+    } catch {
+      return '';
+    }
+    if (!isCarriedTenant(carried)) {
+      return '';
+    }
+    const usable =
+      !!sessionInfo?.authenticated &&
+      !sessionInfo.invitedTenant &&
+      !sessionInfo.impersonation &&
+      sessionInfo.username === carried.username;
+    return usable ? carried.tenant : '';
+  }
+
+  /** The key the carried tenant is kept under in the tab's session storage: one per application (its base). */
+  private carriedKey(): string {
+    return `impulse-invited:${this.base}`;
+  }
+
   private clearPermissions(): void {
     this.permissionsLoaded = false;
     this.permissions.clear();
     this.features.clear();
     this.unreadDigests.set(new Set());
   }
+}
+
+/** What the sign-in page carries across its load (AuthService.carryInvitedTenant): the person, by username, and the tenant. */
+interface CarriedTenant {
+  readonly username: string;
+  readonly tenant: string;
+}
+
+/** Whether a parsed record is one carryInvitedTenant wrote: a username and a tenant, neither empty. */
+function isCarriedTenant(value: unknown): value is CarriedTenant {
+  const record = value as Partial<CarriedTenant> | null | undefined;
+  return (
+    typeof record?.username === 'string' &&
+    record.username !== '' &&
+    typeof record.tenant === 'string' &&
+    record.tenant !== ''
+  );
 }

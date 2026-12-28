@@ -247,9 +247,9 @@ type dataConfig struct {
 	// SessionTimeout is the idle timeout of a browser session.
 	SessionTimeout time.Duration `env:"APP_DEFAULT_SESSION_TIMEOUT,default=10m"`
 
-	// CookieKey signs session cookies: a Base64-encoded string of at least 32 bytes of
-	// cryptographically secure random data. Unset, an ephemeral key is generated at
-	// startup.
+	// CookieKey encrypts and authenticates session cookies: a Base64-encoded string of at
+	// least 32 bytes of cryptographically secure random data. The application refuses to
+	// start without it.
 	CookieKey string `env:"APP_COOKIE_KEY" secret:"generated"`
 
 	// SecretKey declares the application secret: 32 random bytes kept in versions, which

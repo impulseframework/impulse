@@ -1,7 +1,11 @@
-import { FilterEligibility, FilterOperator, SearchMatch } from '@impulseframework/resource';
+import { FilterEligibility, SearchMatch } from '@impulseframework/resource';
 import { RecordData } from '@impulseframework/resource-angular/types';
 
 export type { FilterEligibility, FilterOperator, SearchMatch } from '@impulseframework/resource';
+// A column filter and the operators it names are what a link to a filtered list needs too,
+// so they live in the types entry point, which draws nothing; the grid exports them again.
+export { FILTER_OPERATORS, MATCH_OPERATORS } from '@impulseframework/resource-angular/types';
+export type { ColumnFilter, FilterOperatorOption, MatchOperatorOption } from '@impulseframework/resource-angular/types';
 
 /**
  * A row's identity in the grid: what the row track expression, the selection, and the
@@ -10,58 +14,6 @@ export type { FilterEligibility, FilterOperator, SearchMatch } from '@impulsefra
  * and a grid given none identifies each row by its position.
  */
 export type RowKey = (row: RecordData, index: number) => unknown;
-
-/** One of the server's filter operators as the column filter menu offers it. */
-export interface FilterOperatorOption {
-  value: FilterOperator;
-  label: string;
-  /** Whether the operator compares against a value; the null tests take none. */
-  takesValue: boolean;
-  /** Whether the value is a comma-separated list. */
-  takesList: boolean;
-}
-
-/**
- * The server's filter grammar, and nothing else: a filter the grid offers is one the
- * server answers. These are the ten comparisons every filterable column answers; the
- * text matches are MATCH_OPERATORS, offered where a column's field lists them.
- */
-export const FILTER_OPERATORS: readonly FilterOperatorOption[] = [
-  { value: 'eq', label: 'Equals', takesValue: true, takesList: false },
-  { value: 'ne', label: 'Not equal to', takesValue: true, takesList: false },
-  { value: 'gt', label: 'Greater than', takesValue: true, takesList: false },
-  { value: 'gte', label: 'Greater than or equal to', takesValue: true, takesList: false },
-  { value: 'lt', label: 'Less than', takesValue: true, takesList: false },
-  { value: 'lte', label: 'Less than or equal to', takesValue: true, takesList: false },
-  { value: 'in', label: 'One of', takesValue: true, takesList: true },
-  { value: 'notin', label: 'None of', takesValue: true, takesList: true },
-  { value: 'isnull', label: 'Is empty', takesValue: false, takesList: false },
-  { value: 'isnotnull', label: 'Is not empty', takesValue: false, takesList: false },
-];
-
-/** A text match as the column filter menu offers it. */
-export interface MatchOperatorOption extends FilterOperatorOption {
-  value: SearchMatch;
-}
-
-/**
- * The three text matches, offered on a column whose field's `search` metadata lists
- * them: the server answers each from the schema's search fact, and a match stands alone
- * in a filter, so a companion-only column that lists one filters without an indexed
- * filter beside it. The value travels quoted where it needs to.
- */
-export const MATCH_OPERATORS: readonly MatchOperatorOption[] = [
-  { value: 'startswith', label: 'Starts with', takesValue: true, takesList: false },
-  { value: 'endswith', label: 'Ends with', takesValue: true, takesList: false },
-  { value: 'contains', label: 'Contains', takesValue: true, takesList: false },
-];
-
-/** One column's filter as the grid holds it: the field, the operator, and the typed value (a comma list for `in`/`notin`, empty for the null tests). */
-export interface ColumnFilter {
-  field: string;
-  operator: FilterOperator;
-  value: string;
-}
 
 /** One sort the rows were requested in. */
 export interface SortRule {

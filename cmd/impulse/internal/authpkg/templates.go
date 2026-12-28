@@ -19,11 +19,16 @@ const authTemplate = `// Package {{.Name}} is the {{.Name}} auth: {{.Doc}}, who 
 // package is named for the population, never for how it signs in: the {{.Name}} can gain
 // or lose a sign-in method without the package moving.
 //
+{{- if .RolesSynced}}
+// The auth mails: a signed-in person adds an address and proves it by following the link
+// sent to it.
+{{- else}}
 // The auth mails: an administrator invites a person by address, with the roles the
 // invitation seats, and the invitee follows the link to accept it; a signed-in person
 // adds an address and proves it by following the link sent to it{{if and .Password .SignUpChoice}}; and, while an
 // administrator has the password method open to sign-up, a stranger signs up from a link
 // mailed to the address they give{{end}}.
+{{- end}}
 // An address an administrator sets for a person is theirs once its mailbox confirms it,
 // by the link the auth mails there{{if .Password}}; and a person who forgot their password gets back
 // in by a link mailed to the address they confirmed, which an administrator sends or,
@@ -86,7 +91,7 @@ const (
 	// records, which schema/migrations creates.
 	TablePrefix = "{{.Pascal}}"
 	// Application is the application's name as the mail the auth sends says it: the
-	// subject and the first line of an invitation name it.
+	// subject and the first line of {{if .RolesSynced}}the message that confirms an address{{else}}an invitation{{end}} name it.
 	Application = {{printf "%q" .Application}}
 
 	// XSRFCookie is the cookie the auth issues its XSRF token in. It carries the auth's name
@@ -143,15 +148,19 @@ type Settings struct {
 	// reaches every instance's snapshot at once rather than at the engine's next
 	// heartbeat. Required, since every application wires a live service; New refuses nil.
 	Signals Signals
-	// CookieKey signs session cookies: a Base64-encoded string of at least 32 bytes of
-	// cryptographically secure random data.
+	// CookieKey encrypts and authenticates session cookies: a Base64-encoded string of at
+	// least 32 bytes of cryptographically secure random data.
 	CookieKey string
 	// SessionTimeout is the idle timeout of a browser session.
 	SessionTimeout time.Duration
+{{- if .RolesSynced}}
+	// Mail sends the auth's mail: the link that verifies an address a person adds.
+{{- else}}
 	// Mail sends the auth's mail: the invitation an administrator sends to an address{{if .Password}},
 	// the link that verifies an address a person adds, the link a sign-up starts from, and
 	// the code a person who has no password chooses their first one with.{{else}}
 	// and the link that verifies an address a person adds.{{end}}
+{{- end}}
 	// The application's one sender, which the data level opens: the Workspace relay
 	// (session/mail/workspace) where the deployment names a mailbox, and the log (mail.Log)
 	// in development, where nothing is sent and a developer follows the link from the log.
@@ -360,7 +369,7 @@ func New(ctx context.Context, db *cloudspanner.Client, settings *Settings) (*Aut
 		return nil, errors.New("{{.Name}}.Settings.Signals is nil: the permission engine signals policy changes through the application's live service, which every application wires")
 	}
 	if settings.Mail == nil {
-		return nil, errors.New("{{.Name}}.Settings.Mail is nil: the auth mails its invitations and address verifications{{if .Password}} and its sign-up links{{end}} through the application's sender (the Workspace relay deployed, the log in development), which the data level opens")
+		return nil, errors.New("{{.Name}}.Settings.Mail is nil: the auth mails {{if .RolesSynced}}its address verifications{{else}}its invitations and address verifications{{end}}{{if .Password}} and its sign-up links{{end}} through the application's sender (the Workspace relay deployed, the log in development), which the data level opens")
 	}
 {{- if .TenantPolicy}}
 	if settings.TenantDeclarations == nil {
@@ -911,9 +920,9 @@ import (
 
 // {{.Registration}} is the name the {{.Name}} registration goes under on the Auth: the
 // segment of its login, callback and front-channel logout routes (user/{{.Name}}/login).
-// In development the simulated directory signs it in as {{.SimulatedUsername}}, or the
-// shared APP_USERNAME when that is unset, with the roles {{.SimulatedRoles}} or APP_ROLES
-// name.
+// In a development build its button opens the development sign-in page, where a person is
+// picked or a name typed, and a script or a test names the person in the address
+// (user/{{.Name}}/login?as=<person>).
 const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to Microsoft for the {{.Name}}
@@ -1040,9 +1049,9 @@ import (
 
 // {{.Registration}} is the name the {{.Name}} registration goes under on the Auth: the
 // segment of its login and callback routes (user/{{.Name}}/login), and the connection every
-// link made through its Workspace carries. In development the simulated directory signs
-// it in as {{.SimulatedUsername}}, or the shared APP_USERNAME when that is unset, with the
-// groups {{.SimulatedRoles}} or APP_ROLES name.
+// link made through its Workspace carries. In a development build its button opens the
+// development sign-in page, where a person is picked or a name typed, and a script or a
+// test names the person in the address (user/{{.Name}}/login?as=<person>).
 const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to Google for the {{.Name}}
@@ -1166,9 +1175,9 @@ import (
 // {{.Registration}} is the name the {{.Name}} registration goes under on the Auth: the
 // segment of its login and callback routes (user/{{.Name}}/login), and the connection every
 // link made through the provider carries, so it is never changed once people have signed
-// in. In development the simulated provider signs it in as {{.SimulatedUsername}}, or the
-// shared APP_USERNAME when that is unset, with the roles {{.SimulatedRoles}} or APP_ROLES
-// name.
+// in. In a development build its button opens the development sign-in page, where a
+// person is picked or a name typed, and a script or a test names the person in the
+// address (user/{{.Name}}/login?as=<person>).
 const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to the identity provider for the
@@ -1269,9 +1278,9 @@ import (
 
 // {{.Registration}} is the name the {{.Name}} registration goes under on the Auth: the
 // segment of its login and callback routes (user/{{.Name}}/login), and the connection every
-// link made through the persona provider carries. In development the simulated provider
-// signs it in as {{.SimulatedUsername}}, or the shared APP_USERNAME when that is unset, with
-// the roles {{.SimulatedRoles}} or APP_ROLES name.
+// link made through the persona provider carries. In a development build its button opens
+// the development sign-in page, where a person is picked or a name typed, and a script or
+// a test names the person in the address (user/{{.Name}}/login?as=<person>).
 const {{.Registration}} = "{{.Name}}"
 
 // {{.SettingsType}} is how the application is known to the persona provider for the
@@ -1308,8 +1317,8 @@ type {{.SettingsType}} struct {
 // own: a seeded account has no password and has never signed in, so nothing but its
 // login ties it to a sign-in, and without it an application whose tenants have
 // directories links such an account only through the directory of the one tenant it
-// belongs to, or with its own invitation, and a persona holds its roles in every tenant
-// or in none.
+// belongs to, or with its own invitation, and a persona may hold its roles in every
+// tenant, in several (tenantRoles in cast.json) or in none.
 {{if .Opened}}func (s *Settings) Register{{.Pascal}}(authSession *Session, accessClient *access.Client) {{else}}func register{{.Pascal}}(authSession *Session, accessClient *access.Client, settings *Settings) {{end}}{
 	_ = accessClient
 
@@ -1343,7 +1352,8 @@ import (
 // castFile is the cast of the persona sign-in: the personas a test environment seeds and
 // the persona provider offers, declared beside this package in cast.json (login, name,
 // address and roles, each role one the role file defines or the framework's Super
-// Administrator). The deploy registers the cast
+// Administrator, and roles in one tenant each, a tenant's roles under the tenant's name
+// in tenantRoles). The deploy registers the cast
 // with the provider after traffic (bedrock deploy persona register), and the migrate command
 // seeds its accounts in the environments that take the seed (SeedCast).
 //
@@ -1371,10 +1381,13 @@ func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error) {
 // (cast.ReadCast): a password-less user under each persona's login, with the persona's
 // name and address, holding the roles its entry names, a global role in the global
 // partition and a domain role in every tenant domain, as the first administrator's
-// roles are; a persona its entry names a super administrator holds the framework's role
-// (accesstypes.SuperAdministrator) in the global partition. See identity.CastSeed.Seed.
+// roles are, and a role its entry names in one tenant in that tenant alone, found by its
+// name among the auth's tenant names (the application's tenant roster, which the data
+// level sets with SetTenantNames); a persona its entry names a super administrator holds
+// the framework's role (accesstypes.SuperAdministrator) in the global partition. See
+// identity.CastSeed.Seed.
 func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {
-	created, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)
+	created, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager(), Tenants: a.handlers.API().TenantNames()}).Seed(ctx, out, file)
 	if err != nil {
 		return created, errors.Wrap(err, "identity.CastSeed.Seed()")
 	}

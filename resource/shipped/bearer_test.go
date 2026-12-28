@@ -2,6 +2,7 @@ package shipped
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -21,7 +22,7 @@ func TestBearer(t *testing.T) {
 
 		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Request: r}, nil
 	}))
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://outlet.test/ping", http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://outlet.test/ping", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,5 +39,52 @@ func TestBearer(t *testing.T) {
 	}
 	if got := req.Header.Get("Authorization"); got != "" {
 		t.Errorf("the caller's request carries Authorization %q, want it as it was", got)
+	}
+}
+
+// TestBearer_plainHTTP holds the transport to sending the token over https, or over http
+// to this machine alone: a request to another address over plain http is refused naming
+// it, before the token is added, and the next transport is never called.
+func TestBearer_plainHTTP(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		address string
+		wantErr string
+	}{
+		{address: "http://app.example.com/machines/ping", wantErr: `the server address "http://app.example.com" is plain http`},
+		{address: "http://localhost:8080/machines/ping"},
+		{address: "http://127.0.0.1:1/machines/ping"},
+		{address: "http://[::1]:1/machines/ping"},
+		{address: "https://app.example.com/machines/ping"},
+	}
+	for _, tt := range tests {
+		called := false
+		transport := Bearer("token-1", roundTripper(func(r *http.Request) (*http.Response, error) {
+			called = true
+
+			return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Request: r}, nil
+		}))
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.address, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := transport.RoundTrip(req)
+		if tt.wantErr == "" {
+			if err != nil || !called {
+				t.Errorf("%s: RoundTrip() error = %v, next called %v; want the request sent", tt.address, err, called)
+			}
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			t.Errorf("%s: RoundTrip() error = %v, want it to say %q", tt.address, err, tt.wantErr)
+		}
+		if called {
+			t.Errorf("%s: the next transport was called with the token", tt.address)
+		}
 	}
 }

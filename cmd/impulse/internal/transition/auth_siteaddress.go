@@ -469,7 +469,7 @@ func mailLoginValues(file *ast.File, importPath string) []ast.Expr {
 			if !ok {
 				continue
 			}
-			if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "MailLoginURL" {
+			if key, ok := kv.Key.(*ast.Ident); ok && key.Name == mailLoginURLKey {
 				values = append(values, kv.Value)
 			}
 		}

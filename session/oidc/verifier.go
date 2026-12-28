@@ -27,13 +27,6 @@ func NewVerifier(cookies signin.StateCookies, issuer, clientID, clientSecret, re
 	return &Verifier{Flow: NewFlow(cookies, New(issuer, clientID, clientSecret, redirectURL, scopesOf(scopes)))}
 }
 
-// simulateAs is the simulated build's hook (verifier_skipAuth.go), where the
-// registration's name selects the person who signs in. This verifier asks the provider
-// who signed in, so the name changes nothing here.
-func (v *Verifier) simulateAs(string) {
-	// Nothing to record: the provider answers.
-}
-
 // AuthCodeURL writes the state cookie and returns the provider's authorization URL. A
 // login hint is passed as login_hint and SelectAccount as prompt=select_account; the
 // provider reads them or not, and the identity comes from the verified token.

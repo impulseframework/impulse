@@ -60,8 +60,8 @@ type Opening struct {
 	// the mail says it, and the login page every mailed link opens. Its sender is
 	// required; Open refuses nil.
 	Mail session.MailSettings
-	// CookieKey signs session cookies: a Base64-encoded string of at least 32 bytes of
-	// cryptographically secure random data.
+	// CookieKey encrypts and authenticates session cookies: a Base64-encoded string of at
+	// least 32 bytes of cryptographically secure random data.
 	CookieKey string
 	// SessionTimeout is the idle timeout of a browser session.
 	SessionTimeout time.Duration
@@ -133,7 +133,7 @@ func Open(ctx context.Context, db *spanner.Client, opening *Opening) (*Opened, e
 		return nil, errors.New("membersidentity.Opening.Signals is nil: the permission engine signals policy changes through the application's live service, which every application wires")
 	}
 	if opening.Mail.Sender == nil {
-		return nil, errors.New("membersidentity.Opening.Mail.Sender is nil: the auth mails its invitations and address verifications through the application's sender (the Workspace relay deployed, the log in development), which the data level opens")
+		return nil, errors.New("membersidentity.Opening.Mail.Sender is nil: the auth mails its address verifications through the application's sender (the Workspace relay deployed, the log in development), which the data level opens")
 	}
 	if opening.TenantDeclarations == nil {
 		return nil, errors.New("membersidentity.Opening.TenantDeclarations is nil: the sign-in rule reads what each tenant declares about who may enter it through the generated reader (app.NewSectorDeclarationReader), which the data level hands in")

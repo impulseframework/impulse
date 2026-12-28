@@ -35,6 +35,17 @@ func TestPersonaCast(t *testing.T) {
 			"app/app.go":                staffApp,
 		}
 	}
+	// tenanted is with in an application whose resource package declares its tenant
+	// record, and the role file a starting application's: Administrator for the whole
+	// application, and TenantAdministrator and DeviceOperator in a tenant.
+	const tenantedRoles = `{"roles": {"global": [{"name": "Administrator", "description": "Manages the application's people.", "permissions": {}}], "domain": [{"name": "TenantAdministrator", "description": "Administers a tenant.", "permissions": {}}, {"name": "DeviceOperator", "description": "Runs a tenant's devices.", "permissions": {}}]}}`
+	tenanted := func(cast string) map[string]string {
+		files := with(staffPersonaAuth, tenantedRoles, cast)
+		files["cmd/generate/main.go"] = program("pkg/resources", `generation.GenerateHandlers("app"),`, `generation.GenerateRoutes("pkg/router", "api"),`)
+		files["pkg/resources/tenants.go"] = tenantRecord
+
+		return files
+	}
 
 	tests := []struct {
 		name        string
@@ -79,6 +90,27 @@ func TestPersonaCast(t *testing.T) {
 		{
 			name: "no persona method", files: with(staffAuth, rolesDefined, ""),
 			wantStatus: Skip, wantSummary: "no Auth registers the persona method (oidc.SignIn)",
+		},
+		{
+			name:       "a persona's roles in one tenant, each a tenant's role, in an application that has tenants",
+			files:      tenanted(`{"personas": [{"login": "member", "roles": ["Administrator"], "tenantRoles": {"North": ["TenantAdministrator", "DeviceOperator"], "South": ["DeviceOperator"]}}]}`),
+			wantStatus: Pass, wantSummary: "1 cast(s) name their personas and the roles seated: pkg/auth/staff/cast.json (1 persona(s))",
+		},
+		{
+			name:       "a role of the whole application, the Super Administrator role and a role the file does not define, each named in a tenant",
+			files:      tenanted(`{"personas": [{"login": "member", "tenantRoles": {"South": ["Auditor"], "North": ["Administrator", "SuperAdministrator", "DeviceOperator"]}}]}`),
+			wantStatus: Fail, wantSummary: "3 finding(s) in the persona cast(s)",
+			wantDetails: []string{
+				"pkg/auth/staff/cast.json: persona member names role Administrator in North, which pkg/auth/staff/roles.json defines as a role of the whole application, not of a tenant: name it under roles",
+				"pkg/auth/staff/cast.json: persona member names role SuperAdministrator in North, the framework's role of the whole application, which is held in no tenant: name it under roles",
+				"pkg/auth/staff/cast.json: persona member names role Auditor in South, which pkg/auth/staff/roles.json does not define",
+			},
+		},
+		{
+			name:       "roles in a tenant in an application that has no tenants",
+			files:      with(staffPersonaAuth, rolesDefined, `{"personas": [{"login": "member", "roles": ["Administrator"], "tenantRoles": {"North": ["Auditor"]}}]}`),
+			wantStatus: Fail, wantSummary: "1 finding(s) in the persona cast(s)",
+			wantDetails: []string{"pkg/auth/staff/cast.json: persona member names roles in North, but the application has no tenants: no site's resource package declares a tenant record (@tenant), so a role is held in the whole application (roles) or nowhere"},
 		},
 	}
 	for _, tt := range tests {

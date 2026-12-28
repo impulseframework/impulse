@@ -313,7 +313,9 @@ func (a *codeWindowApp[Tx]) linksNothing(ctx context.Context, t *testing.T, user
 // seamCodeWindowAddressMoved: pat's account, made ahead of its person, holds an address
 // nobody has confirmed, and a first sign-in on the name alone waits for the code mailed
 // to it. The code is entered, and right before its address is written an administrator
-// moves the address to sam's account.
+// moves the address to sam's account. The store refuses the address to sam's account
+// while it is pat's username, so the move is written straight to the table, as a pair
+// stored before that rule is.
 func seamCodeWindowAddressMoved[Tx any](ctx context.Context, t *testing.T, be backend[Tx]) {
 	a := newCodeWindowApp(ctx, t, be)
 	const address = "pat@lakeside.edu"
@@ -326,10 +328,7 @@ func seamCodeWindowAddressMoved[Tx any](ctx context.Context, t *testing.T, be ba
 		if err := a.setEmail(ctx, pat, nil, nil); err != nil {
 			t.Errorf("SetUserEmail(pat, nil) error = %v", err)
 		}
-		moved := address
-		if err := a.setEmail(ctx, sam, &moved, nil); err != nil {
-			t.Errorf("SetUserEmail(sam, %q) error = %v", address, err)
-		}
+		a.db.writeAddress(ctx, t, sam, address, false)
 	})
 
 	deadCode(ctx, t, b, code)

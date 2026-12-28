@@ -15,7 +15,8 @@ import (
 // takes what carries the name for people to read with it, in one transaction: the
 // sessions they hold and the impersonations they established. The roles stay where they
 // are: the permission store names a person by the id of their account. A name another
-// user holds is refused.
+// user holds is refused, and so is a name that is an email address another user holds,
+// confirmed or not, each in a sentence of its own.
 //
 // It is a tenant's method: served under the address of one Sector, it names a
 // row of CrewSectorUser, the tenant's own list of the auth's people. A person who is no

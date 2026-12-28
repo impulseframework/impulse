@@ -374,14 +374,32 @@ func TestAuthMeaning(t *testing.T) {
 				"The password method's sign-up routes (`user/sign-up`, `/open`, `/complete`) are served whenever the auth has the method, and answer 404 while it is invite only",
 				"and every test configurer that builds that App answers the new accessors (the did lines say what was written, and the skipped lines what an App that is not the base's still needs). In the sites layout the App is the one of the outlet's site, and no other site is touched. The default outlet's session surface is the App's embedded `*<auth>.Handlers`: where the outlet is the only one of its program that declares an auth and the program generated no management before (a site `impulse add site` laid in), the command points the embedded handlers, the App's permission engine and its identity client at the partners auth; anywhere else it stays yours to change.",
 			},
-			never: []string{".InvitedUsers()", ".OpenSignUp()", "--accounts", "@tenant(creation", "only where its client ID is set"},
+			never: []string{".InvitedUsers()", ".OpenSignUp()", "--accounts", "@tenant(creation", "only where its client ID is set", "`PartnersInvitations`"},
+		},
+		{
+			name: "the mail item names the generated invite method and the lists an invitation is seen and withdrawn by",
+			auth: Auth{Name: "partners", Outlet: "default"},
+			wants: []string{
+				"grant the role that invites Execute on `InvitePartnersUser` in the role file, List on `PartnersListedMailLinks` to see the invitations that stand, and Execute on `WithdrawPartnersInvitation` to withdraw one.",
+			},
+			never: []string{"`PartnersInvitations`"},
 		},
 		{
 			name:  "a directory auth admitting members of the directory",
 			auth:  Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodAzure, Name: "directory", Authority: AuthorityDirectory}}, Outlet: "portal"},
-			wants: []string{`generation.AzureMethod("directory").SyncsRoles())`, "(`azure.SignIn`), role membership the directory's", "its declaration chains `.SyncsRoles()` (the method file's `RoleSync`)", "The data level now constructs it beside the other auths, reading each directory method's settings from the environment under the registration's variables (`APP_<AUTH>_<REGISTRATION>_*`), the convention bedrock supplies them under per environment, and registering a Google, Microsoft or identity-provider method only where its client ID is set, so an environment with no client for one has no button for it.\n"},
-			// The directory decides who the auth's people are: nobody opens its method.
-			never: []string{"Decide who may open a sign-in method to sign-up", ".InvitedUsers()"},
+			wants: []string{`generation.AzureMethod("directory").SyncsRoles())`, "(`azure.SignIn`), role membership the directory's", "The partners auth mails its address verifications through the application's sender", "its declaration chains `.SyncsRoles()` (the method file's `RoleSync`)", "The data level now constructs it beside the other auths, reading each directory method's settings from the environment under the registration's variables (`APP_<AUTH>_<REGISTRATION>_*`), the convention bedrock supplies them under per environment, and registering a Google, Microsoft or identity-provider method only where its client ID is set, so an environment with no client for one has no button for it.\n"},
+			// The directory decides who the auth's people are: nobody opens its method, and
+			// the generated management has no invite method to grant.
+			never: []string{"Decide who may open a sign-in method to sign-up", ".InvitedUsers()", "InvitePartnersUser", "`PartnersInvitations`", "grant the role that invites", "mails its invitations"},
+		},
+		{
+			name: "the role check and the directory's proof credit the deploy command and the reference with what they hold",
+			auth: Auth{Name: "partners", Methods: []authpkg.Method{{Kind: app.MethodAzure, Name: "directory", Authority: AuthorityApplication}}, Outlet: "portal"},
+			wants: []string{
+				"a release and the development bootstrap both check the role policy of every auth the `Auths` of `pkg/deploy`'s `Command` name, and print what the store holds that the release cannot use as written; the lines above say whether the command named the partners auth there.",
+				"the reference's `test/integration/outlets_test.go` signs in through the simulated directory with the round trip under that helper (`sessiontest.Browser.DirectoryRoundTrip`, in its harness's `loginPortal`);",
+			},
+			never: []string{"the partners auth among them", "as the reference's `test/integration/outlets_test.go` does"},
 		},
 		{
 			name:  "a directory auth whose roles the application assigns names the grants the invitations need",
@@ -566,6 +584,16 @@ func TestAuthApply(t *testing.T) {
 		"\treturn &DataConfiguration{\n\t\tspannerClient: db.SpannerClient,\n\t\tstaff:         staffAuth,\n\t}, nil\n",
 		"\tconf := &DataConfiguration{\n\t\tspannerClient: db.SpannerClient,\n\t\tstaff:         staffAuth,\n\t}\n\tif err := conf.loadTenants(ctx); err != nil {\n\t\treturn nil, errors.Wrap(err, \"loadTenants()\")\n\t}\n\n\treturn conf, nil\n", 1)
 
+	// What is left of releasing the partners auth when the data level closes: the fixtures'
+	// data levels declare no Close, so the change says where to release it; a Close that
+	// releases the staff auth, as the skeleton's does, is named with the release to add;
+	// and a Close that releases the partners auth already, as an application may before
+	// the command declares it, leaves nothing to add.
+	const noClose = "pkg/config/data.go declares no Close of DataConfiguration, so nothing the command read releases the partners auth: release it where the data level is closed, beside the staff auth (its Close())"
+	const staffClose = "\n// Close releases the level's clients.\nfunc (c *DataConfiguration) Close() {\n\tif err := c.staff.Close(); err != nil {\n\t\tlog.Print(errors.Wrap(err, \"staff.Auth.Close()\"))\n\t}\n\tc.spannerClient.Close()\n}\n"
+	closingConfig := strings.Replace(authConfigSkeleton, "\t\"context\"\n", "\t\"context\"\n\t\"log\"\n", 1) + staffClose
+	closedConfig := strings.Replace(closingConfig, "\tc.spannerClient.Close()\n", "\tif err := c.partners.Close(); err != nil {\n\t\tlog.Print(errors.Wrap(err, \"partners.Auth.Close()\"))\n\t}\n\tc.spannerClient.Close()\n", 1)
+
 	// The data level of a tenanted application: the staff auth's settings carry the
 	// generated reader of the tenant record's declaration, and the level holds the
 	// tenant roster the maker of a tenant is built over.
@@ -646,7 +674,7 @@ func TestAuthApply(t *testing.T) {
 			wantSkipped: []string{
 				notInvited,
 				unwrittenSettings,
-				"pkg/config/data.go: Close releases the staff auth only; release the partners auth too",
+				noClose,
 				programFile + ": the default outlet is served by a hand-written router, so its declaration carries no Auth to point at the partners auth; mount the auth's session group under /api in the router",
 			},
 			check: func(t *testing.T, a *app.App) {
@@ -718,7 +746,7 @@ func TestAuthApply(t *testing.T) {
 			extra:   map[string]string{"pkg/config/data.go": authConfigSkeleton},
 			wantDid: []string{packageDid, migrationsDid, rolesDid, configSettingsDid, "ran go generate ./..."},
 			wantSkipped: []string{
-				"pkg/config/data.go: Close releases the staff auth only; release the partners auth too",
+				noClose,
 			},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
@@ -726,6 +754,21 @@ func TestAuthApply(t *testing.T) {
 					t.Errorf("data.go mismatch (-want +got):\n%s", diff)
 				}
 			},
+		},
+		{
+			name:         "a Close that releases the staff auth is named with the partners auth's release to add",
+			auth:         Auth{Name: "partners", Outlet: "default"},
+			extra:        map[string]string{"pkg/config/data.go": closingConfig},
+			wantDid:      []string{configSettingsDid},
+			wantSkipped:  []string{"pkg/config/data.go: Close releases the staff auth and not the partners auth; release it beside the staff auth (c.partners.Close())"},
+			neverSkipped: []string{"declares no Close", "Close releases the staff auth only"},
+		},
+		{
+			name:         "a Close that releases the partners auth already leaves nothing to add",
+			auth:         Auth{Name: "partners", Outlet: "default"},
+			extra:        map[string]string{"pkg/config/data.go": closedConfig},
+			wantDid:      []string{configSettingsDid},
+			neverSkipped: []string{"Close"},
 		},
 		{
 			name:  "a directory auth's registration joins the skeleton's settings function",
@@ -773,7 +816,7 @@ func TestAuthApply(t *testing.T) {
 			auth:        Auth{Name: "partners", Outlet: "default"},
 			extra:       map[string]string{"pkg/config/data.go": tenantedConfig},
 			wantDid:     []string{packageDid, migrationsDid, rolesDid, configSettingsDid, "ran go generate ./..."},
-			wantSkipped: []string{"pkg/config/data.go: Close releases the staff auth only; release the partners auth too"},
+			wantSkipped: []string{noClose},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
 				got := read(t, a, "pkg/config/data.go")
@@ -870,7 +913,7 @@ func TestAuthApply(t *testing.T) {
 			neverDid: []string{"constructed on DataConfiguration"},
 			wantSkipped: []string{
 				"pkg/config/data.go: NewDataConfiguration builds no &DataConfiguration{...} literal, so the partners auth is declared but not constructed; construct it beside the staff auth and set the field",
-				"pkg/config/data.go: Close releases the staff auth only; release the partners auth too",
+				noClose,
 			},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
@@ -894,7 +937,7 @@ func TestAuthApply(t *testing.T) {
 			},
 			wantSkipped: []string{
 				notInvited,
-				"pkg/config/data.go: Close releases the staff auth only; release the partners auth too",
+				noClose,
 				"no environment template (.envrc.template, .env.template, .env.example) to add the directory method's variables to (APP_PARTNERS_DIRECTORY_TENANT_ID, APP_PARTNERS_DIRECTORY_ADMINISTERED_TENANTS, APP_PARTNERS_DIRECTORY_CLIENT_ID, APP_PARTNERS_DIRECTORY_CLIENT_SECRET, APP_PARTNERS_DIRECTORY_REDIRECT_URL)",
 			},
 			check: func(t *testing.T, a *app.App) {
@@ -959,7 +1002,7 @@ func TestAuthApply(t *testing.T) {
 			neverDid: []string{"app.routes.ts", "XSRF cookie"},
 			wantSkipped: []string{
 				unwrittenSettings,
-				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the workspace registration is made only where its client ID is set, and then validates its organization slot and its role groups' prefix whether or not the directory is simulated, so give the partners auth's construction in the harness Workspace: partners.WorkspaceSettings{ClientID: "partners-dev", HostedDomain: "example.com", RedirectURL: <the served callback>, GroupPrefix: "partners-"} and set APP_PARTNERS_WORKSPACE_CLIENT_ID=partners-dev, APP_PARTNERS_WORKSPACE_HOSTED_DOMAIN=example.com and APP_PARTNERS_WORKSPACE_GROUP_PREFIX=partners- where the migrate run's environment is`,
+				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the workspace registration is made only where its client ID is set, and then validates its organization slot and its role groups' prefix whether or not the directory is simulated, so give the partners auth's construction in the harness Workspace: partners.WorkspaceSettings{ClientID: "partners-dev", HostedDomain: "example.com", RedirectURL: <the URL of the harness's test server> + "/portal/api/user/workspace/callback", GroupPrefix: "partners-"} and set APP_PARTNERS_WORKSPACE_CLIENT_ID=partners-dev, APP_PARTNERS_WORKSPACE_HOSTED_DOMAIN=example.com and APP_PARTNERS_WORKSPACE_GROUP_PREFIX=partners- where the migrate run's environment is`,
 			},
 			check: func(t *testing.T, a *app.App) {
 				t.Helper()
@@ -1041,7 +1084,7 @@ func TestAuthApply(t *testing.T) {
 				programFile + `: people read the company-sso method as "Company Sso", words made from its registration name, on the login page's button (Sign in with Company Sso) and in the lists of a person's ways to sign in; to show the provider's own name, chain .Labeled("<words>") on the declaration (generation.OIDCMethod("company-sso").Labeled("Lakeside ID")) and run go generate ./...`,
 			},
 			wantSkipped: []string{
-				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the company-sso registration is made only where its client ID is set, and then validates its issuer whether or not the directory is simulated, so give the employees auth's construction in the harness CompanySso: employees.CompanySsoSettings{ClientID: "employees-dev", Issuer: "https://provider.example.com", RedirectURL: <the served callback>} and set APP_EMPLOYEES_COMPANY_SSO_CLIENT_ID=employees-dev and APP_EMPLOYEES_COMPANY_SSO_ISSUER=https://provider.example.com where the migrate run's environment is`,
+				`test/integration/harness_test.go and cmd/deployment/migrate/main_test.go: the company-sso registration is made only where its client ID is set, and then validates its issuer whether or not the directory is simulated, so give the employees auth's construction in the harness CompanySso: employees.CompanySsoSettings{ClientID: "employees-dev", Issuer: "https://provider.example.com", RedirectURL: <the URL of the harness's test server> + "/portal/api/user/company-sso/callback"} and set APP_EMPLOYEES_COMPANY_SSO_CLIENT_ID=employees-dev and APP_EMPLOYEES_COMPANY_SSO_ISSUER=https://provider.example.com where the migrate run's environment is`,
 				`pkg/resources/tenant_directories.go: the tenants declare the directory their people enter through (TenantDirectory), and a sign-in through company-sso is a directory's to the sign-in policy, method oidc under the connection "company-sso": a tenant's administrator who is signed in through it makes it the tenant's directory on the console's Sign-in page, and a tenant that is directory only then admits the people who sign in through it and nobody else, while a tenant that is not admits everyone it seats, however they signed in. The record's method column must admit oidc for a tenant to take the provider: add tenancy composes the column's check with google, azure, workos and oidc, so a table whose check names fewer needs a migration that adds oidc, and the Sign-in page names the directory by what its directoryKinds calls the method`,
 			},
 			check: func(t *testing.T, a *app.App) {
@@ -1543,14 +1586,43 @@ func TestAuthApplyRebindsSiteWeb(t *testing.T) {
 	}
 }
 
+// TestAuthApplyDirectoryRolesMenuSpec holds impulse add auth, for an auth whose roles a
+// directory owns on a browser project bound to another auth, to the menu file's test the
+// project's routes pass: the generator builds such an auth no Break glass page, so the
+// page leaves the list the skeleton's test expects, as a Directory roles start's does.
+func TestAuthApplyDirectoryRolesMenuSpec(t *testing.T) {
+	t.Parallel()
+
+	const portalMenuSpec = "apps/portal/web/portal/src/" + appMenusSpecFile
+	base := skeletonWeb(t, appMenusSpecFile)
+	if !strings.Contains(base, "      'Break glass',\n") {
+		t.Fatalf("the base skeleton's %s names no Break glass page on a line of its own: the fixture is not the test this one pins", appMenusSpecFile)
+	}
+	directory := Auth{Name: "members", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityDirectory}}, Outlet: "portal"}
+	a := sitesApp(t, map[string]func(string) string{portalMenuSpec: func(string) string {
+		return base
+	}})
+	ch, err := directory.Apply(t.Context(), a, &fakeExec{})
+	if err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+	if diff := cmp.Diff(strings.Replace(base, "      'Break glass',\n", "", 1), read(t, a, portalMenuSpec)); diff != "" {
+		t.Errorf("menu file test mismatch (-want +got):\n%s", diff)
+	}
+	if want := portalMenuSpec + ": the pages the menu file's test expects of the routes lose the ones the members auth has no route for: Break glass (where a person takes a role for a set time, and the directory gives every role)"; !slices.Contains(ch.Did, want) {
+		t.Errorf("Did lacks %q; got:\n%s", want, strings.Join(ch.Did, "\n"))
+	}
+}
+
 // TestAuthApplyRebindsDialogsSpec pins what add auth does to the test of the dialogs in
 // the browser application it rebinds. The base skeleton's test of the dialog that invites
 // a person asks the library for the pages of the base auth's management and expects that
 // auth's invite method. Where nobody edited it, it is rendered again for the new auth, or
 // written as the outlets reference's, which has no test of that dialog, where the outlet's
-// program generates no management of the new auth. One edited since is never rewritten in
-// place: where it still asks for the base auth's pages it is left and a skipped line says
-// what to change, and any other is left without a word.
+// program generates no management of the new auth or the new auth's roles are a
+// directory's. One edited since is never rewritten in place: where it still asks for the
+// base auth's pages it is left and a skipped line says what to change, and any other is
+// left without a word.
 func TestAuthApplyRebindsDialogsSpec(t *testing.T) {
 	t.Parallel()
 
@@ -1559,6 +1631,8 @@ func TestAuthApplyRebindsDialogsSpec(t *testing.T) {
 		portalProgram = "cmd/generate/portalgenerator/main.go"
 	)
 	members := Auth{Name: "members", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "google", Authority: AuthorityApplication}}, Outlet: "portal"}
+	// The same auth with its roles a directory's: the generator writes it no invite method.
+	directory := Auth{Name: "members", Methods: []authpkg.Method{{Kind: app.MethodGoogle, Name: "workspace", Authority: AuthorityDirectory}}, Outlet: "portal"}
 	base := skeletonWeb(t, appDialogsSpecFile)
 	staffRequest := "auth: 'Staff'"
 	if !strings.Contains(base, staffRequest) {
@@ -1582,7 +1656,9 @@ func TestAuthApplyRebindsDialogsSpec(t *testing.T) {
 	own := "// the application's own dialogs test\n"
 
 	tests := []struct {
-		name        string
+		name string
+		// auth is the auth added, members where nil.
+		auth        *Auth
 		edits       map[string]func(text string) string
 		wantText    string
 		wantDid     string
@@ -1616,6 +1692,20 @@ func TestAuthApplyRebindsDialogsSpec(t *testing.T) {
 			wantSkipped: portalSpec + " was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of the staff auth's management (auth: 'Staff'), which the outlet's API description no longer carries, and the outlet's program generates no management of the members auth to ask for in its place; take the test of those pages out: the web-wired check refuses the application until then",
 		},
 		{
+			name:     "the skeleton's test, for an auth whose roles a directory owns, is written without the test of the invite dialog",
+			auth:     &directory,
+			edits:    map[string]func(string) string{portalSpec: spec(base)},
+			wantText: reference,
+			wantDid:  portalSpec + ": written again without its test of the dialog that invites a person: the members auth's roles are its directory's, so the generator writes no invite method for it (InviteMembersUser)",
+		},
+		{
+			name:        "an edited test that asks for the old auth's pages, for an auth whose roles a directory owns, is left with what to change",
+			auth:        &directory,
+			edits:       map[string]func(string) string{portalSpec: spec(edited)},
+			wantText:    edited,
+			wantSkipped: portalSpec + " was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of the staff auth's management (auth: 'Staff'), which the outlet's API description no longer carries; name the members auth there (auth: 'Members') and take its test of the dialog that invites a person out, since the members auth's roles are its directory's and the generator writes no invite method for it, or take the test out: the web-wired check refuses the application until then",
+		},
+		{
 			name:     "a test of the application's own that asks for no auth's pages is left without a word",
 			edits:    map[string]func(string) string{portalSpec: spec(own)},
 			wantText: own,
@@ -1626,9 +1716,16 @@ func TestAuthApplyRebindsDialogsSpec(t *testing.T) {
 			t.Parallel()
 
 			a := sitesApp(t, tt.edits)
-			ch, err := members.Apply(t.Context(), a, &fakeExec{})
+			added := members
+			if tt.auth != nil {
+				added = *tt.auth
+			}
+			ch, err := added.Apply(t.Context(), a, &fakeExec{})
 			if err != nil {
 				t.Fatalf("Apply() error = %v", err)
+			}
+			if invite := "Invite" + added.Pascal() + "User"; added.rolesSynced() && tt.wantText == reference && strings.Contains(read(t, a, portalSpec), invite) {
+				t.Errorf("%s names %s, which the generator does not write for an auth whose roles a directory owns", portalSpec, invite)
 			}
 			if tt.wantText == "" {
 				if _, err := os.Stat(a.Abs(portalSpec)); !errors.Is(err, os.ErrNotExist) {

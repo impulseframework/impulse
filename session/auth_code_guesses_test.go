@@ -410,6 +410,7 @@ func TestAuth_EnrollEmailNeedsTheWaitsIdentityLinked(t *testing.T) {
 			f, recorder, _ := newMailFixture(t, gomock.NewController(t))
 			f.store.EXPECT().User(gomock.Any(), userID).Return(pat(userID), nil).AnyTimes()
 			f.store.EXPECT().UserByEmail(gomock.Any(), "mallory@elsewhere.example").Return(nil, httpio.NewNotFoundMessage("no user holds the address")).AnyTimes()
+			f.store.EXPECT().UserByUserName(gomock.Any(), "mallory@elsewhere.example").Return(nil, httpio.NewNotFoundMessage("no user has the username")).AnyTimes()
 			f.store.EXPECT().InsertFactorCode(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 			if tt.identity.Method != sessioninfo.MethodPassword {
 				f.store.EXPECT().Identity(gomock.Any(), tt.identity.Method, tt.identity.Connection, tt.identity.Subject).DoAndReturn(

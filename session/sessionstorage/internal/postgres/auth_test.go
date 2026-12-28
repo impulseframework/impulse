@@ -19,6 +19,7 @@ func TestAuth(t *testing.T) {
 	t.Parallel()
 
 	drivertest.RunAuth(t, &drivertest.AuthHarness{
+		ReadCommitted:         true,
 		New:                   newAuthInstance,
 		CountAuthEvents:       countAuthEvents,
 		DeleteSession:         deleteSession,
@@ -30,6 +31,7 @@ func TestAuth(t *testing.T) {
 		MailLinkWithdrawnAt:   mailLinkWithdrawnAt,
 		AttemptsEndsAt:        attemptsEndsAt,
 		RequirePasswordChange: requirePasswordChange,
+		WriteAddress:          writeAddress,
 		AuditRows:             auditRows,
 	})
 }
@@ -100,6 +102,7 @@ func newAuthInstance(
 
 		ConfirmAddressByLink: drivertest.NewConfirmAddressByLink(d),
 		SignInSettingsIn:     drivertest.NewSignInSettingsIn(d),
+		EverSignedInIn:       drivertest.NewEverSignedInIn(d),
 	}
 }
 
@@ -139,6 +142,20 @@ func requirePasswordChange(ctx context.Context, t *testing.T, raw any, userID im
 	t.Helper()
 
 	if _, err := queryer(t, raw).Exec(ctx, `UPDATE "SessionUsers" SET "PasswordChangeRequired" = TRUE WHERE "Id" = $1`, userID); err != nil {
+		t.Fatalf("Exec() error = %v", err)
+	}
+}
+
+// writeAddress writes email on the user's row directly, confirmed at the database's time
+// or not, bypassing the driver.
+func writeAddress(ctx context.Context, t *testing.T, raw any, userID impulse.UUID, email string, confirmed bool) {
+	t.Helper()
+
+	query := `UPDATE "SessionUsers" SET "Email" = $2, "EmailVerifiedAt" = NULL WHERE "Id" = $1`
+	if confirmed {
+		query = `UPDATE "SessionUsers" SET "Email" = $2, "EmailVerifiedAt" = now() WHERE "Id" = $1`
+	}
+	if _, err := queryer(t, raw).Exec(ctx, query, userID, email); err != nil {
 		t.Fatalf("Exec() error = %v", err)
 	}
 }

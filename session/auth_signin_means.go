@@ -84,6 +84,25 @@ func (a *Auth[S, U, Tx]) signsInThrough(method sessioninfo.AuthMethod, connectio
 	return names
 }
 
+// seededThrough reports whether a registration that takes an identity of method and
+// connection declares its provider's names the application's own
+// (signin.Registration.SeededUsers), over every registration, as directoryName walks
+// them, whether or not the login page offers it: a session established through such a
+// registration brings no organization's directory to an invitation it accepts by hand
+// (sessioninfo.Invitation.SignInSeededUsers). It reads nothing.
+func (a *Auth[S, U, Tx]) seededThrough(method sessioninfo.AuthMethod, connection string) bool {
+	for _, external := range a.registered().external {
+		if external.Name != method || !external.seededUsers {
+			continue
+		}
+		if external.AdmitsConnection == nil || external.AdmitsConnection(connection) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // SignsInThrough names the sign-in registrations of the login page that an identity of
 // method and connection (a link's Method and Connection) can sign its person in
 // through, and none for an identity that signs nobody in: see signsInThrough. The
@@ -116,6 +135,17 @@ func (p *AuthAPI[S, U, Tx]) DirectoryName(method sessioninfo.AuthMethod, connect
 // the key, which is an id. It reads nothing.
 func (p *AuthAPI[S, U, Tx]) TenantName(tenant accesstypes.Domain) string {
 	return p.auth.tenantName(string(tenant))
+}
+
+// TenantNames answers what the application set to name its tenants (SetTenantNames): the
+// application's tenant roster where the data level set it, nil where it set none. The
+// seed of a persona cast finds the tenant a persona's entry names its roles in among
+// them, by its name (identity.CastSeed.Tenants).
+func (p *AuthAPI[S, U, Tx]) TenantNames() TenantNamer {
+	p.auth.methods.mu.Lock()
+	defer p.auth.methods.mu.Unlock()
+
+	return p.auth.tenantNames
 }
 
 // SessionTimeout answers how long a session of the Auth may sit idle before it times out:

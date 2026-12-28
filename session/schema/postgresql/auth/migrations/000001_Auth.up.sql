@@ -239,6 +239,8 @@ CREATE TABLE "SessionMailLinks"
     "TokenHash" bytea NOT NULL,
     "Kind" character varying(16) NOT NULL,
     "Email" character varying NOT NULL,
+    -- The address as a lookup by address compares it (its ASCII capital letters lowercased), which the database derives from Email, as on the users table.
+    "NormalizedEmail" character varying COLLATE "C" GENERATED ALWAYS AS (lower("Email" COLLATE "C")) STORED,
     "UserId" UUID,
     "TenantId" character varying,
     "RoleNames" character varying[],
@@ -258,6 +260,8 @@ CREATE TABLE "SessionMailLinks"
 
 CREATE UNIQUE INDEX "SessionMailLinks_TokenHash_idx" ON "SessionMailLinks" USING btree ("TokenHash");
 CREATE INDEX "SessionMailLinks_Kind_idx" ON "SessionMailLinks" USING btree ("Kind", "ConsumedAt", "ExpiresAt");
+-- A person's links of one kind are read through this index, by the address they were mailed to.
+CREATE INDEX "SessionMailLinks_NormalizedEmail_idx" ON "SessionMailLinks" USING btree ("NormalizedEmail", "Kind");
 CREATE INDEX "SessionMailLinks_ExpiresAt_idx" ON "SessionMailLinks" USING btree ("ExpiresAt");
 
 -- Tokens: the bearer credentials of the machine outlets. A row is one credential: an

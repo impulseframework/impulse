@@ -27,6 +27,7 @@ CREATE TABLE PersonaRequests (
   CodeChallenge STRING(128) NOT NULL,
   CodeChallengeMethod STRING(8) NOT NULL,
   LoginHint STRING(254) NOT NULL,
+  BrowserHash STRING(64) NOT NULL,
   Subject STRING(254) NOT NULL,
   ActorId STRING(254) NOT NULL,
   Done BOOL NOT NULL,
@@ -53,7 +54,7 @@ CREATE INDEX PersonaTokens_ExpiresAt_idx ON PersonaTokens (ExpiresAt);
 
 CREATE TABLE PersonaKeys (
   Id STRING(36) NOT NULL,
-  PrivateKey STRING(MAX) NOT NULL,
+  PrivateKey BYTES(MAX) NOT NULL,
   CreatedAt TIMESTAMP NOT NULL,
   Position INT64 NOT NULL,
 ) PRIMARY KEY (Id);

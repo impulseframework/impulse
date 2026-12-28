@@ -26,6 +26,14 @@ func entra(subject, signInName string) *sessioninfo.Identity {
 	}
 }
 
+// unverifiedAddress is a directory identity that names email, unverified, under a
+// sign-in name of the directory's own that is not that address.
+func unverifiedAddress(email string) *sessioninfo.Identity {
+	return &sessioninfo.Identity{
+		Method: sessioninfo.MethodAzure, Connection: "tenant-1", Subject: "oid-pat", Email: email, SignInName: "pat@tenant-1.example",
+	}
+}
+
 // codeEntered are the events of a sign-in that finishes the wait for the mailed code:
 // the code's own. A first link to an account created ahead of its person, which
 // nothing but the sign-in name ties to them, is made by the sign-in that carries it with
@@ -542,14 +550,28 @@ func testResolveByVerifiedAddress(_ context.Context, t *testing.T, h *AuthHarnes
 		},
 		{
 			name:     "an address the method did not verify matches no one: the person is provisioned under the sign-in name, and the holder keeps the address",
-			identity: entra("oid-pat", address),
+			identity: unverifiedAddress(address),
 			seed: func(ctx context.Context, t *testing.T, d AuthDriver) *dbtype.SessionUser {
 				return addressHolder(ctx, t, d, address, true, false)
 			},
 			check: func(ctx context.Context, t *testing.T, in *AuthInstance, err error, req *sessioninfo.NewSessionRequest, seeded *dbtype.SessionUser) {
 				t.Helper()
-				assertProvisioned(ctx, t, in.Driver, err, req, entra("oid-pat", address), "tenant-1")
+				assertProvisioned(ctx, t, in.Driver, err, req, unverifiedAddress(address), "tenant-1")
 				assertEmail(t, "User() of the provisioned user", mustUser(ctx, t, in.Driver, req.UserID), nil, false)
+				assertEmail(t, "User() of the holder", mustUser(ctx, t, in.Driver, seeded.ID), strPtr(address), true)
+			},
+		},
+		{
+			name:     "a sign-in name that is the address another account holds makes no account under it, though the method did not verify the address: refused identity_rejected, nothing written, the holder keeps the address",
+			identity: entra("oid-pat", address),
+			seed: func(ctx context.Context, t *testing.T, d AuthDriver) *dbtype.SessionUser {
+				return addressHolder(ctx, t, d, address, true, false)
+			},
+			check: func(ctx context.Context, t *testing.T, in *AuthInstance, err error, _ *sessioninfo.NewSessionRequest, seeded *dbtype.SessionUser) {
+				t.Helper()
+				assertRefused(t, err, sessioninfo.RefusedIdentityRejected, signin.ErrUsernameHeldAsEmail)
+				assertNoUser(ctx, t, in.Driver, address)
+				assertNoLink(ctx, t, in.Driver, entra("oid-pat", address))
 				assertEmail(t, "User() of the holder", mustUser(ctx, t, in.Driver, seeded.ID), strPtr(address), true)
 			},
 		},

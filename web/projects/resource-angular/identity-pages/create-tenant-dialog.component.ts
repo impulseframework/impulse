@@ -3,7 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -30,28 +30,6 @@ import {
   RESOURCE_META,
 } from '@impulseframework/resource-angular/types';
 import { firstValueFrom, map } from 'rxjs';
-
-/**
- * Opens the dialog a signed-in person who holds no tenant creates their own through, and
- * answers its reference: it closes with the new tenant's id, or with nothing when
- * dismissed. Refused where the description carries no create-your-tenant route
- * (`tenantCreation`).
- */
-export function openCreateTenantDialog(
-  dialog: MatDialog,
-  descriptor: ApiDescriptor,
-): MatDialogRef<CreateTenantDialogComponent, string | undefined> {
-  if (!descriptor.tenantCreation) {
-    throw new Error(
-      "openCreateTenantDialog: the API description carries no create-your-tenant route (tenantCreation): this outlet does not serve it, or the application's tenants are not made by the people who sign up",
-    );
-  }
-  return dialog.open<CreateTenantDialogComponent, ApiDescriptor, string | undefined>(CreateTenantDialogComponent, {
-    width: '480px',
-    maxWidth: 'calc(100vw - 32px)',
-    data: descriptor,
-  });
-}
 
 /**
  * The dialog a person who signed up and holds no tenant creates their own through. It asks

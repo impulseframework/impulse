@@ -43,6 +43,10 @@ func (s *roleStore) ResolveRole(context.Context, accesstypes.PolicyScope, string
 	return "", false, errors.New("the tenant policy never resolves a role")
 }
 
+func (s *roleStore) RoleNames(context.Context, accesstypes.PolicyScope) ([]accesstypes.Role, error) {
+	return nil, errors.New("the tenant policy never lists the roles")
+}
+
 func (s *roleStore) AddUserRoles(context.Context, accesstypes.PolicyScope, accesstypes.User, ...accesstypes.Role) error {
 	return errors.New("the tenant policy never writes a membership")
 }

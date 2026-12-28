@@ -170,6 +170,7 @@ func TestNewCursorKey_refusesUnusableMaterial(t *testing.T) {
 	}{
 		{name: "empty", cookieKey: ""},
 		{name: "not base64", cookieKey: "not base64!"},
+		{name: "31 bytes", cookieKey: base64.StdEncoding.EncodeToString(make([]byte, 31))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

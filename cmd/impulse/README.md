@@ -387,8 +387,9 @@ audit` names it in a sentence. The application is registered at both providers b
 it deploys, since each method needs a client id and a secret of its own. The
 application's own people, its first administrator among them, come by invitation and
 accept it through either method. The command also registers the persona method, the
-sign-in of the test environments, with a cast of one persona, `admin`: a development run
-signs its administrator in as that persona, and the bootstrap seeds no password account.
+sign-in of the test environments, with a cast of one persona, `admin`, whose account the
+bootstrap seeds: in a development run the Persona button's page lists `admin`; one click
+signs in. The bootstrap seeds no password account.
 
 `--shape directory-roles` writes the first auth with one sign-in method, a directory's,
 with the directory giving every role, and no password method. `--method` names the
@@ -412,9 +413,11 @@ Microsoft or another identity provider each person's first sign-in waits for one
 the directory says, since no provider but Google vouches for an address and the code is
 what proves the one the person gives. So each deployed environment needs its mailbox,
 and the brief says so: a deployed environment does not start without its mailbox
-(`APP_MAIL_MAILBOX`, with the secret `APP_MAIL_APP_PASSWORD`). A
-development run signs in the person `APP_USERNAME` names with the roles `APP_ROLES`
-names, both in the environment template, through the simulated directory. The shape has
+(`APP_MAIL_MAILBOX`, with the secret `APP_MAIL_APP_PASSWORD`). In a
+development run the directory's button opens the development sign-in page, where a typed
+name signs in holding the roles ticked there, all of them the first time, and a script
+or a test names the person and the roles in the address
+(`<prefix>/user/<method>/login?as=<person>&roles=<role>,<role>`). The shape has
 no tenants, so it is refused beside `--tenancy` and the tenants' flags, and `--method`
 and `--organization` are refused with any other start.
 
@@ -716,14 +719,14 @@ the Go tool's rule about names is no rule of the browser's build.
 | `auths-wired` | Every auth package (`pkg/auth/<name>`, constructing a session Auth) is constructed by the data level (`<name>.New` called outside tests), carries its role file (`pkg/auth/<name>/roles.json`, embedded by a `//go:embed roles.json` directive, exported as `<name>.Roles()`, and handed to the permission engine in the package itself, among the options of the `access.New` call that opens the auth's engine and under the package's own `Name` (`access.WithDefaultRoles(Roles(), Name)`); a hand-over written anywhere else, the data level among them, fails, since nothing there ties the file to the engine it opens, and so does one outside an `access.New` call, one under anything but the package's own `Name`, and one of a role file written any other way than the package's own `Roles()` call; the package's `Name` is a constant written out as a string and is the directory's name, since a role file handed over under another auth's name is held to that auth's subject sets; the file exists), and bound by a surface: an outlet declaring `Auth("<module>/pkg/auth/<name>", <methods>)` naming the methods the package registers (the generated router mounts the login routes of the methods declared, so a method declared but not registered, registered but not declared, or declared as another kind is a finding; the password method's `.UsernameIsEmail()` is said on the declaration and the registration both or neither, and a directory method's `.SyncsRoles()` is chained exactly where the registration's `RoleSync` writes the roles, since the generated management leaves a role to the directory on the declaration's word alone; a registration that writes the roles stands alone on its auth, so a second method beside it is a finding, and the session library refuses it at construction), or a package outside `config` and `cmd/` taking `*<name>.Auth`. An outlet bound to a package that is no auth package is a finding. No two auth packages issue the same cookie, session, XSRF or trusted-device, a name left unset being the session library's default (`auth`, `XSRF-TOKEN`, and the session cookie's name followed by `-trusted`); the browser keeps one cookie of a name per host, so a login to one auth would overwrite the other's, and a browser one auth remembers after a sign-in code would forget the other's remembered browsers. A directory method that hands role membership to its directory (`RoleSync`) has no role writer in the application reaching its auth's store, since the directory removes those roles at the next sign-in. A role file handed to the engine that no test validates warns: a `_test.go` calling `access.ValidateRoles` while parsing the auth's `Roles()` is where the warnings the deploy prints are pinned as typed values (a grant of a role held on one record that gives nothing there, `access.HeldOnWarning`, among them), so without it a warning is accepted nowhere in code. Auths outside auth packages warn. |
 | `roles-file` | Every auth package's role file (`pkg/auth/<name>/roles.json`) parses the way the permission engine reads it when the release starts (`access.RoleFile.Parse`): every role is named in the one grammar, letters and digits starting with a capital letter (`Administrator`, `TenantAdministrator`), with the scope never part of the name, and none takes the name of the role the framework defines in every auth (`SuperAdministrator`, in any case); every role carries a `description`, one or two plain sentences saying what the role is for; and every grant names a resource, with a condition that parses. Where the application's generators have written a permission collection (`zz_gen_collection.go` in each routes directory), every grant is also held to what the application serves: a resource the collection names, at the scope of the role that grants it (a global role grants on global resources, a domain role on a tenant's), for a permission the resource takes, and on fields the resource has for that permission, whether among a grant's fields or granted alone (`Resource.field`). So a grant left on a list the application stopped serving is a finding, with the role, the resource and what to do, where the release would otherwise refuse the file as it starts. And no grant names an action no role is given: an entry the collection writes with `NoRole: true`, as the generator marks the action of the create-your-tenant route. Nothing asks for a grant of such an action, so the grant would do nothing, and the action is registered only so that a permission mask can refuse it to a session that acts as someone; the finding names the file, the role and the action, and says to remove the grant, and it is the one finding such a grant gets, as the engine refuses it for that before it looks at the action's scope. A file the engine would refuse stops the release at start, so the refusal is a finding here, naming the file, the role and the rule. A grant's condition against the collection's vocabulary stays with the engine and with the validation test `auths-wired` asks for. The collection is parsed as Go source and not compiled. An application with no auth package is skipped, and one whose generators have written no collection is read by its files alone. |
 | `super-administrators` | Every auth package with a role file tells its Auth who the auth's own super administrators are. An auth with a role file has the Super Administrator role, which the framework defines in every auth, and the session library holds its holders to a second factor whatever the sign-in rule asks of anyone else, except at a sign-in through a directory that writes the roles, where the directory decides who holds the role; it learns who they are from the argument `session.NewAuth` takes after the cookie key. The compiler holds an application to passing the argument, and this check to passing the right one: `session.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager())))`, over the permission engine the package's `New` opens with its own `Roles()` (`access.New` with `access.WithDefaultRoles(Roles(), Name)`), as `add auth` writes it. Three things fail: `session.NoSuperAdministrators()`, which compiles and leaves a holder to the sign-in rule alone; a check over an engine the constructor opens with another auth package's role file (`<other>.Roles()`), which is that auth's engine; and a check taken from another auth's package. Either holds another auth's holders, or nobody, to the factor. The check reads what the constructor shows, following the check through the identifiers the function assigns. An argument that reads some other way, a check written by hand as a function, an engine opened outside the constructor (handed in by the data level, say), or an engine whose role file does not read there or is no auth package's cannot be followed, so whose engine it is goes unjudged and the result is a warning naming the construction. An auth package without its role file is `roles-file`'s and `auths-wired`'s finding, and an application with no auth package is skipped. |
-| `persona-cast` | Every Auth registering the persona method (`oidc.SignIn`) has its cast beside it (`pkg/auth/<name>/cast.json`): the file parses the way the migrate command seeds it and the deploy registers it with the persona provider (at least one persona; every login lowercase letters, digits, dots, underscores and hyphens starting with a letter; no login twice), and every role a persona names is defined in the auth's role file, since `SeedCast` seats each persona in its roles and a role the file does not define grants nothing, or is the framework's `SuperAdministrator`, which no role file defines and `SeedCast` seats in the global partition. The empty cast `add method persona` writes is a finding until it is filled in. An application whose Auths register no persona method is skipped. |
+| `persona-cast` | Every Auth registering the persona method (`oidc.SignIn`) has its cast beside it (`pkg/auth/<name>/cast.json`): the file parses the way the migrate command seeds it and the deploy registers it with the persona provider (at least one persona; every login lowercase letters, digits, dots, underscores and hyphens starting with a letter; no login twice), and every role a persona names is defined in the auth's role file, since `SeedCast` seats each persona in its roles and a role the file does not define grants nothing, or is the framework's `SuperAdministrator`, which no role file defines and `SeedCast` seats in the global partition. A persona's roles in one tenant (`tenantRoles`, keyed by the tenant's name: `"tenantRoles": {"North": ["TenantAdministrator", "DeviceOperator"]}`) are each a role the file defines as a tenant's: a role of the whole application there, the `SuperAdministrator` role included, is a finding, and so is any tenant a persona names in an application that has no tenants (no site's resource package declares a tenant record). The tenant's name is not checked, since tenants are data: the seed finds each tenant by its name where it runs, and stops the migrate when no tenant is named so, or more than one is. The empty cast `add method persona` writes is a finding until it is filled in. An application whose Auths register no persona method is skipped. |
 | `directory-admission` | An application whose tenant record declares directories (a struct annotated `@tenantDirectory` in a site's resource package, the skeletons' `TenantDirectory`) is wired to seat a stranger the directory vouches for: the directories record declares a column annotated `@directoryDefaultSeat` (the skeletons' nullable `DefaultSeat`, the tenant's role a person is seated with when they sign in through the directory and hold nothing in the tenant, NULL where the tenant admits them by invitation only); every auth whose roles the application assigns (one registering no method with `RoleSync`, whose directory would write them) calls `SetDirectoryAdmission` on its session Auth (`authSession.SetDirectoryAdmission(settings.TenantDirectories, identityClient.DirectorySeated())`, over the generated directory reader its Settings carry and the hook of the identity client its `New` builds, which gives the role in the sign-in's transaction; an auth whose `New` opens it through its generated opening, `<auth>identity.Open`, has it set there, and passes), so a stranger from a tenant's directory is created seated with the row's role or refused with no account (`invitation_only`), and a person whose account stood before is given the role at their next sign-in through the directory, where they hold nothing in the tenant; and a role in a role file handed to the permission engine grants `Execute` on the two generated methods that say how a tenant admits its directory's people (`Open<Record>ToDirectory`, which names the role behind its warning, and `Make<Record>InviteOnly`, which clears it; the skeletons' `OpenTenantToDirectory` and `MakeTenantInviteOnly`), so the tenant's administrator makes the choice on the Sign-in page; the record's own update never writes the default seat. An application whose tenant record declares no directories is skipped. When the check fails under `impulse handoff`, the brief carries the pattern. |
 | `first-administrator` | An auth that brings in a first administrator invites one, an auth whose roles the application gives can invite one, and a cast of personas is seeded before the invitation. The first person into a deployed application comes in as everyone after them does: while nobody of the auth holds the Super Administrator role, the migrate command has an invitation mailed to the address the placement names for the environment in `APP_<AUTH>_ADMINISTRATOR` (`InviteAdministrator` in `pkg/auth/<name>/foothold.go`, over `identity.FirstAdministrator.Invite` and `session.AuthAPI.InviteFirstAdministrator`), giving the Super Administrator role and the roles `FirstAdministratorRoles` names, and the person opens the link and signs in by a method of the auth: with a password they choose there, or through a directory, where the invitation is what ties the sign-in to the roles, however many organizations the method admits. No account is created ahead of the person and no password is generated: nobody can read a generated password, and an account that has never signed in is tied to whoever signs in first by its name alone. The libraries hold the rest: nobody is invited once somebody holds the Super Administrator role, an account that holds no such role stops no invitation, an invitation that stands is left as it is, one that ran out is replaced, one for an address or for roles the placement no longer names is withdrawn, `ReinviteAdministrator` (the migrate command's `-reinvite-administrator <auth>`, over `session.AuthAPI.ReinviteFirstAdministrator`) withdraws the standing one and mails a fresh one while nobody holds the role, and both refuse while nobody holds it and the application has no mailbox to send as, since an invitation's link is never written to a log. The check reads the functions a first administrator is brought in by (`InviteAdministrator`, `ReinviteAdministrator`, and `SeedAdministrator` with `seedFoothold`, which an earlier `impulse add auth` wrote the seed in) and fails for a package that still seeds an account (`SeedAdministrator`: replace it with the two invitations, read the address in the data level in place of the password, whose `APP_<AUTH>_ADMINISTRATOR_PASSWORD` declaration and `secret:"generated"` tag go, and name the auth with an `Administrator` answering the two in the `Auths` of `pkg/deploy`'s `Command`), and for one that creates a user where it invites (`CreateSessionUser`, a `session.CreateUserRequest`), and for one whose `InviteAdministrator` or `ReinviteAdministrator` does not ask the identity library for the invitation: `Invite` or `Reinvite` of an `identity.FirstAdministrator` the package builds (a literal, or a function of the package that returns one, as `firstAdministrator()` in `foothold.go`). An ordinary invitation written there (the session library's `Invite`, the identity client's) is refused, since it would be mailed at every release whoever holds the Super Administrator role; the session library's `InviteFirstAdministrator` and `ReinviteFirstAdministrator`, asked directly, pass. A user the package creates elsewhere, for some other account, is not taken for the first administrator's, and its tests and generated files are not read. It fails, too, for an auth whose roles the application gives (a role file, and no method registered with `RoleSync`) whose package imports no generated identity client (`<name>identity`, the package `generation.GenerateIdentity` writes for the auth): the client's acceptance hook gives an accepted invitation its roles, so nobody can be invited as that auth's first administrator, and a seed by hand is refused above, which leaves a deployed auth with no way in; the finding says to generate the management, build the client in the auth's `New` and invite from `foothold.go`. An auth that has the client and invites is held to setting the hook in its package (`SetInvitationAccepted`), which the session library refuses to invite without; an auth whose `New` opens it through its generated opening (`<auth>identity.Open`) has the hook set there, and passes. It fails for an auth that declares the invitation (`InviteAdministrator`) where the application's migrate command (`deployment.Command` in `pkg/deploy`) names it with no `Administrator` in its `Auths`: no release would invite one, and the auth would have no way in. And it fails for a function that seeds a cast of personas (`SeedCast`, or `SeedCastFile`, the same seed over a cast file handed to it) after it invites for the cast's own auth (`InviteAdministrator` on the same receiver): who holds the Super Administrator role decides the invitation, and a persona may hold it, so an auth's cast is seeded before its invitation; the order is read inside one function, so a cast seeded in a function of its own, in the command's `Seeded` (which the library's migrate command runs before it invites), or when the application starts is not judged. Skipped where no auth brings in a first administrator and nothing is found: an auth whose directory writes the roles, where the directory decides who its administrators are. |
 | `tenant-accounts` | In an application whose program generates the management of its auths' people (`GenerateIdentity`) beside a tenant record, every grant a tenant's role (a domain role of the auth's role file) carries on a generated method that changes a person's account, or mails them a password reset link, carries a condition that reads the person's row. The methods are the tenant's side of the account methods, named as the generator names them (`Disable<Auth><Tenant>User`, `Enable…`, `Delete…`, `Rename…`, `Set<Auth><Tenant>UserName`, `Set<Auth><Tenant>UserEmail`, `Require<Auth><Tenant>PasswordChange`, `End<Auth><Tenant>Session`, `End<Auth><Tenant>UserSessions`, `Revoke<Auth><Tenant>UserTrustedDevices`, `Revoke<Auth><Tenant>UserTokens`, `Revoke<Auth><Tenant>SessionToken`, `Unlink<Auth><Tenant>SessionIdentity`, `Remove<Auth><Tenant>Password`, `Send<Auth><Tenant>UserPasswordResetLink`). An account is one for the whole application and one party manages it: the tenant whose directory the person signs in through, otherwise the one tenant the person holds roles in, otherwise the application's own administrators. The generated management leaves what a tenant may do to the role file: each of these methods names a row of the tenant's list of people, whose facts a condition reads. `managedHere` says this tenant manages the account; `managedByAnotherDirectory` says the person signs in through another tenant's directory; `heldElsewhere`, `heldGlobally`, `heldHere` and `heldInEveryTenant` say where the person holds roles. The skeletons grant the account methods under `managedHere = true` and the reset link under `managedHere = true OR managedByAnotherDirectory = false`; another rule over the row is the application's to choose. A grant with no condition, or with one that reads the request alone, states no rule about the person and is a finding. The methods that give or take a role in the tenant and that invite to it are the tenant's own and are not held to this. `Remove<Auth><Tenant>User` takes a person out of the tenant in one call: every role of their own held there and their place in each of its groups. It warns before it runs. Where that was everything the person held, the account stays, holding nothing. A role the caller may not take away with `Remove<Auth><Tenant>Role` refuses it. An application with no tenant record, or whose programs generate no management, is skipped. |
 | `second-factor` | No auth package still carries `requireSecondFactor`. Whether everyone is asked for a second factor is a setting of the running application: an administrator changes it on the Sign-in page, the auth's sign-in settings table keeps it, and the session library reads it at every sign-in. An auth package whose `New` still gives `SetSignInPolicy` the function `requireSecondFactor`, alone or chained with `.Then`, asks everyone for the code whatever the setting says, so the check names the call and the function and says to remove both. The check rewrites nothing. |
 | `change-signal` | Every permission engine constructed outside tests (`access.New`) is handed a change signal: an `access.WithChangeSignal` option among the call's arguments, the skeletons' being `identity.PolicySignal(signals)`, the library's signal over the live service's `policy` kind. Without it a role, grant or membership written on one instance reaches the others at the engine's next heartbeat alone. A package constructing an engine without the option fails on its own line, naming each construction by file and line; a call forwarding its options (`opts...`) fails too, since the signal cannot be read there. Skipped when the application constructs no engine. |
 | `conditions-proven` | Every conditional grant in a role file the release hands to the permission engine (`pkg/auth/<auth>/roles.json`, the `<auth>.Roles()` an `access.WithDefaultRoles` call takes) is named by a test case calling the access package's test helper `accesstest.ProvesGrant(t, <auth>.Roles(), role, permission, resource, condition)` with literal coordinates. The generated authorization matrix runs a fake engine with unconditional grants and the deploy-time validation reads the grammar, so whether a condition does what its author meant on real rows is proven only by a case over seeded rows: a row the condition admits answers, a row it refuses is refused. The check reads the call; the helper parses the role file when the test runs and fails when the grant is gone or its condition reads differently, so the case and the file hold each other from both sides. A grant no case names fails the check on its own line; a call naming a grant the file does not carry, or one the check cannot read, is a finding too; a file with no conditional grant reads "0 conditional grants". Unconditional grants need no case: the generic test `test/integration/grants_test.go` parses the auths' role files and proves the engine serves every one of them. A case may still pin an unconditional grant its suite depends on, by an `accesstest.ProvesGrant` call with an empty condition: the helper fails when the file puts a condition on that grant or drops it, and the check takes the call while the file carries the grant with no condition, and reports it once the file does not. When the check fails under `impulse handoff`, the brief carries the pattern a case follows. |
-| `skipauth` | When an auth registers a directory method (azure, google, oidc), the simulated directory stays in development and tests: no application code reads `APP_USERNAME`, `APP_ROLES` or a registration's `APP_<REGISTRATION>_USERNAME` and `_ROLES` (only the session library's `skipAuth` build does), and no build description (Dockerfile, cloudbuild, Makefile) carries the tag, which would let a deployed build accept any name as a login. |
+| `skipauth` | When an auth registers a directory method (azure, google, oidc), the simulated directory stays in development and tests: no build description (Dockerfile, cloudbuild, Makefile) carries the session library's `skipAuth` tag, under which a provider's button opens the development sign-in page and the login route's address names who signs in, so a deployed build that carried it would accept any name as a login. |
 | `emulator-version` | The generator option, the process files' image tags, and the test harnesses name one Spanner emulator version; the process files and test harnesses that start the Firestore emulator (the Cloud SDK emulators image, `google-cloud-cli:<version>-emulators`, or the `db` package's `NewFirestoreContainer`, which takes the same version) name one version of it. The summary states both; an application whose process files and test harnesses name no Firestore emulator fails, since development cannot start without it: the data level refuses to start with neither `APP_FIRESTORE_DATABASE` nor `FIRESTORE_EMULATOR_HOST` set. |
 | `prettier-ignore` | Each browser app's `.prettierignore` excludes the generated TypeScript. Prettier reflowing generated files breaks generate idempotence. `--fix` adds the entry. |
 | `eslint-ignore` | Each browser app receiving generated TypeScript ignores it in its eslint flat config (`ignores: ['**/zz_gen_*.ts']`) or `.eslintignore`. Generated shapes trip stylistic rules, and the output is not the developer's to change. |
@@ -1027,9 +1030,19 @@ declaration where it sits: a browser application lies under the web workspace's 
 `go.mod`, the boundary that keeps Go's tools out of the installed packages, and `go:embed`
 refuses a file of another module. So the declaration stays in the browser application,
 where a designer changes a color without touching Go, and `brand` carries the name and
-the logo into the module. A brand no main hands to the maintenance page yet (the brand of
-a browser application `impulse add outlet` or `impulse add site` wrote) is named at
-the end of the run, with the line to add.
+the logo into the module. A brand no main hands to the maintenance page yet is added to
+the brands of the main that serves its browser application, under the path the
+application is served at (`maintenance.Brands{"/portal": brand.Portal()}` in the main of
+an outlet's site, `"/"` in a site's own main); where that main builds no such brands, or
+names another value under that path, the run ends naming the file, the path and what to
+add. A brand `pkg/brand` declared and no browser application declares any more, since its
+browser application is gone, is taken back: its accessor and its logo leave `pkg/brand`,
+and its element leaves the brands each site's main hands the maintenance page (only what
+the command wrote: a brand a person declared in a file of their own in the package, and
+any other value, stay as they are), and the run says each element it took out. `impulse
+add site`, and `impulse add outlet` under the generated router, write the brand of the
+browser application they add and hand it over themselves, and `impulse remove outlet`
+takes the removed one's back, so `brand` runs again only once a declaration changes.
 
 The palette's generator needs the workspace's packages installed. Where they are not,
 everything else is written, the palette file is said to be missing with what to do, the
@@ -1286,8 +1299,10 @@ Procfile as the skeleton registers its browser project. Nothing added to the con
 carried: pages, styles, a brand, build options and hand-written code added to the console
 are not in the new project; bring over what it should share. It starts out named for the
 application and the outlet: Harbor Portal, for a portal added to harbor. It carries the
-skeleton's brand declaration (`brand.json`), and the brief names giving the new application its own
-and running `impulse brand`.
+skeleton's brand declaration (`brand.json`); under the generated router the command writes
+that brand into `pkg/brand` and hands it to the maintenance page in the main
+(`maintenance.Brands`, under `/<name>`), and the brief names giving the new application its
+own and running `impulse brand`, which writes it again.
 A console that was alone at `/` moves when the second browser
 application arrives, since the generator refuses an application at `/` beside another (an
 installed application's scope is every URL under its start): it goes to `/console`, the
@@ -1299,12 +1314,18 @@ the agent the project's proxy and environments, which name the old prefix and th
 command follows the move through the application's own files and reports each by file and
 line: the App's served browser app is built under `/console` (`NewBrowserApp(..., "/console")`),
 and the console's auth is told its pages there (`LoginURL`, `MailLoginURL` and `DevicePage` of
-the auth's `Settings`, where the application builds them outside its tests). The brief hands
+the auth's `Settings`, where the application builds them outside its tests). In the tests'
+constructions of the auth's `Settings` the page a mailed link opens moves there too, with the
+test's own scheme and host (`MailLoginURL: "http://solo.test/login"` becomes
+`"http://solo.test/console/login"`), and so does a device page a machine outlet named
+(`DevicePage: "/device"` becomes `"/console/device"`); the tests' `LoginURL` stays, since the
+suites expect a refused sign-in to return to it. The brief hands
 the agent the hand-written Go (tests included), the README, the process files and the
 environment template that name `/api`, each line by file and number, to name `/console/api`
 where the line means the console's API. A path after a host's port (`http://127.0.0.1:8090/api`), a
-login page named outside the auth's settings or as a whole address, a `DevicePage` a test's
-settings name, and a test that asks for a page at the root are left as they are. For a
+login page named outside the auth's settings, or as a whole address outside the tests, a
+`LoginURL` a test's settings name, and a test that asks for a page at the root are left as
+they are. For a
 machine outlet (`--tokens
 <name>`) the program gains `WithRouterOutlet(name, prefix, Tokens("<module>/pkg/auth/<name>"))`,
 naming the auth whose Auth issues the outlet's tokens: the generated router composes the
@@ -1712,8 +1733,11 @@ Where the pages are taken out, the menu file's test (`app/app.menus.spec.ts`) lo
 test of a page the routes carry and no menu places, which expected them; a test of that
 name laid out otherwise is left, and the brief hands the agent taking it out. The migrate
 command's test is brought to a release that invites the new auth's first administrator
-where the test is as the command writes it: the cases that give the first
-auth a holder of the Super Administrator role give the new auth one too, and the test of
+where the test is as the command writes it: it names the new auth's first administrator
+as it names the first auth's (`t.Setenv(<auth>.AdministratorVariable, <auth>Address)`),
+with a case that proves a fresh invitation for it is refused while the environment has no
+mailbox, and the cases that give the first auth a holder of the Super Administrator role
+give the new auth one too; the test of
 a start whose directory gives every role says that a release stops for the new auth's
 first administrator and that `-reinvite-administrator` takes that auth's name alone.
 Checking its roles in the deploy, its development identities, and the stranger tests are
@@ -1947,12 +1971,15 @@ generated management reads the same authority the registration enforces), so the
 generated router mounts its routes and the login
 page, which renders from the methods route, offers it; and for a directory method the
 Procfile builds with the session library's `skipAuth` tag, which simulates the directory
-until the application is registered with it (every sign-in through the registration is
-`APP_<REGISTRATION>_USERNAME`, or `APP_USERNAME` when that is unset, with the roles of
-`APP_<REGISTRATION>_ROLES` or `APP_ROLES`; where a `go run` there carries a `-tags` of its
+until the application is registered with it (the registration's button opens the
+development sign-in page, where a developer picks a person or types a name, and ticks the
+roles the person holds where the directory gives them, and a script or a test names the
+person, and those roles, in the address, `<prefix>/user/<registration>/login?as=<person>`
+with `&roles=<role>,<role>`; where a `go run` there carries a `-tags` of its
 own without the tag, the command leaves the Procfile and the brief hands the agent adding
 it, since a second `-tags` would leave the go command with only the last), and the
-environment template gains the registration's variables.
+environment template gains the registration's variables, under a comment that says what
+the button does.
 
 A `google`, `azure` or `oidc` method is registered only where its client ID is set. The
 rule is the session library's, not the method file's: `Register<Registration>` hands the
@@ -2090,7 +2117,13 @@ account seeded under that login, on the login alone, since the declaration takes
 provider's names for the application's own. A seeded account has no password and has
 never signed in, so without the declaration an application whose tenants have
 directories links it only through the directory of the one tenant it belongs to, or
-with its own invitation, and a persona holds its roles in every tenant or in none. The method takes no `--slot`. Its settings are
+with its own invitation, and a persona may hold its roles in every tenant, in several or in none.
+The declaration also says the provider is no organization's directory: a tenant a
+persona founds, from a staff invitation or by sign-up, is made with no directory, as one
+founded with a password is, and an invitation for a tenant entered through its directory
+only is refused to a persona. A tenant has the persona provider as its directory where
+a seed writes the row or its administrator takes it on the tenant's Sign-in page.
+The method takes no `--slot`. Its settings are
 `APP_<AUTH>_<REGISTRATION>_ISSUER`, `_CLIENT_ID` and `_REDIRECT_URL`, and the
 session library registers nothing for the registration when the issuer is empty
 (`oidc.SignIn`, for a registration that declares seeded users), so the method is
@@ -2104,7 +2137,8 @@ differs. The generated router mounts the method's routes and the methods route o
 only where the handlers are non-nil (`generation.PersonaMethod("<registration>")`
 on the declaration). Beside the method file the command writes the cast,
 `pkg/auth/<auth>/cast.json` (the personas: `login`, `name`, `email`, `roles` from the
-auth's role file or the framework's `SuperAdministrator`), empty to fill in, and `cast.go`, which embeds it (`Cast()`) and seeds
+auth's role file or the framework's `SuperAdministrator`, and `tenantRoles`, a tenant's
+roles held in one tenant, keyed by the tenant's name), empty to fill in, and `cast.go`, which embeds it (`Cast()`) and seeds
 its accounts with their roles (`SeedCast`; `SeedCastFile` is the same seed over a cast file a suite hands it); the did lines say
 to set `Seeded` on the command in `pkg/deploy/deploy.go` to a function that calls
 `data.<Auth>().SeedCast(ctx, out)`, which the migrate command runs under `-seed`, once the data
@@ -2112,9 +2146,33 @@ level is open and before it invites a first administrator: the first administrat
 while nobody of the auth holds the Super Administrator role, so an environment whose
 cast gives a persona that role invites nobody and needs no mailbox, and one whose cast
 gives it to nobody invites and needs the address and the mailbox. A persona who holds no
-such role stops no invitation. A persona seeded earlier is given the roles its entry names
+such role stops no invitation. A persona's roles in one tenant (`tenantRoles`) are given in
+the tenant found by its name among the auth's tenant names, the application's tenant roster,
+which the data level sets (`SetTenantNames`): a name no tenant has stops the migrate with
+a sentence naming the persona and the tenant (the persona member holds roles in "Nroth", but
+no tenant is named "Nroth"), as a name two tenants have does. A tenant's name is the field
+its record marks `@tenantName`, so the tenants of a record that marks none have no name a
+cast finds them by. The tenants are the environment's own data: one that every test
+environment is to hold is written by the development seed (`schema/devseed`), which the
+migrate applies under the same `-seed` before it seeds the cast, and one somebody made by
+hand in one environment is not in the next, whose migrate stops at the persona that names
+it. A `cast.go` written before
+`tenantRoles` hands its seed no tenant names, and the seed refuses a cast that names a tenant
+until `SeedCastFile` sets `Tenants: a.handlers.API().TenantNames()` on its
+`identity.CastSeed`. A persona seeded earlier is given the roles its entry names
 that it does not hold, each said on a line of the migrate command's output, and nothing is
-taken: a role that left the cast stays on the account.
+taken: a role that left the cast stays on the account. The did lines also say to set
+`AfterLogins` on the bootstrap in `cmd/bootstrap/main.go` to a function that calls the same
+seed, so a development run holds the cast's accounts and the Persona button's page lists
+them; the command edits neither file, since the cast starts empty and the seed refuses an
+empty cast. Where the application has the migrate
+command's test (`cmd/deployment/migrate/main_test.go`), the hand-off names its `-seed` case,
+which the seed changes and the command does not edit, since what it must expect depends on
+the cast: where the cast gives a persona the Super Administrator role, the run ends 0 (unless
+another auth still invites its first administrator) with the seed's lines, one for each role
+given, and then the line the test's case for a database where somebody already holds the
+role expects, in place of the refusal for want of a mailbox; where the cast gives the role to
+nobody, the case stands.
 `impulse check` refuses a function that seeds a cast after it invites that cast's auth
 (`first-administrator`). The `persona-cast` check holds the cast to its shape and its roles to
 the role file. Under `skipAuth` the provider is simulated like a directory.
@@ -2127,7 +2185,8 @@ that owns the OAuth client). `_GROUP_LOOKUP` is how far the lookup reaches: `dir
 default when unset) reads the groups the person is a direct member of; `nested` climbs
 from those to the groups they are in. A group whose member list the person may not view is
 left out, which is not an error. Under `skipAuth` the lookup is simulated: every sign-in
-is in the groups the roles variable names.
+is in the groups of the roles ticked on the development sign-in page, or named in the
+address.
 
 ```sh
 impulse add method members azure directory --authority application --agent
@@ -2146,7 +2205,9 @@ impulse add method staff azure entra --shape open-sign-up
 `add site <name>` adds a site: a stand-alone application on a host of its own under
 `apps/<name>/`, with its own main package, handlers, router, resources (empty to start),
 authorization suite, and browser workspace, rendered from the skeleton (its brand
-declaration the skeleton's, `brand.json`, and the brief names giving a brand of its own);
+declaration the skeleton's, `brand.json`, which the command writes into `pkg/brand` and
+hands to the maintenance page in the site's own main, under `/`, and the brief names giving
+a brand of its own and running `impulse brand`);
 nothing added to the first site is carried: pages, styles, a brand, build options and
 hand-written Go added to the first are not in the new one; bring over what it should share.
 Its browser application starts out named for the application and the site: Harbor Portal,
@@ -2174,7 +2235,10 @@ site moves under `apps/<existing>/` and every import of its packages follows, it
 `cmd/generate/<existing>generator`, the site level's bundle variable becomes `APP_DIST` (set
 per site process, inline in the Procfile, as `PORT` is), the deployment's collection
 becomes the union of the sites' router collections (`access.UnionCollection`, which
-refuses sites that declare a shared resource differently), the retirement of a secret
+refuses sites that declare a shared resource differently), and the role test and the
+served suite's harness read that union too (`config.Collection()`, its error failing the
+test), so a role file is validated in the tests as it is at start; a test that reads the
+existing site's collection otherwise is left, and the change says what to change. The retirement of a secret
 version reads every resources package the command adds (their `SecretHolders()` join the
 `SecretHolders` of `pkg/deploy`'s `Command`), and a shared generator is laid in over an empty
 `pkg/sharedresources`. The Procfile's serve and browser processes become the existing
@@ -2365,7 +2429,9 @@ generator program loses `WithRouterOutlet` (with the comment lines that introduc
 for a session outlet, the `GenerateTypescript` target for the outlet; the outlet's browser
 project is deleted and taken out of `angular.json`, the package scripts (`start:<name>`,
 `build:<name>`, `lint:<name>`, `test:<name>`, and its part of `build`, `lint`, and `test`),
-and the Procfile; and
+and the Procfile; the project's brand leaves the server as `impulse brand` takes back a
+brand whose browser application is gone (its accessor and logo leave `pkg/brand`, and the
+main no longer hands it to the maintenance page); and
 an `@outlet` list that names the outlet beside others drops it, so those structs keep
 their other outlets. A struct on the outlet alone keeps its annotation, which fails
 generation, because whether it moves to the default outlet (the console's people reach it

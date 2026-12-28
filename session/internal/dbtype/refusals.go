@@ -45,6 +45,14 @@ const (
 	// EmailInUseMessage is said of an email address another account uses.
 	EmailInUseMessage = "Another account already uses this email address. Use another address."
 
+	// UsernameHeldAsEmailMessage is said of a username that is an email address another
+	// account holds, confirmed or not.
+	UsernameHeldAsEmailMessage = "Another account already uses this as its email address. Choose another username."
+
+	// EmailHeldAsUsernameMessage is said of an email address that is another account's
+	// username.
+	EmailHeldAsUsernameMessage = "Another account already has this as its username. Use another address."
+
 	// UsernameIsEmailMessage is said of a rename on a store whose usernames are the
 	// accounts' email addresses.
 	UsernameIsEmailMessage = "Here the username is the account's email address. It changes when the person verifies a new address, never by hand."

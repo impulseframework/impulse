@@ -1,6 +1,9 @@
 package handoff
 
 import (
+	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -74,7 +77,7 @@ func TestBriefWrite(t *testing.T) {
 				"3. Do not edit the generator program(s): `cmd/generate/main.go`. Do not add or remove generator options; the option set was recorded and is compared when you finish.\n" +
 				"4. Do not edit the lint configuration: `.golangci.yml`, `web/eslint.config.js`. Fix the findings in the code.\n" +
 				stagedRule + rulesTail +
-				"\n## Done when\n\n`impulse check` reports no FAIL, and its options line still reads:\n\n    flat layout, 1 site(s); tenanted (record Tenant); no outlets\n",
+				"\n## Done when\n\n`impulse check` reports no FAIL, and `impulse check --only options` still prints:\n\n    PASS  options  flat layout, 1 site(s); tenanted (record Tenant); no outlets\n",
 		},
 		{
 			name: "a transition with meaning and a reference, options failing",
@@ -149,7 +152,7 @@ func TestBriefWrite(t *testing.T) {
 				"3. Do not edit the generator program(s): `cmd/generate/main.go`, beyond an edit this brief lists as yours in one of them. Do not add or remove generator options; the option set was recorded and is compared when you finish.\n" +
 				"4. Do not edit the lint configuration: `.golangci.yml`, `web/eslint.config.js`. Fix the findings in the code.\n" +
 				stagedRule + rulesTail +
-				"\n## Done when\n\n`impulse check` reports no FAIL, and its options line still reads:\n\n    flat layout, 1 site(s); tenanted (record Tenant); no outlets\n",
+				"\n## Done when\n\n`impulse check` reports no FAIL, and `impulse check --only options` still prints:\n\n    PASS  options  flat layout, 1 site(s); tenanted (record Tenant); no outlets\n",
 		},
 		{
 			name: "the command committed its change: rule 5 has the agent commit its own, and Done when says so",
@@ -174,7 +177,7 @@ func TestBriefWrite(t *testing.T) {
 				"3. Do not edit the generator program(s): `cmd/generate/main.go`. Do not add or remove generator options; the option set was recorded and is compared when you finish.\n" +
 				"4. Do not edit the lint configuration: `.golangci.yml`, `web/eslint.config.js`. Fix the findings in the code.\n" +
 				committedRule + rulesTail +
-				"\n## Done when\n\n`impulse check` reports no FAIL, and its options line still reads:\n\n    flat layout, 1 site(s); tenanted (record Tenant); no outlets\n" +
+				"\n## Done when\n\n`impulse check` reports no FAIL, and `impulse check --only options` still prints:\n\n    PASS  options  flat layout, 1 site(s); tenanted (record Tenant); no outlets\n" +
 				"\nThen your work is in a commit of its own, as rule 5 says.\n",
 		},
 		{
@@ -227,6 +230,77 @@ func TestBriefWrite(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestBriefReferenceOfOneSite holds the Reference section to the layout of the two trees:
+// an application in the sites layout handed a reference of one site is told where that
+// reference's site packages sit here; one handed a reference in its own layout, or a
+// flat application handed one of one site, is told nothing of it.
+func TestBriefReferenceOfOneSite(t *testing.T) {
+	t.Parallel()
+
+	const oneSite = " It is an application of one site: a site's own packages and browser workspace sit at its root, where this application's sit under `apps/<site>/`."
+	flat := map[string]string{"cmd/generate/main.go": generatorProgram("pkg/resources", "app")}
+	sites := map[string]string{
+		"cmd/generate/consolegenerator/main.go": generatorProgram("apps/console/pkg/resources", "apps/console/app"),
+		"cmd/generate/portalgenerator/main.go":  generatorProgram("apps/portal/pkg/resources", "apps/portal/app"),
+	}
+	tests := []struct {
+		name           string
+		app, reference map[string]string
+		want           bool
+	}{
+		{name: "an application in the sites layout handed a reference of one site", app: sites, reference: flat, want: true},
+		{name: "an application in the sites layout handed a reference in the sites layout", app: sites, reference: sites},
+		{name: "a flat application handed a reference of one site", app: flat, reference: flat},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			reference := tree(t, tt.reference)
+			brief := Brief{App: tree(t, tt.app), Reference: reference.Root}
+			got := brief.String()
+			section := "## Reference\n\nThe application at `" + reference.Root + "` has these options wired and its check clean. Read it for the shape of the wiring. Do not copy its resources, names, or data into this application."
+			if !strings.Contains(got, section) {
+				t.Fatalf("String() lacks the Reference section:\n%s", got)
+			}
+			if strings.Contains(got, section+oneSite) != tt.want {
+				t.Errorf("String() says the reference is of one site = %t, want %t:\n%s", !tt.want, tt.want, got)
+			}
+		})
+	}
+}
+
+// generatorProgram is a generator program declaring the resource package and the
+// handlers' directory, which place the site it generates.
+func generatorProgram(resources, handlers string) string {
+	return "package main\n\nimport (\n\t\"context\"\n\n\t\"github.com/impulseframework/impulse/generation\"\n)\n\nfunc main() {\n\t_, _ = generation.NewResourceGenerator(context.Background(), \"" + resources + "\", nil, generation.GenerateHandlers(\"" + handlers + "\"))\n}\n"
+}
+
+// tree writes the files, with a go.mod, into a directory of their own and discovers the
+// application there.
+func tree(t *testing.T, files map[string]string) *app.App {
+	t.Helper()
+
+	root := t.TempDir()
+	files = maps.Clone(files)
+	files["go.mod"] = "module example.com/acme/beacon\n\ngo 1.26\n"
+	for rel, content := range files {
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := app.Discover(root)
+	if err != nil {
+		t.Fatalf("app.Discover() error = %v", err)
+	}
+
+	return a
 }
 
 // TestBriefMeanings pins where a failing check's own meaning lands: under "What it

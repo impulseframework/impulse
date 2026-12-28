@@ -451,11 +451,14 @@ var (
 	// sessioninfo.RefusedIdentityRejected.
 	ErrAddressHeldByAnother = errors.New(
 		"signin: the address the method vouches for is held, confirmed, by another user than the one the sign-in reached, who holds no confirmed address")
-	// ErrEmailHeld is the cause when an account rule provisioned a new user for an
-	// identity whose verified address another user already holds verified: that user
-	// is the person, and the standard rule matches the person by the address before
-	// it provisions, so the sign-in is refused rather than a second user made for one
-	// person. The code is sessioninfo.RefusedIdentityRejected.
+	// ErrEmailHeld is the cause when an account rule provisioned a new user for a
+	// sign-in whose known address belongs to another user: the identity's verified
+	// address, which that user holds verified or, where no user holds it, has as their
+	// username, or the invited address whose mailed code the sign-in entered, which
+	// that user holds, confirmed or not, or has as their username. That user is the
+	// person, and the standard rule matches the person by the name or the address
+	// before it provisions, so the sign-in is refused rather than a second user made
+	// for one person. The code is sessioninfo.RefusedIdentityRejected.
 	ErrEmailHeld = errors.New("signin: the identity's verified email address belongs to another user")
 	// ErrEmailHeldUnconfirmed is the cause when an account rule provisioned a new user
 	// for an identity whose verified address a user holds unconfirmed. That user may be
@@ -468,6 +471,13 @@ var (
 	// sessioninfo.RefusedAddressHeldNoPassword where the holder has no password to sign
 	// in with.
 	ErrEmailHeldUnconfirmed = errors.New("signin: the identity's verified email address is held, unconfirmed, by a user")
+	// ErrUsernameHeldAsEmail is the cause when an account rule provisioned a new user
+	// whose username is an email address another user holds, confirmed or not, for a
+	// sign-in whose method does not vouch for that address. An address belongs to one
+	// account, the one that holds it or the one whose username it is, so the store would
+	// refuse the user, and the sign-in is refused before anything is written. The code
+	// is sessioninfo.RefusedIdentityRejected.
+	ErrUsernameHeldAsEmail = errors.New("signin: the new user's username is an email address another user holds")
 	// ErrGuestAccount is the cause when the standard rule refused a guest of the
 	// directory (Identity.Guest). The code is sessioninfo.RefusedGuestAccount.
 	ErrGuestAccount = errors.New("signin: the identity is a guest of its directory, not a member")

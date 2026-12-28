@@ -100,6 +100,61 @@ func TestManager_RenameUser(t *testing.T) {
 			},
 		},
 		{
+			name:     "a name that is an address another user holds, confirmed, in any case of its ASCII letters, is a conflict in the address's own sentence",
+			username: "Erin@Example.com",
+			prepare: func(store *fakeStore) {
+				store.emails = map[string]impulse.UUID{"erin@example.com": otherUser}
+			},
+			wantErr: heldAsAddress,
+		},
+		{
+			name:     "a name that is an address another user holds and nobody has confirmed is the same conflict",
+			username: "erin@example.com",
+			prepare: func(store *fakeStore) {
+				store.unconfirmed = map[string]impulse.UUID{"erin@example.com": otherUser}
+			},
+			wantErr: heldAsAddress,
+		},
+		{
+			name:     "a name that is the address the person holds is theirs to take",
+			username: "dana@example.com",
+			prepare: func(store *fakeStore) {
+				store.unconfirmed = map[string]impulse.UUID{"dana@example.com": userID}
+			},
+			wantWrites: []string{"update user " + userID.String() + " username=dana@example.com"},
+		},
+		{
+			name:     "a name that is an address nobody holds is free",
+			username: "dana@example.com",
+			prepare: func(store *fakeStore) {
+				store.emails = map[string]impulse.UUID{"erin@example.com": otherUser}
+			},
+			wantWrites: []string{"update user " + userID.String() + " username=dana@example.com"},
+		},
+		{
+			name:     "the person's own name in another case is not asked, though another user holds it as an address: a pair stored before the rule",
+			username: "Dana@Example.com",
+			prepare: func(store *fakeStore) {
+				store.usernames[userID] = "dana@example.com"
+				store.unconfirmed = map[string]impulse.UUID{"dana@example.com": otherUser}
+			},
+			wantWrites: []string{"update user " + userID.String() + " username=Dana@Example.com"},
+		},
+		{
+			name:       "a name with no @ in it is no address, and no address is read for it",
+			username:   "dana.r",
+			failOn:     "UserByEmail",
+			wantWrites: []string{"update user " + userID.String() + " username=dana.r"},
+		},
+		{
+			name:     "a read of the address that fails fails the call",
+			username: "dana@example.com",
+			failOn:   "UserByEmail",
+			wantErr: func(err error) bool {
+				return errors.Is(err, errStore)
+			},
+		},
+		{
 			name:     "a blank name is refused",
 			username: "  ",
 			wantErr:  httpio.HasBadRequest,
@@ -164,6 +219,12 @@ func TestManager_RenameUser(t *testing.T) {
 			t.Errorf("RenameUser() error = %v, want not found", err)
 		}
 	})
+}
+
+// heldAsAddress is a check of an error: the Conflict of a new name that is an address
+// another account holds, in the sentence the session library's own rename says.
+func heldAsAddress(err error) bool {
+	return httpio.HasConflict(err) && httpio.Message(err) == "Another account already uses this as its email address. Choose another username."
 }
 
 // refusedInWords is a check of an error: a Bad Request that says words to the person.

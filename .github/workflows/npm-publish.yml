@@ -29,6 +29,9 @@ jobs:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
       # The bun that wrote web/bun.lock.
       BUN_VERSION: 1.4.4
+      # The npm that carries trusted publishing: 12.2.3, npm's latest when v0.7.2 was published
+      # with npm@latest. Moved by hand, with the release it was proven on.
+      NPM_VERSION: 12.2.3
     steps:
       - name: Resolve the version from the tag
         id: release
@@ -52,7 +55,7 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
 
       # Trusted publishing needs the npm that ships it, which is newer than the one Node carries.
-      - run: npm install -g npm@latest
+      - run: npm install -g "npm@${NPM_VERSION}" && npm --version
       - run: bun install --frozen-lockfile
         working-directory: web
       - run: bun run build

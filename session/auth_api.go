@@ -148,7 +148,9 @@ func (p *AuthAPI[S, U, Tx]) Logout(ctx context.Context) error {
 // write when an administrator requires a new password of a person. req.Email, when given,
 // is written unverified and reserves the address; one another user holds is a
 // Conflict. req.Name, when given, is the person's name, kept without the space around
-// it; one too long to keep is a BadRequest.
+// it; one too long to keep is a BadRequest. A username that is an address another user
+// holds, and an address that is another user's username, are a Conflict too, each in a
+// sentence that names the field (see the README's "Users and their email address").
 func (p *AuthAPI[S, U, Tx]) CreateSessionUser(ctx context.Context, req *CreateUserRequest, customData ...*U) (impulse.UUID, error) {
 	ctx, span := tracer.Start(ctx)
 	defer span.End()
@@ -223,7 +225,8 @@ func (p *AuthAPI[S, U, Tx]) UserByUsername(ctx context.Context, username string)
 }
 
 // ChangeSessionUserUsername changes a user's username, and atomically the username
-// on its live sessions.
+// on its live sessions. A username another user has, and one that is an address
+// another user holds, are a Conflict, each in its own sentence.
 func (p *AuthAPI[S, U, Tx]) ChangeSessionUserUsername(ctx context.Context, userID impulse.UUID, username string) error {
 	a := p.auth
 	// The old name is read for the record of the change.

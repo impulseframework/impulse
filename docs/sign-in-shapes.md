@@ -886,10 +886,10 @@ impulse new ./fleet --module example.com/fleet --auth staff --shape directory-ro
   to answer. It is written as the development value of the setting
   `APP_<AUTH>_<METHOD>_ISSUER`, and each deployment names its own.
 
-A development run of such an application signs a person in through a simulated
-directory: the person the setting `APP_USERNAME` names, with the roles the setting
-`APP_ROLES` names, both in the environment template. The development logins hold no
-password account.
+In a development build of such an application the directory's button opens the
+development sign-in page: pick a person or type a name, and tick the roles they hold,
+all of them ticked the first time. A script or a test names the person and the roles in
+the address instead. The development logins hold no password account.
 
 An application that already has a first auth gets this shape as an auth of its own, on
 an outlet of its own. The first auth stays beside it, with its password method, on the
@@ -1074,9 +1074,9 @@ sign-up in an application that holds a person to one tenant, by a person who is 
 through an organization's directory, that directory becomes the tenant's own, in the same
 step. A person whose organization's directory is already another tenant's makes no second
 tenant: they are refused, and told to ask that tenant's administrator for an invitation.
-A person who is signed in with a password makes a tenant with no directory, and an
-administrator of the tenant can set one later, as
-[A tenant's directory](#a-tenants-directory) describes.
+A person who is signed in with a password, or through the persona sign-in of the test
+environments, makes a tenant with no directory, and an administrator of the tenant can
+set one later, as [A tenant's directory](#a-tenants-directory) describes.
 
 In an application whose tenants have no directories, the person makes the tenant however
 they signed in, and nothing is taken from the sign-in.
@@ -1145,6 +1145,16 @@ directory with no statement.
 The directory is a Google Workspace, a Microsoft Entra tenant, or an organization's
 identity provider that the application registers with the `oidc` method. A personal
 account belongs to no organization, so it is never a tenant's directory.
+
+The persona sign-in of the test environments is no organization's directory either. Its
+registration declares seeded users (`oidc.Config.SeededUsers`): the provider is one the
+deployment runs for the accounts it seeds. So a tenant made by a person who signed in
+through it, from a staff invitation or by sign-up, is made with no directory, as one made
+with a password is, and an invitation for a tenant that is directory only is refused to
+such a sign-in, as to a password. A tenant has the persona provider as its directory on
+purpose: where a seed writes the row, or where an administrator of the tenant, signed in
+through it, takes it on the tenant's Sign-in page. Any registration that declares seeded
+users is treated the same way, under whatever name.
 
 ### What a tenant's administrator sets
 
@@ -1569,8 +1579,8 @@ impulse new ./depot --module example.com/depot --auth staff --shape tenant-owned
   [Which sign-in methods each shape can use](#which-sign-in-methods-each-shape-can-use)
   describes.
 - The command also registers the persona method, the sign-in of the test environments,
-  and writes a cast of one persona, `admin`. A development run signs its administrator in
-  as that persona. The development logins hold no password account.
+  and writes a cast of one persona, `admin`. In a development build the Persona button's
+  page lists `admin`; one click signs in. The development logins hold no password account.
 
 `impulse add tenancy --shape tenant-owned-users-by-directory` gives an application that
 has no tenants yet the same shape. On an auth with neither a Google nor a Microsoft

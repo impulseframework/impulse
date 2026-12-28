@@ -53,6 +53,10 @@ const (
 	demoSeedSource   = "file://../../schema/devseed"
 	devSeedSource    = demoSeedSource
 	usersPath        = "../../cmd/bootstrap/users.json"
+	// castPath is the persona sign-in's cast, which the bootstrap seeds after the file's
+	// accounts (crew.Auth.SeedCast) and the suites seed where no auth is open
+	// (seedCastPersonas).
+	castPath = "../../pkg/auth/crew/cast.json"
 
 	// The browser outlets' API prefixes: each sits under its application's mount path.
 	consoleAPI = "/console/api"
@@ -71,11 +75,14 @@ const (
 	// outlet.
 	droidsAPIKey = "integration-droids-key"
 
-	// Every persona's password.
+	// The password of the crew who keep one (the bootstrap's file gives it to seven of
+	// them; README, "The personas"), which a suite also gives an account it makes to sign
+	// in with, and a first password it chooses.
 	personaPassword = "follow-the-lodestar-home"
 
 	// The portal's client: a member of the members auth who signs in through the
-	// simulated directory; its roles are the groups the directory names (APP_ROLES).
+	// simulated directory; its roles are the groups the directory names, which the
+	// sign-in's address gives under the simulated directory.
 	clientUser = "client"
 	// The console's Google sign-in: a crew member the fleet's directory admits who is on
 	// no manifest, so the password personas and the directory's people stay apart; the
@@ -208,7 +215,7 @@ func newTestSecretKeys(versions ...byte) *resource.SecretKeys {
 	return keys
 }
 
-// testCookieKey signs session cookies in the suites; any 32 bytes will do.
+// testCookieKey encrypts and authenticates session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="
 
 // grants is a static permission table: the set of resources granted for each permission.
@@ -789,10 +796,12 @@ func doRequestRecordedWithHeaders(t *testing.T, h http.Handler, user accesstypes
 // the username the suite named and, for a persona of the cast, the id of its account,
 // which the permission checks, the row conditions' subject and the columns that record
 // who take. An account a test made is carried the same way once the test has said whose
-// it is (knownAs). Any other name is a person with no account, named by the username
-// alone. The session records no sign-in event unless the test has said how the person
-// signed in (signedInThrough): a route that reads the way the session came in (the
-// create-your-sector route's sign-up check) is then answered for that way.
+// it is (knownAs), and before the cast's: a world that holds no cast account leaves its
+// names free for the people its test makes. Any other name is a person with no account,
+// named by the username alone. The session records no sign-in event unless the test has
+// said how the person signed in (signedInThrough): a route that reads the way the
+// session came in (the create-your-sector route's sign-up check) is then answered for
+// that way.
 func sessionContext(t *testing.T, user accesstypes.User) context.Context {
 	t.Helper()
 
@@ -804,9 +813,9 @@ func sessionContext(t *testing.T, user accesstypes.User) context.Context {
 		}
 	}
 	data := &sessioninfo.SessionData{SessionInfo: &sessioninfo.SessionInfo{ID: sessionID, Username: string(user)}}
-	if id, ok := accountID(user); ok {
+	if id, ok := madeAccountID(t, user); ok {
 		data.UserID = impulse.NullUUIDFromUUID(id)
-	} else if id, ok := madeAccountID(t, user); ok {
+	} else if id, ok := accountID(user); ok {
 		data.UserID = impulse.NullUUIDFromUUID(id)
 	}
 	if event, ok := signedInEvent(t, user); ok {
@@ -1211,15 +1220,20 @@ func newServedAt(ctx context.Context, t *testing.T, version string) *served {
 }
 
 // servedOptions are what a suite varies about the served stack: the release it reports
-// (newServedAt), and the persona provider the crew auth is configured with, nil for none,
-// as every environment but the test environments is.
+// (newServedAt), and the persona provider the crew auth is configured with, nil for the
+// suites' own (testPersona). Every stack registers the persona sign-in and seeds its
+// cast, as development does, so a person with no password signs in through it
+// (browser.signIn).
 type servedOptions struct {
 	version string
 	persona *auth.Persona
-	// namesTenants hands the crew auth the stack's roster as what names a sector, as
-	// production's data level does, for a suite that reads the sector's name in a
-	// message the auth mails.
-	namesTenants bool
+	// noPersona configures no persona provider, as every environment but development and
+	// the test environments is, for the suite that proves the method is then neither
+	// offered nor mounted.
+	noPersona bool
+	// castUnseeded leaves the persona sign-in's cast unseeded, for the suites that prove
+	// the seed itself (crew.Auth.SeedCast).
+	castUnseeded bool
 	// crewMailThrough answers the sender the crew auth mails through, given the
 	// stack's recorder, for a suite that holds a message on its way to the mailbox; nil
 	// sends straight to the recorder.
@@ -1312,7 +1326,7 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 			GroupPrefix:  "crew-",
 		},
 		SignUpRedirectURL:  "http://" + server.Listener.Addr().String() + consoleAPI + "/user/" + crew.SignUpRegistration + "/callback",
-		Persona:            personaSettings(opts.persona, "http://"+server.Listener.Addr().String()+consoleAPI+"/user/"+crew.PersonaRegistration+"/callback"),
+		Persona:            opts.personaSettings("http://" + server.Listener.Addr().String() + consoleAPI + "/user/" + crew.PersonaRegistration + "/callback"),
 		Signals:            fake,
 		TenantDeclarations: app.NewSectorDeclarationReader(),
 		TenantDirectories:  app.NewSectorDirectoryReader(),
@@ -1327,9 +1341,10 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 			t.Errorf("crew.Auth.Close() error = %v", err)
 		}
 	})
-	if opts.namesTenants {
-		crewAuth.Session().SetTenantNames(roster)
-	}
+	// The roster names the sectors to the crew auth, as the data level sets it: in the
+	// messages it mails and for the cast's seed, which finds by its name each sector a
+	// persona holds roles in.
+	crewAuth.Session().SetTenantNames(roster)
 
 	membersAuth, err := members.New(ctx, db.Client, &members.Settings{
 		CookieKey:      testCookieKey,
@@ -1358,8 +1373,10 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 	})
 
 	// The cast's accounts, each under its fixed id as the bootstrap creates them: the
-	// personas with their passwords, the members and the droid service account without
-	// one. The roles are held by those ids (provisionDemoAccess).
+	// personas with their passwords where the file gives one, and the others, the members
+	// and the droid service account without one. The roles are held by those ids
+	// (provisionDemoAccess). The persona sign-in's cast follows them, as the bootstrap
+	// seeds it.
 	identities, err := loadIdentities()
 	if err != nil {
 		t.Fatal(err)
@@ -1367,8 +1384,7 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 	crewAPI := crewAuth.Session().API()
 	for i := range identities.Users {
 		user := &identities.Users[i]
-		password := user.Password
-		if _, err := crewAPI.CreateSessionUser(ctx, &session.CreateUserRequest{ID: impulse.NullUUIDFromUUID(user.ID), Username: string(user.User), Password: &password}); err != nil {
+		if _, err := crewAPI.CreateSessionUser(ctx, &session.CreateUserRequest{ID: impulse.NullUUIDFromUUID(user.ID), Username: string(user.User), Password: user.accountPassword()}); err != nil {
 			t.Fatalf("CreateSessionUser(%s) error = %v", user.User, err)
 		}
 	}
@@ -1384,6 +1400,11 @@ func newServedWith(ctx context.Context, t *testing.T, opts servedOptions) *serve
 	}
 	if err := provisionDemoAccess(ctx, crewAuth.Access(), membersAuth.Access()); err != nil {
 		t.Fatal(err)
+	}
+	if !opts.castUnseeded {
+		if _, err := crewAuth.SeedCast(ctx, io.Discard); err != nil {
+			t.Fatalf("crew.Auth.SeedCast() error = %v", err)
+		}
 	}
 	if err := seedDemoGroupPasses(ctx, db); err != nil {
 		t.Fatal(err)
@@ -1457,11 +1478,21 @@ func (s *served) seedCrewAccount(ctx context.Context, t *testing.T, username str
 	return id
 }
 
-// personaSettings is the crew auth's persona settings for the stack: none when no
-// provider is configured, else the provider with the stack's own callback.
-func personaSettings(p *auth.Persona, callback string) auth.Persona {
-	if p == nil {
+// testPersona is the persona provider a served stack is configured with where the suite
+// names none: under the skipAuth build the provider is simulated, so nothing reads the
+// issuer or the client.
+var testPersona = auth.Persona{Issuer: "https://persona.example.com", ClientID: "lodestar-test"}
+
+// personaSettings is the crew auth's persona settings for the stack: none where the
+// suite asks for no provider (noPersona), else the suite's provider, or the suites' own
+// (testPersona), with the stack's own callback.
+func (o *servedOptions) personaSettings(callback string) auth.Persona {
+	if o.noPersona {
 		return auth.Persona{}
+	}
+	p := &testPersona
+	if o.persona != nil {
+		p = o.persona
 	}
 
 	return auth.Persona{Issuer: p.Issuer, ClientID: p.ClientID, RedirectURL: callback}
@@ -1499,10 +1530,45 @@ func newBrowser(t *testing.T, s *served, prefix string) *browser {
 	return &browser{Browser: outlet.NewBrowser(t), t: t, prefix: prefix, served: s}
 }
 
-// signIn signs a persona in on the browser's outlet with the password the personas share,
-// as a person does (sessiontest.Browser.SignInWithPassword).
+// signIn signs a persona of the cast in on the browser's outlet the way that persona
+// signs in: with the password where the bootstrap's file gives one, as a person does
+// (sessiontest.Browser.SignInWithPassword), and otherwise through the persona sign-in
+// (signInAsPersona), as a developer's click on its button does.
 func (b *browser) signIn(ctx context.Context, user string) {
-	b.SignInWithPassword(ctx, user, personaPassword)
+	b.t.Helper()
+
+	identities, err := loadIdentities()
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if identities.keepsPassword(user) {
+		b.SignInWithPassword(ctx, user, personaPassword)
+
+		return
+	}
+	b.signInAsPersona(ctx, user)
+}
+
+// signInAsPersona signs the browser in on the console as a persona through the simulated
+// persona provider: the login route, the persona named in its address, sends the browser
+// to the callback, which signs that persona in. The provider attests to the person's
+// second factor, so no sign-in code follows, and the account it signs in to was made
+// before (by the cast's seed, or from the bootstrap's file with no password), so the
+// sign-in does not wait for a code that confirms an address either: the provider's word
+// confirms none, and the persona signs in holding the address the account holds,
+// unconfirmed, or none.
+func (b *browser) signInAsPersona(ctx context.Context, login string) {
+	b.t.Helper()
+
+	if status, body := b.Do(ctx, http.MethodGet, b.prefix+"/user/session", nil); status != http.StatusOK {
+		b.t.Fatalf("GET session before %s's login: status %d: %s", login, status, body)
+	}
+	if status, location := b.DirectoryRoundTrip(ctx, crew.PersonaRegistration, login, consolePage); status != http.StatusFound || location != consolePage {
+		b.t.Fatalf("%s's persona login: status %d to %q, want %d to %q", login, status, location, http.StatusFound, consolePage)
+	}
+	if sess := b.session(ctx); sess["authenticated"] != true || sess["username"] != login {
+		b.t.Fatalf("the session after %s's persona login = %v, want authenticated as the persona", login, sess)
+	}
 }
 
 // session reads the session route as this browser.

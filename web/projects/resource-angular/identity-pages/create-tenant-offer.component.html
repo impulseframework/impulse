@@ -5,7 +5,9 @@
       <mat-card-subtitle>Create yours and you become its administrator.</mat-card-subtitle>
     </mat-card-header>
     <mat-card-actions>
-      <button mat-flat-button type="button" (click)="create()">Create your {{ word() }}</button>
+      <button mat-flat-button type="button" disabledInteractive [disabled]="opening()" (click)="create()">
+        Create your {{ word() }}
+      </button>
     </mat-card-actions>
   </mat-card>
 }

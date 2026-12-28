@@ -65,6 +65,10 @@ func TestSiteDistBySyntax(t *testing.T) {
 func TestSitePromotionHandsNothingForTheComments(t *testing.T) {
 	t.Parallel()
 
+	// The suite's line claims nothing of the harness it did not read, credits the reference
+	// with serving both of its sites, and names what to prove in the words of the outlets.
+	const suiteSkipped = "test/integration: serve the portal site in the integration suite, over the same database as the sites it serves, as the reference's harness serves both of its sites, and prove that a session started on one site is accepted on the other only where both sites' outlets name the same auth"
+
 	a := newBase(t, "staff")
 	ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
 	if err != nil {
@@ -73,7 +77,7 @@ func TestSitePromotionHandsNothingForTheComments(t *testing.T) {
 	if len(ch.Handed) != 0 || len(ch.Left) != 0 {
 		t.Errorf("Handed = %+v, Left = %q, want none", ch.Handed, ch.Left)
 	}
-	if len(ch.Skipped) != 2 || !strings.HasPrefix(ch.Skipped[0], "test/integration serves the console site only") || !strings.HasPrefix(ch.Skipped[1], "deployment configuration outside the repository") {
+	if len(ch.Skipped) != 2 || ch.Skipped[0] != suiteSkipped || !strings.HasPrefix(ch.Skipped[1], "deployment configuration outside the repository") {
 		t.Errorf("Skipped = %q, want the two lines the promotion lists on such an application", ch.Skipped)
 	}
 	if got := read(t, a, "pkg/config/site.go"); strings.Contains(got, "ConsoleDist") || strings.Contains(got, "consoleDist") || !strings.Contains(got, "// Dist returns the directory the default outlet's built Angular bundle is served from.\n") {
@@ -103,4 +107,72 @@ func TestUnionPastAComment(t *testing.T) {
 			t.Errorf("pkg/config/data.go lacks %q:\n%s", want, got)
 		}
 	}
+}
+
+// TestSitePromotionReadsTheUnionInTheTests holds the first site's promotion to the tests
+// outside the sites that read the first site's router collection: the role test and the
+// served suite's harness read Collection(), the union the auths take, with its error
+// handled, as the two-site starting application's own tests read it, so an auth whose
+// roles name another site's resources validates as it does at start. A test written
+// otherwise is left as it is, and a skipped line names the call to change.
+func TestSitePromotionReadsTheUnionInTheTests(t *testing.T) {
+	t.Parallel()
+
+	const (
+		roleTest = "pkg/deploy/deploy_test.go"
+		harness  = "test/integration/harness_test.go"
+		union    = "\"example.com/acme/depot/pkg/config\"\n"
+	)
+
+	t.Run("as the base writes them", func(t *testing.T) {
+		t.Parallel()
+
+		a := newBase(t, "staff")
+		ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+		if err != nil {
+			t.Fatalf("Apply() error = %v", err)
+		}
+		for rel, want := range map[string][]string{
+			roleTest: {
+				"\t\t\t// The sites share one policy store, so the auths take the union of every site's\n\t\t\t// collection, as the data level hands it to them.\n\t\t\tcollection, err := config.Collection()\n\t\t\tif err != nil {\n\t\t\t\tt.Fatalf(\"config.Collection() error = %v\", err)\n\t\t\t}\n\n\t\t\twarnings, err := access.ValidateRoles(collection, roles, tt.name)\n",
+				union,
+			},
+			harness: {
+				"\tsent := &mail.Recorder{}\n\n\t// The sites share one policy store, so the auths take the union of every site's\n\t// collection, as the data level hands it to them.\n\tcollection, err := config.Collection()\n\tif err != nil {\n\t\tt.Fatalf(\"config.Collection() error = %v\", err)\n\t}\n\n\tauth, err := staff.New(ctx, db.Client, &staff.Settings{Collection: collection, ",
+				union,
+				// The harness serves the console's router still.
+				"\"example.com/acme/depot/apps/console/pkg/router\"\n",
+			},
+		} {
+			text := read(t, a, rel)
+			for _, fragment := range want {
+				if !strings.Contains(text, fragment) {
+					t.Errorf("%s lacks %q:\n%s", rel, fragment, text)
+				}
+			}
+			if strings.Contains(text, "router.Collection()") {
+				t.Errorf("%s still reads the console's router collection", rel)
+			}
+			wellFormed(t, a, rel)
+			once(t, ch.Did, rel+": reads Collection(), the union of every site's router collection the auths take, in place of the console site's router collection")
+		}
+		if text := read(t, a, roleTest); strings.Contains(text, "/pkg/router\"") {
+			t.Errorf("%s still imports a router, which nothing in it names now: the test does not compile", roleTest)
+		}
+	})
+
+	t.Run("a role test that reads the collection in two functions is left, and listed", func(t *testing.T) {
+		t.Parallel()
+
+		a := newBase(t, "staff")
+		rewriteOnce(t, a, roleTest, "func TestRoles_validateAgainstTheCollection(t *testing.T) {\n", "func collected() int {\n\treturn len(router.Collection().List())\n}\n\nfunc TestRoles_validateAgainstTheCollection(t *testing.T) {\n")
+		ch, err := Site{Name: "portal", Existing: "console"}.Apply(t.Context(), a, &fakeExec{})
+		if err != nil {
+			t.Fatalf("Apply() error = %v", err)
+		}
+		if text := read(t, a, roleTest); strings.Contains(text, "config.Collection()") || strings.Count(text, "router.Collection()") != 2 {
+			t.Errorf("%s was rewritten, and it is not as the command writes it:\n%s", roleTest, text)
+		}
+		once(t, ch.Skipped, roleTest+": more than one function reads the console site's router collection (router.Collection()), so the test was left as it is; read Collection() of example.com/acme/depot/pkg/config there, the union of every site's router collection the auths take, with its error handled")
+	})
 }

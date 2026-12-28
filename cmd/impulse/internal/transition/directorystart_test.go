@@ -392,6 +392,49 @@ func TestDirectoryStart_Meaning_mailbox(t *testing.T) {
 	}
 }
 
+// TestDirectoryStart_Meaning_developmentSignIn holds the brief of each start to saying how
+// a development run signs in, now that no variable names the person: the persona start's
+// Persona button opens the development sign-in page, which lists the cast's persona, one
+// click each; and the start whose directory gives the roles opens that page from the
+// directory's button, where whoever signs in holds the roles ticked there, and a script
+// or a test names the person and the roles in the address.
+func TestDirectoryStart_Meaning_developmentSignIn(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		start DirectoryStart
+		wants []string
+	}{
+		{
+			name: "tenant-owned users, by directory", start: byDirectoryStart("members"),
+			wants: []string{"A development run seeds the cast in the bootstrap: the Persona button's page lists `admin`; one click signs in."},
+		},
+		{
+			name: "directory roles through Google", start: directoryRolesStart(app.MethodGoogle, "fleet.example"),
+			wants: []string{
+				"In a development build, under the session library's skipAuth tag, the method's button opens the development sign-in page, where a name typed under Someone else signs in holding the roles ticked there, all of them the first time; a script or a test names the person and the roles in the address (`<prefix>/user/google/login?as=<person>&roles=<role>,<role>`).",
+				"nothing is seeded for people who sign in this way, and in a development build a person holds the roles ticked on the development sign-in page or named in the address.",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			meaning := tt.start.Meaning()
+			for _, want := range tt.wants {
+				if !strings.Contains(meaning, want) {
+					t.Errorf("Meaning() lacks %q:\n%s", want, meaning)
+				}
+			}
+			if strings.Contains(meaning, "_USERNAME") || strings.Contains(meaning, "_ROLES") {
+				t.Errorf("Meaning() names a variable for the person or the roles, which nothing reads:\n%s", meaning)
+			}
+		})
+	}
+}
+
 // TestDirectoryStart_Apply_byDirectory holds what a new application that starts from
 // Tenant-owned users, by directory is left with: an auth with no password method that
 // registers Google, Microsoft and the persona sign-in, with the application giving the
@@ -472,8 +515,17 @@ func TestDirectoryStart_Apply_byDirectory(t *testing.T) {
 				t.Errorf("pkg/config/data.go does not contain %s", want)
 			}
 		}
-		if got := skippedLine(ch, "pkg/config/data.go: LoginURL is set to /login"); len(got) != 1 {
-			t.Errorf("the change says %d times that LoginURL was set, want once: %q", len(got), got)
+		said := 0
+		for _, line := range ch.Did {
+			if line == "pkg/config/data.go: LoginURL is /login, the login page of the browser application the members auth is served on" {
+				said++
+			}
+		}
+		if said != 1 {
+			t.Errorf("the change says %d times that LoginURL was set, want once: %q", said, ch.Did)
+		}
+		if got := skippedLine(ch, "pkg/config/data.go: LoginURL is set to /login"); len(got) != 0 {
+			t.Errorf("the change leaves the login page to the agent, though the members auth is served on a browser application: %q", got)
 		}
 	})
 
@@ -540,12 +592,15 @@ func TestDirectoryStart_Apply_byDirectory(t *testing.T) {
 		if want := []string{"SuperAdministrator", "Administrator", "FeatureAdministrator"}; !slices.Equal(cast.Personas[0].Roles, want) {
 			t.Errorf("the development persona holds %v, want %v", cast.Personas[0].Roles, want)
 		}
+		// The persona button's page lists the persona, whose account the bootstrap seeds:
+		// the template names nobody to sign in as.
 		env := read(t, a, ".envrc.template")
-		for _, want := range []string{"export APP_PERSONA_USERNAME=admin\n", "export APP_MEMBERS_PERSONA_ISSUER=", "export APP_MEMBERS_GOOGLE_REDIRECT_URL=http://127.0.0.1:4300/api/user/google/callback\n", "export APP_MEMBERS_AZURE_REDIRECT_URL=http://127.0.0.1:4300/api/user/azure/callback\n"} {
+		for _, want := range []string{"export APP_MEMBERS_PERSONA_ISSUER=", "export APP_MEMBERS_GOOGLE_REDIRECT_URL=http://127.0.0.1:4300/api/user/google/callback\n", "export APP_MEMBERS_AZURE_REDIRECT_URL=http://127.0.0.1:4300/api/user/azure/callback\n"} {
 			if !strings.Contains(env, want) {
 				t.Errorf(".envrc.template does not contain %q", want)
 			}
 		}
+		namesNoPerson(t, env)
 		if !strings.Contains(read(t, a, "Procfile"), "go run -tags skipAuth .") {
 			t.Error("the Procfile does not run the server under -tags skipAuth, so no development sign-in is simulated")
 		}
@@ -701,18 +756,21 @@ func TestDirectoryStart_Apply_directoryRoles(t *testing.T) {
 		}
 	})
 
-	t.Run("the development person holds the roles the simulated directory asserts", func(t *testing.T) {
+	t.Run("the template names nobody to sign in as and no roles, and the one organization", func(t *testing.T) {
 		t.Parallel()
 
+		// The directory's button opens the development sign-in page, whose boxes give the
+		// roles: nothing in the template names a person or a role.
 		env := read(t, a, ".envrc.template")
-		for _, want := range []string{"export APP_USERNAME=staff-dev\n", "export APP_ROLES=SuperAdministrator,Administrator,FeatureAdministrator\n", "export APP_STAFF_GOOGLE_HOSTED_DOMAIN=fleet.example\n"} {
+		for _, want := range []string{
+			"# this registration's button opens the development sign-in page, where you pick a person\n# or type a name and tick the roles they hold (a script or a test names both in the\n# address), and only\n",
+			"export APP_STAFF_GOOGLE_HOSTED_DOMAIN=fleet.example\n",
+		} {
 			if !strings.Contains(env, want) {
 				t.Errorf(".envrc.template does not contain %q", want)
 			}
 		}
-		if strings.Contains(env, "APP_PERSONA_USERNAME") {
-			t.Error(".envrc.template names a persona, and the persona method cannot stand beside a method whose directory gives the roles")
-		}
+		namesNoPerson(t, env)
 		if got, want := read(t, a, "cmd/bootstrap/users.json"), "{\n  \"users\": []\n}\n"; got != want {
 			t.Errorf("cmd/bootstrap/users.json = %q, want %q: nothing is seeded for people a directory gives every role", got, want)
 		}

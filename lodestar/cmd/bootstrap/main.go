@@ -13,11 +13,14 @@
 // with the binary and are validated when the auth opens, and the role check only reports
 // what the store holds that the release cannot use.
 //
-// The cast has fixed account ids. The permission store names a person by the id of their
-// account, and so does every row of the demo world that says whose it is or who wrote it
-// (schema/devseed), so each account is created under the id the cast file gives it
-// (session.CreateUserRequest.ID) and holds its roles under that id: a development
-// database reads the same on every machine.
+// The demo people have fixed account ids. The permission store names a person by the id
+// of their account, and so does every row of the demo world that says whose it is or who
+// wrote it (schema/devseed), so each account of the bootstrap's file is created under the
+// id the file gives it (session.CreateUserRequest.ID) and holds its roles under that id:
+// a development database reads the same on every machine. The cast of the persona
+// sign-in (pkg/auth/crew/cast.json) follows, seeded as a deployment seeds it, each
+// persona under the id the seed chooses from its login (session.SeedUserID), the same on
+// every machine too.
 //
 // Demonstrates: bootstrap.target, bootstrap.reset.
 package main
@@ -57,13 +60,16 @@ import (
 	"google.golang.org/grpc/codes"
 )
 
-// usersPath is the committed demo cast: the crew personas with plaintext passwords and
-// their role assignments, the members the demo world's rows name (the portal's people,
-// who sign in through the directory and so get no password here), and the service
-// accounts the droids outlet's tokens bind requests to, each with the fixed id its
-// account is created under. The plaintext passwords are deliberate: these are fictional
-// demo credentials for an application that is never published, whether its database is
-// the emulator or a private test instance, and the README says so.
+// usersPath is the committed demo crew the cast cannot describe whole: the crew whom a row
+// of the demo world names by id, or who hold a tour or a group's roles, or whose proof
+// needs a password, with their role assignments, the members the demo world's rows name
+// (the portal's people, who sign in through the directory and so get no password here),
+// and the service accounts the droids outlet's tokens bind requests to, each with the
+// fixed id its account is created under. A crew login has a password only where its
+// proof needs one, and the plaintext is deliberate: a fictional demo credential for an
+// application that is never published, whether its database is the emulator or a
+// private test instance, and the README gives it. A crew login with no password signs
+// in through the persona sign-in, whose page lists every account without one.
 const usersPath = "cmd/bootstrap/users.json"
 
 // target is where the bootstrap's database lives.
@@ -86,9 +92,9 @@ type devIdentities struct {
 	// Members are the portal's people whom a row of the demo world names: the contact a
 	// client company's record belongs to, the client who filed a distress call. The
 	// directory proves who they are and names their roles at every sign-in (under the
-	// skipAuth build tag, APP_USERNAME and APP_ROLES do), so a member here is an account
-	// without a password and without roles, under the name the directory presents, which
-	// the member's first sign-in links to.
+	// skipAuth build tag, the development sign-in page or its address does), so a member
+	// here is an account without a password and without roles, under the name the
+	// directory presents, which the member's first sign-in links to.
 	Members []devMember `json:"members"`
 	// ServiceAccounts are machine identities: they hold roles like any user but get no
 	// login. The droids outlet's token check binds requests to them through the
@@ -111,10 +117,11 @@ type devRoles struct {
 
 // devUser is one persona: a crew login and its roles. ID is the fixed id its account is
 // created under, which is how the permission store names the persona and what the demo
-// world's rows carry for them; User is its username, which is what the persona types to
-// sign in; Name is the persona's name as people read it, the one the README's cast and
-// the login page's manifest give, which a page that lists people shows beside the
-// username.
+// world's rows carry for them; User is its username, which the persona types to sign in
+// or picks on the persona sign-in's page; Name is the persona's name as people read it,
+// the one the README's table gives, which a page that lists people shows beside the
+// username; Password is the password the account is created with, none where the file
+// gives none.
 type devUser struct {
 	ID       impulse.UUID `json:"id"`
 	User     string       `json:"user"`
@@ -134,6 +141,17 @@ func (u *devUser) accountName() *string {
 	}
 
 	return &u.Name
+}
+
+// accountPassword answers the password the persona's account is created with: nil where
+// the file gives none, so the account holds no password and the persona sign-in links to
+// it at its first sign-in.
+func (u *devUser) accountPassword() *string {
+	if u.Password == "" {
+		return nil
+	}
+
+	return &u.Password
 }
 
 // devTour is a tour of duty: the roles a persona holds in one sector, named by its name,
@@ -264,7 +282,8 @@ func run(ctx context.Context, reset bool) error {
 	// check reports the role file's warnings and anything the store holds that this
 	// release cannot use. The members roles say what a client may do; who holds them is
 	// the directory's business (RoleSync), so no member's role is seeded here, and in
-	// development APP_ROLES names the groups every simulated login is in.
+	// development a simulated login is in the groups of the roles ticked on the
+	// development sign-in page, or named in its address.
 	if err := deployment.CheckRoles(ctx, data.Crew().Access(), crew.Name); err != nil {
 		return errors.Wrap(err, "deployment.CheckRoles(crew)")
 	}
@@ -378,12 +397,13 @@ func resetData(ctx context.Context, settings config.DatabaseSettings) error {
 	return nil
 }
 
-// seedIdentities creates the cast's accounts, each under the fixed id the file gives it,
-// and assigns the roles each holds under that id: the crew logins with their passwords,
-// the members without one (their roles are the directory's, written at their sign-in),
-// and the service accounts without one. The account comes first: a role is held by an
-// account. The crew's groups follow its logins, each with its roles, its members and the
-// hangar passes it holds; the passes are written over a client of the bootstrap's own.
+// seedIdentities creates the file's accounts, each under the fixed id the file gives it,
+// and assigns the roles each holds under that id: the crew logins, with a password where
+// the file gives one, the members without one (their roles are the directory's, written
+// at their sign-in), and the service accounts without one. The account comes first: a
+// role is held by an account. The crew's groups follow its logins, each with its roles,
+// its members and the hangar passes it holds; the passes are written over a client of the
+// bootstrap's own.
 func seedIdentities(ctx context.Context, data *config.DataConfiguration) error {
 	raw, err := os.ReadFile(usersPath)
 	if err != nil {
@@ -398,7 +418,7 @@ func seedIdentities(ctx context.Context, data *config.DataConfiguration) error {
 	accounts := make(map[string]accesstypes.User, len(identities.Users))
 	for i := range identities.Users {
 		user := &identities.Users[i]
-		id, err := createAccount(ctx, crewAPI, &session.CreateUserRequest{Username: user.User, Password: &user.Password, Name: user.accountName()}, user.ID)
+		id, err := createAccount(ctx, crewAPI, &session.CreateUserRequest{Username: user.User, Password: user.accountPassword(), Name: user.accountName()}, user.ID)
 		if err != nil {
 			return err
 		}

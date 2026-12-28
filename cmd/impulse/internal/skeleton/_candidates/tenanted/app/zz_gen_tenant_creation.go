@@ -19,8 +19,6 @@ import (
 	"github.com/impulseframework/impulse/logger"
 	"github.com/impulseframework/impulse/resource"
 	"github.com/impulseframework/impulse/resource/live"
-	"github.com/impulseframework/impulse/session/sessioninfo"
-	"github.com/impulseframework/impulse/session/signin"
 	"github.com/impulseframework/impulse/tracer"
 )
 
@@ -71,8 +69,8 @@ var _ interface {
 // a creator who signed in through an organization's directory has it set on the new
 // tenant in the row's transaction (SetTenantDirectory), and a person whose
 // organization has a tenant already is refused (409) with nothing written. A
-// creator who signed in by password, or with a personal account, sets none in either
-// kind of application.
+// creator who signed in by password, with a personal account or through a registration
+// that declares seeded users sets none in either kind of application.
 // The directory set is recorded in the new tenant, done by its creator, in the
 // audit log of the auth that records a tenant's sign-in settings
 // (StaffIdentity().RecordTenantSignIn), as a take of a directory is.
@@ -189,20 +187,20 @@ func (a *App) CreateTenant() http.HandlerFunc {
 			// holds a person to one tenant: the organization's directory the creator is
 			// signed in through, held to the rules of a tenant's directory, so a
 			// directory another tenant has refuses the creation and nothing is
-			// written. None for a creator who came by password or with a personal account,
-			// which is no organization's directory. Elsewhere a tenant made by
-			// sign-up takes no directory: its administrator takes it afterwards.
+			// written. None for a creator who came by password, with a personal account or
+			// through a registration that declares seeded users, as the persona provider of
+			// the test environments does, which is no organization's directory
+			// (StaffIdentity().CreatorDirectory). Elsewhere a tenant made
+			// by sign-up takes no directory: its administrator takes it afterwards.
 			if identityClient.OneTenantPerPerson() {
-				if established, ok := sessioninfo.DataFromCtx(ctx).EstablishedBy(); ok {
-					if directory := (signin.Directory{Method: established.Method, Connection: established.Connection}); directory.Organization() {
-						if err := SetTenantDirectory(ctx, txn, id, directory, eventSource); err != nil {
-							return errors.Wrap(err, "SetTenantDirectory()")
-						}
-						// The directory the tenant was made with is recorded in it, by its
-						// creator, as a take is: the first row of its sign-in settings.
-						if err := a.StaffIdentity().RecordTenantSignIn(byCreator, txn, domain, auditlog.ActDirectoryTaken, resource.DirectoryNameOrKind(directory, a.StaffIdentity().DirectoryName)); err != nil {
-							return errors.Wrap(err, "StaffIdentity().RecordTenantSignIn()")
-						}
+				if directory, ok := identityClient.CreatorDirectory(ctx); ok {
+					if err := SetTenantDirectory(ctx, txn, id, directory, eventSource); err != nil {
+						return errors.Wrap(err, "SetTenantDirectory()")
+					}
+					// The directory the tenant was made with is recorded in it, by its
+					// creator, as a take is: the first row of its sign-in settings.
+					if err := a.StaffIdentity().RecordTenantSignIn(byCreator, txn, domain, auditlog.ActDirectoryTaken, resource.DirectoryNameOrKind(directory, a.StaffIdentity().DirectoryName)); err != nil {
+						return errors.Wrap(err, "StaffIdentity().RecordTenantSignIn()")
 					}
 				}
 			}
@@ -302,13 +300,12 @@ func (a *App) CreateTenantOffered() http.HandlerFunc {
 		}
 		// The statement, where the POST would set the directory on the new tenant:
 		// the creation is offered, the application holds a person to one tenant, and the
-		// session signed in through an organization's directory. The person reads it and
-		// types the phrase under it before they create; the POST checks no phrase.
+		// session signed in through an organization's directory
+		// (StaffIdentity().CreatorDirectory). The person reads it and types the
+		// phrase under it before they create; the POST checks no phrase.
 		if open && identityClient.OneTenantPerPerson() {
-			if established, ok := sessioninfo.DataFromCtx(ctx).EstablishedBy(); ok {
-				if directory := (signin.Directory{Method: established.Method, Connection: established.Connection}); directory.Organization() {
-					return httpio.NewEncoder(w).Ok(offer{Offered: true, Warning: rules.TakeDirectoryWarning(directory, true)})
-				}
+			if directory, ok := identityClient.CreatorDirectory(ctx); ok {
+				return httpio.NewEncoder(w).Ok(offer{Offered: true, Warning: rules.TakeDirectoryWarning(directory, true)})
 			}
 		}
 

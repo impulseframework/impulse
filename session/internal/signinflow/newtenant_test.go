@@ -19,15 +19,19 @@ import (
 // and how the person signed in, on every path that runs it; an invitation whose tenant
 // is entered through its directory only is accepted through an organization's
 // directory alone, and a sign-in by password or with a personal account is refused
-// before anything is read or written; and an acceptor that refuses the acceptance
-// leaves nothing behind, the invitation standing.
+// before anything is read or written, as is one through a registration that declares
+// seeded users (the persona provider of the test environments), which the acceptor is
+// told; and an acceptor that refuses the acceptance leaves nothing behind, the
+// invitation standing.
 
-// handed is what the acceptor of these cases was given.
+// handed is what the acceptor of these cases was given. Seeded is the invitation's
+// SignInSeededUsers.
 type handed struct {
 	Username   string
 	Tenant     *sessioninfo.NewTenant
 	Method     sessioninfo.AuthMethod
 	Connection string
+	Seeded     bool
 }
 
 // tenantAcceptor is an acceptor that records what it was handed, buffers a grant in
@@ -40,7 +44,7 @@ type tenantAcceptor struct {
 }
 
 func (a *tenantAcceptor) accept(_ context.Context, tx *memTx, _ impulse.UUID, username string, inv *sessioninfo.Invitation) (func(ctx context.Context), error) {
-	a.got = append(a.got, handed{Username: username, Tenant: inv.NewTenant, Method: inv.SignInMethod, Connection: inv.SignInConnection})
+	a.got = append(a.got, handed{Username: username, Tenant: inv.NewTenant, Method: inv.SignInMethod, Connection: inv.SignInConnection, Seeded: inv.SignInSeededUsers})
 	tx.buffer(func() { a.store.granted[username] = append(a.store.granted[username], "made "+inv.NewTenant.Name) })
 
 	return nil, a.refuse
@@ -75,8 +79,10 @@ func TestSignIn_anInvitationThatMakesATenant(t *testing.T) {
 		directoryOnly bool
 		method        sessioninfo.AuthMethod
 		connection    string
-		wantRefused   bool
-		want          handed
+		// seeded is the registration's declaration of seeded users (rules.SeededUsers).
+		seeded      bool
+		wantRefused bool
+		want        handed
 	}{
 		{
 			name:   "through a Google Workspace: the acceptor is handed the tenant and the Workspace the person came through",
@@ -101,6 +107,20 @@ func TestSignIn_anInvitationThatMakesATenant(t *testing.T) {
 			name:          "directory only, with a Microsoft personal account: refused, no account made and the invitation standing",
 			directoryOnly: true, method: sessioninfo.MethodAzure, connection: signin.MicrosoftPersonalAccountsConnection, wantRefused: true,
 		},
+		{
+			name:   "through a registration that declares seeded users: the acceptor is handed the provider and the declaration, which brings no directory",
+			method: sessioninfo.MethodOIDC, connection: "persona", seeded: true,
+			want: handed{Username: stranger, Tenant: lakeside, Method: sessioninfo.MethodOIDC, Connection: "persona", Seeded: true},
+		},
+		{
+			name:          "directory only, through a registration that declares seeded users: refused as a personal account is, no account made and the invitation standing",
+			directoryOnly: true, method: sessioninfo.MethodOIDC, connection: "persona", seeded: true, wantRefused: true,
+		},
+		{
+			name:          "directory only, through an organization's own provider, whose registration declares no seeded users: accepted",
+			directoryOnly: true, method: sessioninfo.MethodOIDC, connection: "harbor",
+			want: handed{Username: stranger, Tenant: lakesideOnly, Method: sessioninfo.MethodOIDC, Connection: "harbor"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -112,7 +132,7 @@ func TestSignIn_anInvitationThatMakesATenant(t *testing.T) {
 			inv := store.inviteTenant(stranger, tt.directoryOnly)
 			req := through(tt.method, tt.connection, inv)
 
-			err := signInWith(t, d, req, Rules[*memTx]{Accept: acceptor.accept})
+			err := signInWith(t, d, req, Rules[*memTx]{Accept: acceptor.accept, SeededUsers: tt.seeded})
 
 			if tt.wantRefused {
 				assertOrganizationAccountRequired(t, err)
@@ -288,9 +308,13 @@ func TestAcceptInvitation_anInvitationThatMakesATenant(t *testing.T) {
 		directoryOnly bool
 		method        sessioninfo.AuthMethod
 		connection    string
-		wantRefused   bool
+		// seeded is the invitation's SignInSeededUsers, as the Auth notes it.
+		seeded      bool
+		wantRefused bool
 	}{
 		{name: "a session established by password accepts a tenant that is not directory only", method: sessioninfo.MethodPassword},
+		{name: "a session established through a registration that declares seeded users accepts a tenant that is not directory only", method: sessioninfo.MethodOIDC, connection: "persona", seeded: true},
+		{name: "a session established through a registration that declares seeded users is refused a tenant that is directory only", directoryOnly: true, method: sessioninfo.MethodOIDC, connection: "persona", seeded: true, wantRefused: true},
 		{name: "a session established through a Workspace accepts a tenant that is directory only", directoryOnly: true, method: sessioninfo.MethodGoogle, connection: "lakeside.edu"},
 		{name: "a session established by password is refused a tenant that is directory only", directoryOnly: true, method: sessioninfo.MethodPassword, wantRefused: true},
 		{name: "a session established with a personal account is refused a tenant that is directory only", directoryOnly: true, method: sessioninfo.MethodGoogle, connection: signin.GoogleAnyAccountConnection, wantRefused: true},
@@ -306,7 +330,7 @@ func TestAcceptInvitation_anInvitationThatMakesATenant(t *testing.T) {
 			id := impulse.Must(impulse.NewUUID())
 			store.users[id] = &memUser{username: "sam", email: "sam@lakeside.edu", confirmed: true}
 			inv := store.inviteTenant("sam@lakeside.edu", tt.directoryOnly)
-			inv.SignInMethod, inv.SignInConnection = tt.method, tt.connection
+			inv.SignInMethod, inv.SignInConnection, inv.SignInSeededUsers = tt.method, tt.connection, tt.seeded
 
 			err := AcceptInvitation(t.Context(), d, id, "sam", "sam@lakeside.edu", inv, acceptor.accept)
 
@@ -321,7 +345,7 @@ func TestAcceptInvitation_anInvitationThatMakesATenant(t *testing.T) {
 			if err != nil {
 				t.Fatalf("AcceptInvitation() error = %v", err)
 			}
-			want := []handed{{Username: "sam", Tenant: inv.NewTenant, Method: tt.method, Connection: tt.connection}}
+			want := []handed{{Username: "sam", Tenant: inv.NewTenant, Method: tt.method, Connection: tt.connection, Seeded: tt.seeded}}
 			if diff := cmp.Diff(want, acceptor.got); diff != "" {
 				t.Errorf("the acceptor was handed (-want +got):\n%s", diff)
 			}

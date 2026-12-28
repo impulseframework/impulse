@@ -18,7 +18,7 @@ The Session repository is designed to handle the management of user sessions, in
   - WorkOS SSO (`session/internal/workos`): built and tested, in an internal package, so an application cannot import it
 - `The second factor`: a session carries one while the Auth's sign-in settings require it of everyone, as they do until an administrator turns it off (`AuthAPI.SetSecondFactorRequired`), and whenever the sign-in policy asks (`signin.RequireMFA`): the attestation a sign-in's connection makes, by evidence in the token (Entra's `amr`) or by the application's declaration of a directory it administers (`Attesting()`), or else the library's own factor, a one-time code mailed to the user's address, with the browser remembered afterwards as a trusted device and an administrator's reset. See "The second factor" under the Auth session.
 - `Open to sign-up, or invite only`: whether a person with no account and no invitation may sign in is one choice an administrator makes in the running application, for each sign-in method, kept in a table of the auth; every method is invite only until it is opened, and an open method gives a new person its default role. See "Open to sign-up, or invite only" under the Auth session.
-- `Invitations, email addresses and sign-up`: an invitation mailed to an address, carrying the roles its acceptance grants, accepted only by the account it was sent to and, wherever the sign-in does not itself prove the invited address, only by a code mailed to that address, or carrying the tenant its acceptance makes, held to an organization's directory where the tenant is entered through its directory only; a user's email address in two states, unverified and verified, the person proving it by a mailed link; and self-service sign-up with a password while an administrator has the password method open to it. See "Users and their email address", "Invitations" and "Sign-up" under the Auth session.
+- `Invitations, email addresses and sign-up`: an invitation mailed to an address, carrying the roles its acceptance grants, accepted only by the account it was sent to and, wherever the sign-in does not itself prove the invited address, only by a code mailed to that address, and accepted without its link by a person with no account whose first sign-in through Google is at the invited address, or carrying the tenant its acceptance makes, held to an organization's directory where the tenant is entered through its directory only; a user's email address in two states, unverified and verified, the person proving it by a mailed link; and self-service sign-up with a password while an administrator has the password method open to it. See "Users and their email address", "Invitations" and "Sign-up" under the Auth session.
 - `A person's first password`: a person who has only ever signed in through a directory chooses a password while signed in, with a code mailed to the address their account holds confirmed, so the password is tied to that mailbox. See "A person's first password".
 - `Mail`: one interface the invitation, verification, sign-up and sign-in code flows send through (`session/mail`), with the Google Workspace SMTP relay as the first driver (`session/mail/workspace`). See the "Sending mail" section.
 - `Preauth`: trust-the-caller stepping-stone sessions (`session.NewPreauth`).
@@ -79,10 +79,12 @@ columns `LookScheme` and `LookPalette` to the users table, and creates the mail 
 table (`SessionMailLinks`) and the second factor's tables (`SessionFactorCodes`,
 `SessionTrustedDevices`). The mail links table holds the tenant an invitation makes
 (`NewTenant`), the mark that an invitation's roles are held in every tenant
-(`EveryTenant`), the time a link's message could not be mailed (`MailFailedAt`) and the
-time a link was taken back (`WithdrawnAt`); the factor codes table holds the invitation
-a code was mailed for (`InvitationId`). See "Users and their email address" for the two
-shapes the address columns take, "A person's name" and "Invitations".
+(`EveryTenant`), the time a link's message could not be mailed (`MailFailedAt`), the
+time a link was taken back (`WithdrawnAt`) and the address a link was mailed to as a
+lookup by address compares it (`NormalizedEmail`), with an index by it and the kind; the
+factor codes table holds the invitation a code was mailed for (`InvitationId`). See
+"Users and their email address" for the two shapes the address columns take, "A
+person's name" and "Invitations".
 
 **PostgreSQL time columns are `timestamp with time zone`.** The driver writes `time.Time`
 values as instants, which `timestamptz` stores faithfully whatever zone the host runs in.
@@ -273,6 +275,16 @@ as it is, and a mail links table named per group, or kept in the application's o
 migrations, carries the column as the shipped one does. A table without it fails the
 first link written or read.
 
+The mail links table also holds `NormalizedEmail`, the address a link was mailed to in
+the form a lookup by address compares it (its ASCII capital letters lowercased), which
+the database derives from `Email` on both databases, and an index by it and the kind
+(`SessionMailLinksByNormalizedEmail` on Spanner, `SessionMailLinks_NormalizedEmail_idx`
+on PostgreSQL). A sign-in through Google, and the step that mails a sign-in code to an
+address a person types, read a person's invitations through it. A mail links table
+named per group, or kept in the application's own migrations, carries both as the
+shipped one does. One without the column fails those reads; on Spanner one without the
+index fails them too, since the driver's statement names it.
+
 A session names its user (`UserId`, null only for a role-principal impersonation) and
 is not held to it by a foreign key: a deleted user's sessions are ended in code, and
 their rows stay until the timed removal takes them. The auth set declares no foreign key
@@ -296,7 +308,10 @@ table's unique indexes after the table as the shipped DDL does
 (`<UsersTable>_NormalizedUsername_idx`, `<UsersTable>_Username_idx` and
 `<UsersTable>_NormalizedEmail_idx` on PostgreSQL, `<UsersTable>ByNormalizedUsername`,
 `<UsersTable>ByUsername` and `<UsersTable>ByNormalizedEmail` on Spanner): the drivers
-read a username or an address conflict by those names. Build the
+read a username or an address conflict by those names. Name the mail links table's
+index by address after its table as the shipped DDL does
+(`<MailLinksTable>ByNormalizedEmail` on Spanner): the Spanner driver's statement names
+it. Build the
 storage with `NewSpannerAuth` / `NewPostgresAuth`. The application's rules are given to
 the `Auth` and to each method,
 typed to the storage's transaction (`*spanner.ReadWriteTransaction` or `pgx.Tx`) so
@@ -450,7 +465,7 @@ DML what a later rule must read.
   links such an account on the name. It is for the provider a deployment runs for the
   accounts it seeds, never for an organization's directory, whose names are the
   organization's to assert. An account an application's seed creates with no password
-  and with roles in every tenant or in none, as the cast of the persona sign-in is,
+  and with roles in every tenant or in none, as a persona of the cast may be,
   signs in through such a registration; through any other it has no tenant whose
   directory could vouch for it and is linked only with its own invitation. An
   application whose
@@ -584,7 +599,16 @@ A sign-in runs in two transactions, the same on Spanner and PostgreSQL:
    read committed, so the decision that waited reads the link the one before it wrote;
    Spanner: the transaction is serializable), so two racing sign-ins from two
    connections cannot both link a password-less user. A transaction the database ends
-   to break a deadlock or a serialization failure runs once more.
+   to break a deadlock or a serialization failure runs once more. So does the
+   resolution of a first sign-in that is refused, or finds its invitation used, while
+   another first sign-in of the same identity commits its link: on PostgreSQL the one
+   that lost reads what the winner wrote, the account that is the person's own or the
+   invitation both carried, consumed. So before a refusal of an unlinked identity
+   stands, or the end of the invitation it stands on, the link is read once more, and
+   where the identity is linked by then the resolution runs again and finds the link.
+   That run answers as any sign-in through the link does: the person is signed in,
+   unless the sign-in rests on the code mailed for that invitation, which proves
+   nothing once the invitation is used.
 2. **Decision and session**: the user is read (a disabled one is refused), the
    sign-in policy runs, and the session row is inserted with its auth events and custom
    session data.
@@ -769,7 +793,9 @@ lakeside.edu", "anyone with a Google account"), for the page where an administra
 makes the choice and the warning they confirm. A method that synchronizes roles from
 its directory has no choice to make (`RegisteredMethod.SyncsRoles`), and neither has a
 registration that carries an account rule of its own (`RegisteredMethod.OwnRule`): the
-application's code decides who signs in through it.
+application's code decides who signs in through it. `RegisteredMethod.SeededUsers` says
+the registration declares seeded users (`signin.Registration.SeededUsers`, the persona
+sign-in of the test environments), whose sign-in brings no organization's directory.
 
 The administrator who opens a method confirms a sentence that names whom it admits, and
 the row keeps that audience (`OpenedFor`). The row opens the method only while the
@@ -1382,8 +1408,9 @@ the password method is listed.
   the page hides the methods not named. For an invitation that makes a tenant,
   `newTenant` is true, `tenantName` is the name the invitation carries for it, and
   `directoryOnly` says it is accepted with an organization's account alone, so the page
-  offers no account with a password for it (see "Invitations"). `accountExists` says an account already holds
-  the invited address and `hasPassword` that it signs in with a password, so the page
+  offers no account with a password for it (see "Invitations"). `accountExists` says the invited address
+  belongs to an account, which holds it or whose username it is (see "Users and their
+  email address"), and `hasPassword` that it signs in with a password, so the page
   offers that account's password form, and offers to create an account only where
   none holds the address. Whoever holds the link is told this much, so the page can
   offer the right form; the link proves nothing of who holds it, and nothing is
@@ -1646,12 +1673,14 @@ whatever a tenant says.
    person who knows an account's password and does not read its mail could otherwise
    have a new code mailed every few minutes and guess for as long as they liked, and so
    could a first sign-in under the account's name that nothing vouches for. The wrong
-   codes entered at this step for an account that holds an address are counted
+   codes entered at this step for an account that holds an address, or holds none and
+   the code was mailed to the address Google vouched for in that sign-in, are counted
    together, in however many sign-ins, and no time resets the count. The wrong code
    that takes the twenty-fifth place, and every code asked for or entered for that
    account after it, is `401 {"code": "codes_spent"}`; nothing more is mailed to the
    account from this step. The right code resets the count, once the sign-in has held it
-   to the address the account holds (a right code that was mailed to another address is
+   to the address the account holds, or, where the account holds none, to the address
+   Google vouched for in that sign-in (a right code that was mailed to another address is
    dead and resets nothing), and so does a password chosen at a reset link, which shows
    the mailbox's reader as the code does and ends the password the codes were guessed
    behind. An administrator resets it by clearing the count's row, as a name's lock is
@@ -1681,11 +1710,20 @@ whatever a tenant says.
    the user holds it verified as the session its code completes starts. A code is good only for the
    address the user holds when it is entered: one mailed to an address the account no
    longer holds is dead (`code_expired`), nothing is written, and the next code goes to
-   the address the account holds now. A user who holds no address
-   gives one at the step (`Pending().EnrollEmail()`, `{"email"}`), which is written on
-   the user verified as the session its code completes starts; an address another account holds is
-   answered as sent and told so by mail to that address, as the add-address step does,
-   so the screen reveals nothing. An address that an invitation which stands was mailed
+   the address the account holds now. A user who holds no address, in a sign-in
+   through Google that vouched for one, is sent the code at that address and gives
+   none (`Pending().EnrollEmail()` answers `409`), except where another account holds
+   the address. An invitation which stands for that address takes nothing from it: the
+   person has an account, so the invitation waits for its link, and the code accepts
+   nothing (see "Without the link, through Google" under "Invitations"). That code is the
+   account's own in every count: the codes sent are counted with its sign-in codes
+   (`CODE:`), and the wrong codes entered under the account (`CODE-GUESS:`), so what
+   anybody types and enters for that address at a step of their own (`MAIL:`,
+   `ADDRESS-GUESS:`) holds up nothing of it. Any other user who holds
+   no address gives one at the step (`Pending().EnrollEmail()`, `{"email"}`), which is
+   written on the user verified as the session its code completes starts; an address
+   another account holds is answered as sent and told so by mail to that address, as
+   the add-address step does, so the screen reveals nothing. An address that an invitation which stands was mailed
    to is treated the same way: no code is made, the mailbox is sent a message that says
    to open the invitation's link, and the screen is answered as sent. The step takes an
    address only from a sign-in that is already the account's: a password's, or an
@@ -2189,6 +2227,57 @@ with no @ in it is matched more widely, in Unicode's normalization and case fold
 PostgreSQL under the collation the column names, so the database's own collation changes
 nothing.
 
+**An address belongs to one account**, among one auth's accounts: the account that holds
+it, confirmed or not, or the account whose username it is. The store refuses each of its
+writes that would give an account a username that is an address another account holds,
+or an address that is another account's username, reading the other field in the
+write's own transaction. An administrator is told which field it is, in a 409:
+`AuthAPI.CreateSessionUser` and `AuthAPI.ChangeSessionUserUsername` answer "Another
+account already uses this as its email address. Choose another username." for the
+username, and `CreateSessionUser` and `AuthStore.SetUserEmail` answer "Another account
+already has this as its username. Use another address." for the address. The generated
+rename of a person (`Rename<Auth>User`) writes the user's row in the application's own
+transaction and not through the store, so it asks the rule there, of the account that
+holds the address (`identity.Store.UserByEmail`), and answers the username's sentence.
+Everyone else is answered as for an address another account holds, in the words they
+have for that: a sign-up, an address added or changed, an address given at the code step
+and an invitation's sign-up are pointed at the other account by mail, or told that the
+address is in use, and a code mailed to such an address is dead. An invitation mailed to
+an address that is an account's username, and that no account holds, is that account's
+own where its acceptance rests on the mailed code, as one mailed to an address the
+account holds is: the sign-in that enters its code finds that account, under the rules
+of any link (see "Invitations"), a rule that would still make a new account beside it is
+refused (`identity_rejected`; the cause in the log is `signin.ErrEmailHeld`), and no
+other account accepts it by the code. A Google sign-in, whose method vouches for its
+address, finds the account that address names by the name, under the standard rule. A
+registration's own rule that would make a new account for such a sign-in, where the
+address is an account's username and no account holds it, is refused the same way, with
+nothing written and an invitation it carries left standing; where an account holds the
+address, the sign-in is answered for the holder first (`identity_rejected` beside one
+that holds it confirmed, `address_held_unconfirmed` or `address_held_no_password` beside
+one that holds it unconfirmed). A sign-in
+that would make an account whose username is an address another account holds is refused
+(`identity_rejected`; the cause in the log is `signin.ErrUsernameHeldAsEmail`, which
+names the holder) and nothing is written: one through a directory that does not vouch
+for that address and names its person by it, or one a registration's own rule names so.
+A Google sign-in through a link the account already has, whose vouched address has since
+become another account's username, writes the address on nobody and goes on, and it
+accepts an invitation mailed to that address on Google's word, as it does where another
+account holds the address unconfirmed (see "Google writes its own" below). So does a
+Google sign-in that a registration's own rule links to an account other than the one the
+address names (`signin.Link`, or `signin.Confirm` and then that account's password); the
+standard rule never does, since it finds the named account by the name.
+An account whose username is its own address, in any case of its ASCII letters, passes
+every write. A write that leaves a value as the account holds it is not asked, so a pair
+stored before the rule (one account's address is the other's username) keeps working as
+it is; it is put right by renaming the one or changing the other's address. A seed, a
+bootstrap file or an import that would make such a pair stops at the second account. On
+PostgreSQL the read and the write run at read committed, so two writes in the same
+instant, one naming an account by an address as the other gives that address to another
+account, can both land and leave such a pair; Spanner's serializable transaction refuses
+one of them. None of this applies where the usernames are the addresses, since the two
+fields are one there.
+
 How an address gets onto a user:
 
 - **The person adds and verifies their own**, signed in: `Email().Add()` takes
@@ -2254,10 +2343,18 @@ How an address gets onto a user:
   accounts itself.
 - **Google writes its own**: a Google sign-in writes the address Google verified
   onto the user, verified at the time of the sign-in, when the user holds no verified
-  address yet and no other user holds it. Google's word counts only where Google is
-  the address's authority: a Gmail address (`gmail.com`, `googlemail.com`) and the
-  address of a Workspace account (the token carries `hd`). A Google account made with
-  an address from anywhere else is treated as another provider's. Where another user
+  address yet and no other user holds it. A Google sign-in held for the sign-in code,
+  by the sign-in settings or the policy, while the account holds no address, as a
+  person's first is, writes it through the code instead: the code is mailed to the
+  address Google vouched for, nobody types one, and the code confirms it as the
+  session starts. Where another
+  account holds that address, the step asks for an address, as it does after any other
+  method; an invitation which stands for it takes nothing from it, and the code accepts
+  no invitation. Google's word counts only
+  where Google is the address's authority: a Gmail address (`gmail.com`,
+  `googlemail.com`) and the address of a Workspace account (the token carries `hd`). A
+  Google account made with an address from anywhere else is treated as another
+  provider's. Where another user
   holds the address verified and the user the sign-in reaches holds no verified
   address, the address would be written on nobody and the person signed in to an
   account with no confirmed address, so the sign-in is refused (`identity_rejected`;
@@ -2266,8 +2363,10 @@ How an address gets onto a user:
   beside the account that holds the address, is reached so, and an administrator
   settles which is the person's by removing the duplicate account or its sign-in name.
   An address another user holds unconfirmed refuses no sign-in to an account the person
-  already has (it refuses only the making of a second account, above), and neither does a
-  registration that holds no sign-in for an address (the point above). No other method's
+  already has (it refuses only the making of a second account, above), and neither does
+  one that is another user's username and that nobody holds: either is written on nobody,
+  and the sign-in goes on. Neither does a registration that holds no sign-in for an
+  address (the point above). No other method's
   word is kept, whatever it puts in `Identity.EmailVerified` and whatever it is
   named: the people who run a provider can mark any address verified, so an Entra
   user's address, or one an OpenID Connect provider calls verified, stays a prefill
@@ -2404,7 +2503,8 @@ administrator renamed them. A name without an @ is free to anyone. An administra
 rename (the generated `Rename<Auth>User`) and the application's own
 `ChangeSessionUserUsername` and `CreateSessionUser` are not held to it: an administrator
 gives an account the name its directory will send, and is who renames an account that
-holds a name it should not.
+holds a name it should not. Each is still refused a name that is an address another
+account holds (see "Users and their email address").
 
 **The person sees where they are signed in**, signed in: `Auth.OwnSessions()` answers
 their own live sessions, the one of the request first and marked, each with the name of
@@ -2515,8 +2615,9 @@ one it sends.
   nobody can sign in to yet, they are the registrations that could admit the address.
   For an account that has no password and signs in through a provider, they are the
   registrations that account signs in through and no other: the acceptance never gives
-  such an account a second sign-in. `accountExists` and `hasPassword` say whether an
-  account already holds the address and signs in with a password, so the page offers
+  such an account a second sign-in. `accountExists` and `hasPassword` say whether the
+  address belongs to an account, which holds it or whose username it is, and whether
+  that account signs in with a password, so the page offers
   that account's password form, and offers to create an account, beside the other
   methods, only where none holds the address. `tenantId` is the tenant the invitation
   seats the person in, and `tenantName` what people call it: the person reading the
@@ -2554,14 +2655,16 @@ one it sends.
   they did not open the invitation themselves, so they should tell the person who
   invited them. It speaks of no password, since the person may have no account yet.
   The account that holds the invited address, verified or not (an address an
-  administrator entered is kept for its account), is the one invited: with a password
+  administrator entered is kept for its account), or, where no account holds it, the
+  account whose username it is, is the one invited: with a password
   it is held for the password as any link is, without one and signing in through an
   identity it is refused (`identity_rejected`), and only where nobody signs in to it yet
   is it linked; no second account is made beside it. A person the identity is already
   linked to accepts at once where their account holds the invited address verified, and
   through the code, which then verifies the address onto the account, where it has
   verified none; an account that holds another verified address, and any account while
-  another one holds the invited address, is refused (`invitation_address`), as is an
+  another one holds the invited address or, where none holds it, has it as its
+  username, is refused (`invitation_address`), as is an
   account under another name on a store whose usernames are the addresses, which could
   not take the invited one. The code is the proof of that invitation's acceptance and of
   nothing else: entered once the invitation was used, withdrawn or ran out, it signs
@@ -2620,7 +2723,11 @@ one it sends.
   created. Neither is the account of a sign-up through the invitation: its row is
   written in the transaction that consumes the invitation, once the code is entered,
   so there is no account where the invitation was withdrawn, used or ran out by then,
-  or where the hook fails. Through a method that is invite only
+  or where the hook fails. For an invitation that waits for a person's address, its
+  link not opened, a hook that fails does not end the sign-in: the acceptance runs once
+  more, so the hook may be called twice for it on either database, and a hook that
+  fails both times leaves that invitation standing while the sign-in goes on without it
+  (see "Without the link, through Google" below). Through a method that is invite only
   the invitation is the account: a
   stranger who carries one is provisioned under their sign-in name, and so is a
   stranger from a directory a tenant declares with no default seat
@@ -2646,7 +2753,70 @@ one it sends.
   The hook is told how the person signed in: the invitation it is handed carries
   `SignInMethod` and `SignInConnection`, the method and connection of the sign-in that
   carries the invitation, and of the session's first auth event for an acceptance by
-  hand (empty for a session that records no events).
+  hand (empty for a session that records no events), and `SignInSeededUsers`, which says
+  the sign-in came through a registration that declares seeded users: at a sign-in the
+  registration's own declaration, by hand whether a registration that takes the method
+  and the connection declares them, whether or not the login page offers it.
+- **Without the link, through Google**: a person with no account who signs in through
+  Google with an address Google vouches for (a Gmail address, or a Workspace account's;
+  see "Google writes its own") accepts the invitations that wait for that address at
+  that sign-in, whether or not they opened the links. The link proves nothing, and
+  Google's word for the address is what accepts an opened invitation too. The sign-in
+  is taken as one from the oldest invitation's link: a method that is invite only admits
+  the person, and so does a tenant's own directory that admits by invitation; an open
+  method gives the invitation's roles in place of its default role; the new account
+  holds the invited address, verified; and the application opens in that invitation's
+  tenant, or in the opened one's where the browser carries one. Where an opened
+  invitation ends in the instant of the sign-in, none that waits takes its place. A
+  sign-in that the opened invitation alone admitted, as through a method that is invite
+  only, is refused (`invitation_expired`) with nothing accepted, and the person's next
+  sign-in, which then carries none, accepts those that wait. One that makes the account
+  without it, as an open method makes a new one with its default role, accepts those
+  that wait beside it, and the application opens in the tenant of the first one
+  accepted. Each other invitation that waits is then accepted in a transaction of its
+  own, before the policy decides, on Google's word for its address, as its opened link
+  would be at that sign-in, the hook handed each one: the invited address is written on
+  the account, confirmed, where the account has confirmed none, and an account that
+  holds another address confirmed keeps it. One that cannot be accepted stands, and
+  stops neither the others nor the sign-in: the hook refuses it or fails, it ended in
+  that instant, or its own rule refuses the sign-in, as a tenant entered through its
+  directory only refuses a personal account. Where the oldest cannot be accepted,
+  nothing of that run is kept and the next is taken, and with none left the sign-in is
+  answered as it is without them. A run that fails (the database ends it in a conflict,
+  its commit fails, or a hook or the account rule answers an error) runs once more with
+  the same invitation, and the invitation is passed over only when that run fails too;
+  so the hook may be called twice for an invitation it refuses. So does the acceptance
+  of each other invitation that the database or the hook fails: it runs once more, and
+  the invitation stands where that run fails too. An account made ahead for the person,
+  with no password and no sign-in linked to it, that nobody has signed in to, counts as
+  no account: its first sign-in through Google accepts them the same way. A person who
+  has an account accepts each invitation from its link alone: a Google sign-in already
+  linked, one confirmed with the account's password, one linked to an account that
+  somebody signs in to another way, a session the application starts itself among them,
+  and every sign-in that completes a wait (a password's confirmation, a mailed code, a
+  second factor) accept nothing the browser does not carry. So an invitation that could
+  not be accepted at the sign-in that made the account waits for its link from then on,
+  and so does one sent later. A disabled account accepts none: its account or its link
+  is made as without them, the sign-in is refused, and once it is enabled it has an
+  account, so its invitations wait for their links. Every other provider, and a Google
+  account made with an address from outside Google, accept an invitation from its link
+  alone. The application's account rule and its sign-in policy see the invitation the
+  sign-in took as the sign-in's own (`NewSessionRequest.Invitation`). The rule is asked
+  again in each run: once more for a run that failed, and for each invitation that is
+  passed over. Where the rule answers with an account that stands, the invitation it saw
+  is passed over too, and the rule is asked again with the next, and at last with none:
+  a person who has an account is answered as with no invitation waiting. The hook may be
+  handed, one after the other, two invitations that name the same role in the same
+  tenant, as it may at an acceptance by hand: a hook that fails on a role the person
+  already holds, from the other invitation or from her directory's default seat a moment
+  before, leaves that invitation standing. The Auth reads the invitations that stand
+  once for a sign-in through Google that carries Google's word and completes no wait,
+  before the store is asked, and hands them to it
+  (`sessionstorage.SignInRules.Waiting`). Where the application's login page offers a
+  sign-in through Google that could admit the invited address, the invitation mail says
+  so where it tells a person who did not expect it to ignore it: "Nothing changes,
+  unless you sign in to <application> with Google for the first time. That accepts the
+  invitation." Elsewhere it says "Nothing changes."
 - **Where the application opens afterwards**: a person who accepts an invitation into a
   tenant came for that tenant, so the application opens in it, whatever other tenants
   the person holds a seat in and wherever they last worked. A person whose invitation
@@ -2691,7 +2861,11 @@ one it sends.
   at all. `signin.Directory{Method: inv.SignInMethod, Connection:
   inv.SignInConnection}.Organization()` says whether the person came through an
   organization's directory (a Google Workspace, a Microsoft Entra tenant), which the
-  hook may then write as the tenant's own. A hook that will not make the tenant answers
+  hook may then write as the tenant's own, unless `SignInSeededUsers` says the sign-in
+  came through a registration that declares seeded users (`oidc.Config.SeededUsers`, the
+  persona sign-in of the test environments): its provider is no organization's
+  directory whatever its method, and the generated user management makes the tenant
+  with no directory, as for a password. A hook that will not make the tenant answers
   a `sessioninfo.LoginRefusal` with a code of its own: the sign-in ends on that code,
   nothing is written and the invitation stands. `sessioninfo.RefusedOrganizationHasTenant`
   (`organization_has_tenant`) is the code for an organization whose directory another
@@ -2707,14 +2881,16 @@ one it sends.
   `DirectoryOnly` says the tenant is entered through its organization's directory
   alone, and the library holds the acceptance to it. A sign-in that carries such an
   invitation with a password, with a personal account (a Google account in no
-  Workspace, a Microsoft personal account) or through anything else that is no
-  organization's directory is refused (`organization_account_required`) before
+  Workspace, a Microsoft personal account), through a registration that declares
+  seeded users or through anything else that is no organization's directory is
+  refused (`organization_account_required`) before
   anything is read or written: no account is made, and the invitation stands for the
   sign-in with the organization's account. `Invitation().Open()` answers
   `directoryOnly` true and `signUp` false for it, so the page offers the directory
   buttons and no account with a password; `Invitation().SignUp()` refuses it with the
   same code before any account is created; and `Invitation().Accept()` answers a
-  session that was not established through an organization's directory 403 with the
+  session that was not established through an organization's directory, or was
+  established through a registration that declares seeded users, 403 with the
   sentence, the invitation standing.
 - **A dead invitation** (used, revoked or expired) is skipped by a sign-in the person
   was admitted to anyway, which goes on without a grant, and refuses one the invitation
@@ -2850,8 +3026,8 @@ judgment refuses is 400) and the username when the two are apart (one with an @ 
 is not the address the link was mailed to is 400), to `SignUp().Complete()`, which
 creates the account with the address verified and the method's default role, and signs
 the person in, answering as the password login does. `Start` answers `{}` whatever the
-address's state: an address an account already holds is pointed at that account by
-mail, and the screen says nothing.
+address's state: an address that belongs to an account, which holds it or whose
+username it is, is pointed at that account by mail, and the screen says nothing.
 
 Every application with the password method routes the three
 handlers; nothing in code offers or withholds sign-up. While the method is invite only,
@@ -3327,9 +3503,9 @@ enforces a second factor at every sign-in is declared so with `Attesting: true`,
 sign-in through it carries the attestation by declaration; a token whose `amr` claim
 names `mfa` attests by evidence whatever the declaration (see "The second factor").
 There is no provider-initiated logout: `Logout` destroys the local session only. Under
-the `skipAuth` build tag the method is simulated like the others: the callback signs in
-`APP_<NAME>_USERNAME` with the roles `APP_<NAME>_ROLES` names, `APP_USERNAME` and
-`APP_ROLES` when those are unset, under a `sub` derived from the username.
+the `skipAuth` build tag the method is simulated like the others (see "The simulated
+sign-in"): the callback signs in the person the login route's address names, under a
+`sub` derived from the name.
 
 ## Microsoft Entra ID OIDC
 
@@ -3643,23 +3819,67 @@ A groups-lookup failure fails the login — the same posture as a role-store err
 
 ## The simulated sign-in (`skipAuth`)
 
-Built with the `skipAuth` build tag, the Azure and Google methods contact no provider:
-the login route sends the browser straight to the callback, and the callback signs in
-the person the environment names, with the roles it names. `APP_USERNAME` is the
-person (the Azure `preferred_username`, the Google verified `email`) and `APP_ROLES`
-the roles, comma-separated (the Azure `roles` claim, the Google groups the simulated
-lookup answers). A registration reads its own pair first, `APP_<NAME>_USERNAME` and
-`APP_<NAME>_ROLES`, with the registration's name upper-cased and every character
-outside letters and digits written as an underscore (`lakeside-entra` reads
-`APP_LAKESIDE_ENTRA_USERNAME`), and the shared pair when its own is unset. An
-application with one registration sets the shared pair alone; one with several in one
-process (a console's `google` beside a portal's `directory`) gives each its own person.
-A registration with an empty `ClientID` is not made under the tag either (see
-"Registering sign-in methods"), so the environment gives each registration a placeholder
-client ID, which nothing reads. The tag is for development: a `skipAuth` binary admits whoever the environment names.
-A test signs in through it with `sessiontest.Browser.SignInThroughDirectory`, which sets
-the registration's own pair and follows the login route to the callback; without the
-tag it skips the test.
+Built with the `skipAuth` build tag, the Azure, Google and OpenID Connect methods contact
+no provider. In a development build a provider's button opens the development sign-in
+page, which the registration's login route writes, and the developer picks a person or
+types a name there:
+
+- under "Have signed in with" and the button's label, the accounts with a link that
+  signs them in through this registration;
+- under "Have no password", on the page of a registration that declares its provider's
+  names the application's own (`SeededUsers`, as the persona sign-in does) and on no
+  other page, the accounts that hold no password and that no link signs in through any
+  registration of the login page, such as the ones a seed made. Picking one signs them
+  in at once and links them to the registration;
+- under "Have not signed in through any provider", the accounts that hold a password and
+  that no link signs in through any registration of the login page. Picking one links
+  them to the registration by the rules a real first sign-in passes: they confirm their
+  password first;
+- under "Someone else", a field for any name. An account that signs in only through
+  another registration is in no list, and neither is an account with no password and no
+  link on the page of a registration that does not declare `SeededUsers`; typing its
+  name reaches it.
+
+A list with nobody in it is left out, its heading and its line, except the first, which
+says that nobody has signed in with the button yet. A password counts as a sign-in counts
+it: on an `Auth` that registers no password method, an account that still holds one is
+listed as an account with none.
+
+A disabled account keeps its place in its list with the word "disabled" on its button,
+and picking it is refused as its real sign-in is (`user_disabled`).
+
+On a registration whose directory gives the roles (built with `RoleSync`) the page shows a
+box for each role the role store holds in the global partition and in every tenant domain
+(`UserRoleManager.RoleNames`), and the person picked holds the roles ticked and no
+others. Every box starts ticked; after a pick the boxes start as that pick left them,
+remembered for a year in a cookie of the registration's own, limited to its login route,
+which decides nothing but which boxes start ticked.
+
+A script or a test names the person in the login route's address and skips the page:
+
+    GET <prefix>/user/<registration>/login?as=<person>&roles=<role>,<role>&returnUrl=<path>
+
+The first `as` that is not empty counts, without the space around it. `roles` may be
+repeated or hold a list with commas, and is read only on a registration whose directory
+gives the roles. The login route sends the browser straight to the callback, which signs
+in whoever the address names by the rules a real sign-in passes. The simulated claims are
+the ones the real token carries: the Azure `preferred_username` and `roles`, the Google
+verified `email` (the groups the simulated lookup answers are the roles the address
+named), and the OpenID Connect provider's `sub`, `email`, `name` and `roles`. Nothing is
+read from the environment.
+
+Only a method the build simulates opens the page, which is one whose verifier is its
+package's own (`azure.NewOIDC`, `google.NewOIDC`, `oidc.NewVerifier`), built by the
+registration or set as its configuration's `Authenticator`. A verifier of any other type
+set there is asked as it stands in every build, and a Google registration that syncs
+roles reads the person's groups from Google with its token. A registration with an empty
+`ClientID` is not made under the tag either (see "Registering sign-in methods"), so the
+environment gives each registration a placeholder client ID, which nothing reads. The tag
+is for development: in a `skipAuth` binary any page that sends a browser to the address
+signs it in as whoever the address names, and `NewAuth` refuses the build on Cloud Run. A
+test signs in through it with `sessiontest.Browser.SignInThroughDirectory`, which goes to
+the address and follows the login route to the callback; without the tag it skips the
+test.
 
 ## Login refusal codes
 
@@ -3693,7 +3913,7 @@ table is the wire contract:
 | `organization_mismatch` | `RefusedOrganizationMismatch` | WorkOS: the profile belongs to another organization than the login requested. |
 | `no_roles` | `RefusedNoRoles` | The directory asserted no role the application recognizes: refused before anything is resolved or written, or by role synchronization once the session stood, for a method that cannot tell beforehand. |
 | `no_email_claim` | `RefusedNoEmailClaim` | Google: the ID token carries no `email` claim. |
-| `identity_rejected` | `RefusedIdentityRejected` | Auth: the account rule rejected the identity (its own code wins when it sets one), linked a user that has a password without confirmation, asked for a password confirmation on an Auth that registers no password method, a password-less user who signs in through another connection was matched or linked without trust, a password-less user who already signs in through an identity was matched by the sign-in name with no verified address to prove it, a password-less user who has never signed in and holds no email address was matched by a sign-in name the method does not vouch for, provisioned a new user for an identity whose verified address another user holds verified, a sign-in whose method vouches for its address reached a user who holds no verified address while another user holds that address verified, or the identity resolved to another user than it waited on. |
+| `identity_rejected` | `RefusedIdentityRejected` | Auth: the account rule rejected the identity (its own code wins when it sets one), linked a user that has a password without confirmation, asked for a password confirmation on an Auth that registers no password method, a password-less user who signs in through another connection was matched or linked without trust, a password-less user who already signs in through an identity was matched by the sign-in name with no verified address to prove it, a password-less user who has never signed in and holds no email address was matched by a sign-in name the method does not vouch for, provisioned a new user for an identity whose verified address another user holds verified, for one whose verified address no user holds and is a user's username, for a sign-in that entered the code mailed to an invited address that a user holds, confirmed or not, or that is a user's username, or under a username that is an address another user holds, confirmed or not, a sign-in whose method vouches for its address reached a user who holds no verified address while another user holds that address verified, or the identity resolved to another user than it waited on. |
 | `address_held_unconfirmed` | `RefusedAddressHeldUnconfirmed` | Auth: the sign-in would make a new account, its method vouches for its address, and an account with a password holds that address unconfirmed. Nothing is written; the person signs in to that account with its password and the mailed code confirms the address. |
 | `address_held_no_password` | `RefusedAddressHeldNoPassword` | Auth: the same, where the account that holds the address has no password to sign in with. Nothing is written; an administrator settles it. |
 | `not_invited` | `RefusedNotInvited` | Auth: the sign-in method is invite only, and the person holds no account and carries no invitation. |
@@ -3701,10 +3921,10 @@ table is the wire contract:
 | `invitation_expired` | `RefusedInvitationExpired` | Auth: through a sign-in method that is invite only, the invitation the sign-in carried, which alone admitted the person, had expired or been used by the time the sign-in accepted it; nothing is provisioned. It is also the answer to a sign-in code mailed for an invitation, and to the sign-in that entered it, once that invitation was used, withdrawn or ran out: the code accepts nothing. |
 | `invitation_spent` | `RefusedInvitationSpent` | Auth: a sign-in code asked for, or entered, to accept an invitation that takes no more codes: twenty-five were entered for it and none accepted it. The count is the invitation's, across every sign-in that carried it, and never starts again, so nothing more is mailed for it and no code is compared. The person asks whoever invited them for a new invitation (see "The second factor"). |
 | `address_spent` | `RefusedAddressSpent` | Auth: a sign-in code asked for, or entered, for an address a person typed at the code step, once twenty-five wrong codes were entered for that address. The count is the address's, across every account and sign-in that typed it; no time resets it, only the right code does. Nothing more is mailed to the address from this step and no code is compared. The person asks an administrator to put the address on their account (see "The second factor"). |
-| `codes_spent` | `RefusedCodesSpent` | Auth: a sign-in code asked for, or entered, for an account that holds an address, once twenty-five wrong codes were entered for the account. The count is the account's, across every sign-in that waited on the account's own code; no other account's codes are in it, and no time resets it. Nothing more is mailed to the account from this step and no code is compared. The right code resets the count while it is not spent; after that a password chosen at a reset link does, or an administrator who clears the count's row (see "The second factor"). |
+| `codes_spent` | `RefusedCodesSpent` | Auth: a sign-in code asked for, or entered, for an account's own code (the one mailed to the address the account holds, or, where it holds none, to the address Google vouched for in that sign-in), once twenty-five wrong codes were entered for the account. The count is the account's, across every sign-in that waited on the account's own code; no other account's codes are in it, and no time resets it. Nothing more is mailed to the account from this step and no code is compared. The right code resets the count while it is not spent; after that a password chosen at a reset link does, or an administrator who clears the count's row (see "The second factor"). |
 | `invitation_not_open` | `RefusedInvitationNotOpen` | Auth: a sign-in code mailed for an invitation, entered in a browser that carries no invitation or another one. The code is not compared, nothing is written, and it takes its place in the invitation's count. The person opens the invitation's link again and enters the code. |
 | `invitation_address` | `RefusedInvitationAddress` | Auth: a sign-in or an acceptance by hand carried an invitation mailed to another address than the one it answers for (the one the method verified, or the account's own); refused before anything is read or written, the invitation left standing. A sign-in through an identity that asserts no address, or one its method did not verify, which accepts by a mailed code, is refused with it once the accounts are read and before anything is written: the account it is linked to, or would be linked to, is not the one that holds the invited address. An account that names itself and has not confirmed the invited address is not refused at a sign-in, which waits for the code mailed to the invited address; its acceptance by hand, where nothing can wait, is refused with this code and a sentence that says to sign in again from the invitation's link. The login page names the invited address and asks for a sign-in with that account. |
-| `organization_account_required` | `RefusedOrganizationAccountRequired` | Auth: a sign-in, a sign-up with a password or an acceptance by hand carried an invitation that makes a tenant entered through its directory only, and came through no organization's directory (a password, a personal account, a session established any other way); refused before anything is read or written, no account made and the invitation left standing. The login page asks for a sign-in with the organization's account. |
+| `organization_account_required` | `RefusedOrganizationAccountRequired` | Auth: a sign-in, a sign-up with a password or an acceptance by hand carried an invitation that makes a tenant entered through its directory only, and came through no organization's directory (a password, a personal account, a registration that declares seeded users, a session established any other way); refused before anything is read or written, no account made and the invitation left standing. The login page asks for a sign-in with the organization's account. |
 | `guest_account` | `RefusedGuestAccount` | Auth: the identity is a guest of its directory (an Entra B2B guest), which the standard account rule refuses. |
 | `policy_denied` | `RefusedByPolicy` | Auth: the sign-in policy denied the sign-in (its own code wins when it sets one). |
 | `user_disabled` | `RefusedUserDisabled` | Auth: the sign-in resolved to a disabled user. |

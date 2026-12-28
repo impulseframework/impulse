@@ -401,7 +401,16 @@ const fileScheme = "file://"
 // Apply makes the deterministic half: the package, its migrations, its role file, its
 // construction on the data level, the invitation of its first administrator where it
 // invites one, and the development environment for its directory methods.
+// Last, the README's opening is told again for the application the change leaves
+// (retellingOpening).
 func (au Auth) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
+	return retellingOpening(a, func() (*Change, error) {
+		return au.apply(ctx, a, exec)
+	})
+}
+
+// apply is Apply before the README's opening is told again.
+func (au Auth) apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := au.Validate(a); err != nil {
 		return nil, err
 	}
@@ -502,7 +511,7 @@ func (au Auth) developDirectories(a *app.App, outlet *OutletChoice, spec *authpk
 			if err := writeMethodEnv(a, au.Name, &spec.Methods[i], outletCallback(a, &outlet.Site, &outlet.Outlet, spec.Methods[i].Name), ch); err != nil {
 				return err
 			}
-			slotHandoff(ch, servedElsewhere(a, []app.Site{outlet.Site}), au.Name, &spec.Methods[i])
+			slotHandoff(ch, servedElsewhere(a, []app.Site{outlet.Site}), au.Name, &spec.Methods[i], callbackPath(outlet.Outlet.Prefix, spec.Methods[i].Name))
 			declarationHandoff(ch, a, &spec.Methods[i])
 		}
 	}
@@ -961,7 +970,9 @@ func (c *DataConfiguration) %[3]s() *%[4]s.Auth {
 	} else {
 		ch.didf("%s: the %s auth declared on DataConfiguration beside the %s auth (field, import)%s; %s: its accessor %s()", rel, au.Name, src.Name, settings, accessor, au.Pascal())
 	}
-	ch.skipf("%s: Close releases the %s auth only; release the %s auth too", rel, src.Name, au.Name)
+	if err := au.reportClose(rel, edited, src.Name, ch); err != nil {
+		return err
+	}
 	if !au.reportSiteAddress(data, edited, src, page, addresses, ch) {
 		au.reportLoginPage(rel, data, edited, src, page, ch)
 	}
@@ -1023,6 +1034,39 @@ func outletLoginPage(o *app.Outlet) string {
 	return path.Join("/", o.WebApp, "login")
 }
 
+// reportClose says what is left of releasing the added auth when the data level closes,
+// from the Close of DataConfiguration in the file the auth was declared in (src, as
+// edited): nothing where Close releases it already; where it does not, that Close
+// releases the source auth (from) and not this one, or that it releases neither; where
+// the file declares no Close, where to release it.
+func (au Auth) reportClose(rel string, src []byte, from string, ch *Change) error {
+	receiver, err := receiverName(rel, src, dataConfigType, closeMethod)
+	if errors.Is(err, app.ErrNoAnchor) {
+		ch.skipf("%s declares no %s of %s, so nothing the command read releases the %s auth: release it where the data level is closed, beside the %s auth (its %s())", rel, closeMethod, dataConfigType, au.Name, from, closeMethod)
+
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	releases, err := app.HasCall(rel, src, dataConfigType, closeMethod, receiver+"."+au.Name+"."+closeMethod)
+	if err != nil || releases {
+		return err
+	}
+	call := receiver + "." + au.Name + "." + closeMethod + "()"
+	releasesFrom, err := app.HasCall(rel, src, dataConfigType, closeMethod, receiver+"."+from+"."+closeMethod)
+	if err != nil {
+		return err
+	}
+	if releasesFrom {
+		ch.skipf("%s: %s releases the %s auth and not the %s auth; release it beside the %s auth (%s)", rel, closeMethod, from, au.Name, from, call)
+	} else {
+		ch.skipf("%s: %s releases neither the %s auth nor the %s auth; release the %s auth there (%s)", rel, closeMethod, from, au.Name, au.Name, call)
+	}
+
+	return nil
+}
+
 // reportLoginPage says where the links the added auth mails open. Where the outlet
 // serves a browser application the auth's settings name its login page, and the change
 // says so. Where they do not, because the outlet serves none or the settings method
@@ -1054,7 +1098,7 @@ func (au Auth) directoryFields(rel string, edited []byte, structName string, spe
 		return nil, edited, nil
 	}
 	if page == "" {
-		page = "/login"
+		page = unservedLoginPage
 	}
 	fields = []string{fmt.Sprintf("LoginURL: %q", page)}
 	if structName == "" {
@@ -1092,14 +1136,14 @@ func (au Auth) Meaning() string {
 	b.WriteString("Left to wire:\n\n")
 	items := []string{
 		fmt.Sprintf("Serve it from the %[3]s outlet. The outlet's declaration now names the auth with its methods (`generation.Auth(\"<module>/pkg/auth/%[1]s\", %[2]s)` on its `WithRouterOutlet`, or on `GenerateRoutes` for the default outlet), so the regenerated router mounts the %[1]s auth's session group under the outlet's prefix with one login route per method (`user/<registration>/login`, the callback and front-channel logout of a directory method, the password method's `user/password/login`), the methods route the login page renders from (`user/methods`), the pending sign-in routes, the invitation routes (`user/invitation`, which the login page opens a mailed invitation through) and the address routes (`user/email`), and with two auths declared binds the group's requests to the auth (`resource.BindAuth(%[1]s.Name)`) so permission checks and tenant visibility answer from the %[1]s store, and the library refuses a request asked of another auth's permission engine. The command gives the App what the generated `Handlers` and the generated contract now require, where the App is the base's: the Configurer hands it the %[1]s auth and the auth's identity client, the App holds the auth's session handlers, its identity client and its permission engine and answers a session's permissions from the engine of the auth the request came through, an additional outlet's `<Outlet>()` returns the %[1]s auth's `*%[1]s.Handlers` in place of the handlers of the auth the outlet served before, and every test configurer that builds that App answers the new accessors (the did lines say what was written, and the skipped lines what an App that is not the base's still needs). In the sites layout the App is the one of the outlet's site, and no other site is touched. The default outlet's session surface is the App's embedded `*<auth>.Handlers`: where the outlet is the only one of its program that declares an auth and the program generated no management before (a site `impulse add site` laid in), the command points the embedded handlers, the App's permission engine and its identity client at the %[1]s auth; anywhere else it stays yours to change. The outlet's web app names the auth's XSRF cookie, `%[1]s.XSRFCookie` (`%[1]s-xsrf`), in its HttpClient configuration (`withXsrfConfiguration`), since the browser echoes that cookie in the X-XSRF-TOKEN header, and its login page renders from the methods route. %[4]s Under a hand-written router the declaration carries no Auth to point, and the skipped list above says to mount the group in the router.", au.Name, strings.Join(declarations, ", "), au.Outlet, webPlan()),
-		fmt.Sprintf("Check its roles. The package hands its role file to the engine when the data level constructs it; a release and the development bootstrap both check the role policy of every auth the `Auths` of `pkg/deploy`'s `Command` name, the %[1]s auth among them, and print what the store holds that the release cannot use as written.%[2]s Add the %[1]s auth's row to the roles validation test in `pkg/deploy` (`access.ValidateRoles` over the collection, parsing `%[1]s.Roles()`), its expected warnings empty, so a warning the deploy would print is accepted in code or fixed in the role; `impulse check` warns while the row is missing.", au.Name, au.identitiesNote()),
-		mailItem(au.Name, au.Outlet),
+		fmt.Sprintf("Check its roles. The package hands its role file to the engine when the data level constructs it; a release and the development bootstrap both check the role policy of every auth the `Auths` of `pkg/deploy`'s `Command` name, and print what the store holds that the release cannot use as written; the lines above say whether the command named the %[1]s auth there.%[2]s Add the %[1]s auth's row to the roles validation test in `pkg/deploy` (`access.ValidateRoles` over the collection, parsing `%[1]s.Roles()`), its expected warnings empty, so a warning the deploy would print is accepted in code or fixed in the role; `impulse check` warns while the row is missing.", au.Name, au.identitiesNote()),
+		mailItem(au.Name, au.Outlet, !au.rolesSynced()),
 	}
 	if !au.rolesSynced() {
 		items = append(items, signUpItem(au.Name))
 	}
 	if au.directory() {
-		items = append(items, fmt.Sprintf("Register it. The environment template now carries each directory method's variables (`APP_%s_<REGISTRATION>_*`): set the redirect URL to the browser-facing callback under the %s outlet's prefix (through the dev proxy in development), and fill the rest in when the application is registered with its directory. Until then the Procfile builds with the session library's `skipAuth` tag, which simulates the directory: every sign-in through a registration is `APP_<REGISTRATION>_USERNAME`, or `APP_USERNAME` when that is unset.", strings.ToUpper(au.Name), au.Outlet))
+		items = append(items, fmt.Sprintf("Register it. The environment template now carries each directory method's variables (`APP_%s_<REGISTRATION>_*`): set the redirect URL to the browser-facing callback under the %s outlet's prefix (through the dev proxy in development), and fill the rest in when the application is registered with its directory. Until then the Procfile builds with the session library's `skipAuth` tag, which simulates the directory: a registration's button opens the development sign-in page, where a developer picks a person or types a name, and a script or a test names the person in the address (`<prefix>/user/<registration>/login?as=<person>`).", strings.ToUpper(au.Name), au.Outlet))
 	}
 	items = append(items,
 		fmt.Sprintf("Release it. Close the %s auth where the data level closes the others.", au.Name),
@@ -1161,5 +1205,5 @@ func (au Auth) skipAuthTests() string {
 		return ""
 	}
 
-	return " Prove the directory methods under `-tags skipAuth` with the library's simulated sign-in (`sessiontest.Browser.SignInThroughDirectory`, which names the registration and the person, and follows the login route to the callback), as the reference's `test/integration/outlets_test.go` does; under the default build it skips the test and says why, so `go test ./...` without the tag skips them visibly and CI runs with it."
+	return " Prove the directory methods under `-tags skipAuth` with the library's simulated sign-in (`sessiontest.Browser.SignInThroughDirectory`, which names the registration and the person, and follows the login route to the callback); the reference's `test/integration/outlets_test.go` signs in through the simulated directory with the round trip under that helper (`sessiontest.Browser.DirectoryRoundTrip`, in its harness's `loginPortal`); under the default build it skips the test and says why, so `go test ./...` without the tag skips them visibly and CI runs with it."
 }

@@ -258,7 +258,7 @@ func TestSignInLive_aPersonLeavesASector(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 	hazards := newBrowser(t, s, consoleAPI)
 	hazards.signIn(ctx, "hazards")
 

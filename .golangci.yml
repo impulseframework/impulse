@@ -758,6 +758,40 @@ linters:
       - gosec
       path: persona/(.*/)?picker\.go
       text: G710
+    # The development sign-in page's remembered ticks are Secure as every cookie the Auth
+    # writes is, by cookie.SecureCookie(), which is false only in the insecurecookie
+    # development build; they are written with http.SetCookie because the cookie client's
+    # writes fix the path at "/", and the ticks are limited to the login route's path.
+    - linters:
+      - gosec
+      path: session/auth_development_signin_skipAuth\.go
+      text: G124
+    # The cookie that ties a sign-in to the browser that started it is Secure wherever the
+    # issuer is https; an http issuer, which AllowInsecureIssuer admits for development, can
+    # set no Secure cookie, so Secure follows the issuer's scheme and is not a constant.
+    - linters:
+      - gosec
+      path: persona/(.*/)?browser\.go
+      text: G124
+    # The test makes an access token in the unauthenticated form the provider library made
+    # before (op.NewAESCrypto, deprecated for that reason) to prove persona refuses it.
+    - linters:
+      - staticcheck
+      path: persona/persona_test\.go
+      text: 'SA1019: github\.com/zitadel/oidc/v3/pkg/op\.NewAESCrypto'
+    # The test sources each starting application's environment template with the shell and
+    # prints the variable of the key it holds, named by the test's own table: no input
+    # from outside the test reaches the command.
+    - linters:
+      - gosec
+      path: cmd/impulse/internal/skeleton/secretkey_test\.go
+      text: G204
+    # The test replaces os.Stdout to see that New writes nothing there, which no other test
+    # of the package may share, so it runs alone.
+    - linters:
+      - paralleltest
+      path: session/cookie/key_test\.go
+      text: TestNew_theKey
     - linters:
       - revive
       path: persona/(.*/)?provider\.go

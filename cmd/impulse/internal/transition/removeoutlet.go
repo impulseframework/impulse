@@ -24,9 +24,9 @@ import (
 )
 
 // RemoveOutlet removes a router outlet: its declaration and, for a session outlet, its
-// generated client and browser project, from every site that declares it. The router
-// group that mounted it, the App's handlers for it, its configuration, its tests, and the
-// members that were only on it are the agent's.
+// generated client and browser project, with the project's brand on the server, from every
+// site that declares it. The router group that mounted it, the App's handlers for it, its
+// configuration, its tests, and the members that were only on it are the agent's.
 type RemoveOutlet struct {
 	// Name is the outlet's name, as WithRouterOutlet declares it.
 	Name string
@@ -71,13 +71,33 @@ func (r RemoveOutlet) declaring(a *app.App) []app.Site {
 
 // Apply makes the deterministic half: the generator program loses the outlet and its
 // client target; the outlet's browser project is deleted and taken out of the workspace,
-// the package scripts, and the Procfile; @outlet lists that name the outlet beside others
-// drop it; and go generate runs. What names the outlet in the router, the App, the
-// configuration, the tests, and the members that were only on it are the agent's.
+// the package scripts, and the Procfile; the project's brand leaves the server's package
+// and the brands the main hands the maintenance page (writeServerBrands); @outlet lists
+// that name the outlet beside others drop it; in the flat layout the README's Layout and
+// Browser apps sections speak of the projects left, and the comment at the head of the
+// Procfile describes their processes (browserAccounts); and go generate runs.
+// What names the outlet in the router, the App, the configuration, the tests, and the
+// members that were only on it are the agent's.
+// Last, the README's opening is told again for the application the change leaves
+// (retellingOpening).
 func (r RemoveOutlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
+	return retellingOpening(a, func() (*Change, error) {
+		return r.apply(ctx, a, exec)
+	})
+}
+
+// apply is Apply before the README's opening is told again.
+func (r RemoveOutlet) apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := r.Validate(a); err != nil {
 		return nil, err
 	}
+	browsers, err := readBrowserAccounts(a)
+	if err != nil {
+		return nil, err
+	}
+	// Where the command read the comment at the head of the Procfile, the comment's own
+	// line says what became of it.
+	commentRead := browsers.procfile != nil
 	ch := &Change{Command: r.Command()}
 	sites := r.declaring(a)
 	for i := range sites {
@@ -93,10 +113,21 @@ func (r RemoveOutlet) Apply(ctx context.Context, a *app.App, exec check.Execer) 
 		}
 		noteIdentityRetired(a, &sites[i], r.Name, ch)
 		for _, t := range targets {
-			if err := r.removeProject(a, g, t, ch); err != nil {
+			if err := r.removeProject(a, g, t, commentRead, ch); err != nil {
 				return nil, err
 			}
 		}
+	}
+	// In the flat layout the README's Layout section and Browser apps section speak of the
+	// projects left, and the Procfile's comment describes their processes, where each is
+	// still the tool's.
+	if err := browsers.retell(a, ch); err != nil {
+		return nil, err
+	}
+	// The removed project's brand goes from the server with it: the server's package is
+	// written from the declarations left, and the main no longer hands it.
+	if err := writeServerBrands(a, ch); err != nil {
+		return nil, err
 	}
 	if err := r.detachMembers(a, ch); err != nil {
 		return nil, err
@@ -144,8 +175,9 @@ func (r RemoveOutlet) editProgram(a *app.App, g *app.Generator, targets []app.TS
 // removeProject deletes the browser project the outlet's client was generated into and
 // takes it out of angular.json, the package scripts, and the Procfile. A client directory
 // outside any project loses its generated files only. Each edit that cannot be made is
-// recorded as skipped.
-func (r RemoveOutlet) removeProject(a *app.App, g *app.Generator, target app.TSTarget, ch *Change) error {
+// recorded as skipped. commentRead says the command read the comment at the head of the
+// Procfile (unregisterProcess).
+func (r RemoveOutlet) removeProject(a *app.App, g *app.Generator, target app.TSTarget, commentRead bool, ch *Change) error {
 	w, ok := a.WebAppFor(target.Dir)
 	if !ok {
 		return r.removeGenerated(a, target.Dir, ch)
@@ -176,7 +208,7 @@ func (r RemoveOutlet) removeProject(a *app.App, g *app.Generator, target app.TST
 		return err
 	}
 	r.unregisterScripts(a, w.Dir, project.Name, ch)
-	r.unregisterProcess(a, project.Name, ch)
+	r.unregisterProcess(a, project.Name, commentRead, ch)
 
 	return nil
 }
@@ -330,8 +362,11 @@ func withoutProjectScripts(data []byte, project string) (edited []byte, retracte
 	return edited, retracted, err
 }
 
-// unregisterProcess removes the Procfile process running the project's dev server.
-func (r RemoveOutlet) unregisterProcess(a *app.App, project string, ch *Change) {
+// unregisterProcess removes the Procfile process running the project's dev server. Where
+// the command read the comment at the head of the Procfile (commentRead), the comment's
+// own line says what became of it; elsewhere the line says the comments that describe the
+// process are still there.
+func (r RemoveOutlet) unregisterProcess(a *app.App, project string, commentRead bool, ch *Change) {
 	data, mode, err := readFile(a, "Procfile")
 	if err != nil {
 		ch.skipf("Procfile: not read (%v); remove the process running the %s dev server", err, project)
@@ -359,6 +394,11 @@ func (r RemoveOutlet) unregisterProcess(a *app.App, project string, ch *Change) 
 	}
 	if err := os.WriteFile(a.Abs("Procfile"), []byte(procfile.String()), mode); err != nil {
 		ch.skipf("Procfile: not written (%v)", err)
+
+		return
+	}
+	if commentRead {
+		ch.didf("Procfile: removed the %s process", strings.Join(removed, " and "))
 
 		return
 	}
@@ -548,7 +588,7 @@ func (r RemoveOutlet) Meaning() string {
 	pascal := strings.ToUpper(r.Name[:1]) + r.Name[1:]
 	upper := strings.ToUpper(r.Name)
 	var b strings.Builder
-	fmt.Fprintf(&b, "A router outlet is a second URL space on the same host, declared by `WithRouterOutlet` and mounted by the router: the generated router from the declaration itself, a hand-written one through the generated `generated%sRoutes`. The declaration is gone, so the generator no longer emits the outlet's routes, handlers, client, or its group in the generated router, and everything that referred to them has to go with it.\n\n", pascal)
+	fmt.Fprintf(&b, "A router outlet is a second URL space on the same host, declared by `WithRouterOutlet` and mounted by the router: the generated router from the declaration itself, a hand-written one through the generated `generated%sRoutes`. The declaration is gone, so the generator no longer emits the outlet's routes, handlers, client, or its group in the generated router, and everything that referred to them has to go with it. A session outlet's browser project went with it, and so did its brand on the server: `pkg/brand` no longer declares it or holds its logo, and the main no longer hands it to the maintenance page.\n\n", pascal)
 	b.WriteString("Left to unwire:\n\n")
 	items := []string{
 		fmt.Sprintf("The router: under the generated router, the `%s` field of the application's `Hooks`, which no longer exists (a hook naming it fails to compile); under a hand-written router, the group that mounted `generated%sRoutes` under the outlet's prefix, the prefix's not-found handler, and, for a session outlet, the routes that served its browser application (deep links and assets under `/%s/`).", pascal, pascal, r.Name),

@@ -22,7 +22,7 @@ import (
 // administrator signed in with the password, charts Bastion and reads it all the same.
 // Nobody else here is exempt, since none of them is a marshal of Bastion itself, the
 // one other person a directory-only sector admits by password
-// (TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword): the dispatcher, who holds
+// (TestDirectoryOnly_aSectorsOwnMarshalEntersWithAPassword): the pilot, who holds
 // global roles and a role at Bastion, and the archivist, who holds a role in every
 // sector, chart the sectors that are not directory only, and Bastion, which their
 // charts list as not available, with the reason, answers them as a sector that does
@@ -72,9 +72,9 @@ func TestSuperAdministrator_entersEverySector(t *testing.T) {
 
 	enters("the governor, a super administrator", governor, []string{anvil, bastion, cinder}, true)
 
-	dispatcher := newBrowser(t, s, consoleAPI)
-	dispatcher.signIn(ctx, "dispatcher")
-	enters("the dispatcher, who holds global roles and a role at Bastion", dispatcher, []string{anvil}, true)
+	pilot := newBrowser(t, s, consoleAPI)
+	pilot.signIn(ctx, "pilot")
+	enters("the pilot, who holds global roles and a role at Bastion", pilot, []string{anvil}, true)
 
 	archivist := newBrowser(t, s, consoleAPI)
 	archivist.signIn(ctx, "archivist")

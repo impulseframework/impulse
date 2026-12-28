@@ -222,8 +222,11 @@ func authNames(a *app.App) string {
 // and client; and, under the generated router, the App answers what the regenerated
 // Handlers asks of it for the outlet, so the application builds and passes its own checks
 // as the command leaves it. That last half is written after go generate, since it names
-// the types the regenerated router declares. The outlet's members and what the tests
-// prove of it are the agent's.
+// the types the regenerated router declares. In the flat layout the README's Layout
+// section lists the browser project and its Browser apps section speaks of it, and the
+// comment at the head of the Procfile describes its process, where each is still the
+// tool's (browserAccounts). The outlet's members and what the tests prove of it are the
+// agent's.
 func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := o.Validate(a); err != nil {
 		return nil, err
@@ -240,6 +243,14 @@ func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chan
 			return nil, err
 		}
 		o.Auth = name
+	}
+	opening, err := readOpening(a)
+	if err != nil {
+		return nil, err
+	}
+	browsers, err := readBrowserAccounts(a)
+	if err != nil {
+		return nil, err
 	}
 	ch := &Change{Command: o.Command()}
 
@@ -264,9 +275,20 @@ func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chan
 		if err := o.renderProject(a, g, source, auth, ch); err != nil {
 			return nil, err
 		}
+		// The README and the Procfile's comment speak of the workspace's browser
+		// applications as they are now, before the console's move notes the lines of each
+		// that name its old API by number.
+		if err := browsers.retell(a, ch); err != nil {
+			return nil, err
+		}
 		var err error
 		if moved, err = o.moveConsole(a, site, ch); err != nil {
 			return nil, err
+		}
+		if site.GeneratedRouter {
+			if err := writeServerBrands(a, ch); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -274,6 +296,9 @@ func (o Outlet) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Chan
 		return nil, err
 	}
 	if err := o.serve(a, site, auth, ch); err != nil {
+		return nil, err
+	}
+	if _, err := opening.retell(a, ch); err != nil {
 		return nil, err
 	}
 	// Nothing edits the application after this: the lines the move noted are named where
@@ -1317,7 +1342,7 @@ func (o Outlet) Meaning() string {
 		if o.Auth != "" {
 			auth = "the " + o.Auth + " auth"
 		}
-		fmt.Fprintf(&b, "This is a session outlet: a browser surface bound to %s (the program declares it with that auth's `Auth` and `WebApp(\"/%s\")`), so its people sign in under `/%s/user/login` and the generated router serves its browser application from `/%s/`. Under the generated router the command gives the App what the generated `Handlers` now requires, in a new file of the App's package (`%s_outlet.go`): `%s()` returning the auth's session handlers (an auth's embedded session manager satisfies its handler interface, so the method returns it), and the `%sDeepLink` and `%sAssets` pair serving the outlet's built bundle through the resource package's served browser app, like the console's. The bundle's directory comes from configuration: the `Configurer` gains `%sDist()`, the site configuration reads it from `APP_%s_DIST` with the outlet's directory under the web workspace's `dist` as the default (`web/dist/%s`), the environment template names the variable, and the test configurers answer it with no directory, as they answer the console's. Where the application's own files do not read as the skeletons write them (no `Configurer` interface, an App that holds no handlers of the auth), the command writes nothing there, and the changes list what is missing under what it could not make; the compiler holds the App to it. A route of the outlet's own goes in the `%s` field of the application's `Hooks`, inside the outlet's guards. Decide which resources the %s outlet serves and annotate them; then run `go generate ./...`. Extend the integration tests: sign in under `/%s/user/login` and read `user-domains` and the permission digest there, and show a resource that is not a member answers not found under the prefix. If the outlet's audience is another population, add an auth for it (`impulse add auth`), point the outlet's `Auth` at it, and add its development login to the bootstrap identities. The new browser application is named for the application and the outlet (the application's name, then %s), in its titles and in the skeleton's brand declaration it carries (`brand.json` in its directory): give it its own logo and colors, and another name where it should have one, and run `impulse brand`, which writes them into `pkg/brand` and names the line that hands the brand to the maintenance page in the main (`maintenance.Brands`, under `/%s`).\n\n", auth, o.Name, o.Prefix, o.Name, o.Name, pascal, pascal, pascal, pascal, upper, o.Name, pascal, o.Name, o.Prefix, titleWords(o.Name), o.Name)
+		fmt.Fprintf(&b, "This is a session outlet: a browser surface bound to %s (the program declares it with that auth's `Auth` and `WebApp(\"/%s\")`), so its people sign in under `/%s/user/login` and the generated router serves its browser application from `/%s/`. Under the generated router the command gives the App what the generated `Handlers` now requires, in a new file of the App's package (`%s_outlet.go`): `%s()` returning the auth's session handlers (an auth's embedded session manager satisfies its handler interface, so the method returns it), and the `%sDeepLink` and `%sAssets` pair serving the outlet's built bundle through the resource package's served browser app, like the console's. The bundle's directory comes from configuration: the `Configurer` gains `%sDist()`, the site configuration reads it from `APP_%s_DIST` with the outlet's directory under the web workspace's `dist` as the default (`web/dist/%s`), the environment template names the variable, and the test configurers answer it with no directory, as they answer the console's. Where the application's own files do not read as the skeletons write them (no `Configurer` interface, an App that holds no handlers of the auth), the command writes nothing there, and the changes list what is missing under what it could not make; the compiler holds the App to it. A route of the outlet's own goes in the `%s` field of the application's `Hooks`, inside the outlet's guards. Decide which resources the %s outlet serves and annotate them; then run `go generate ./...`. Extend the integration tests: sign in under `/%s/user/login` and read `user-domains` and the permission digest there, and show a resource that is not a member answers not found under the prefix. If the outlet's audience is another population, add an auth for it (`impulse add auth`), point the outlet's `Auth` at it, and add its development login to the bootstrap identities. The new browser application is named for the application and the outlet (the application's name, then %s), in its titles and in the skeleton's brand declaration it carries (`brand.json` in its directory); under the generated router the command writes that brand into `pkg/brand` and hands it to the maintenance page in the main (`maintenance.Brands`, under `/%s`), and the lines above say what it wrote and handed. Give it its own logo and colors, and another name where it should have one, and run `impulse brand`, which writes them into the browser application and `pkg/brand` again.\n\n", auth, o.Name, o.Prefix, o.Name, o.Name, pascal, pascal, pascal, pascal, upper, o.Name, pascal, o.Name, o.Prefix, titleWords(o.Name), o.Name)
 		fmt.Fprintf(&b, "The outlet serves the live routes (`/%s/live/renew`, `/%s/live/unsubscribe`, `/%s/live/token`) through the App's one `LiveService`, the live service the data level opens over the application's Firestore database, so it needs no live wiring of its own; its browser application's list and record pages opt in through the client packages' live option as the console's do.\n\n", o.Prefix, o.Prefix, o.Prefix)
 		moved, renamed := "(the generator program, the project's `baseHref` and `servePath`, its proxy, environments, and base element)", "The hand-written Go (tests included), the README, the process files and the environment template that named `/api` name `/console/api`; that rewrite is of text, so read each line the changes list. "
 		if !o.Fresh {
@@ -1325,7 +1350,7 @@ func (o Outlet) Meaning() string {
 			moved = "(the generator program, the project's `baseHref` and `servePath`, its manifest's id and base element)"
 			renamed = "The command renames the console's old API path in no other file, since nothing in the text tells the console's `/api` from another service's: the changes hand the rename to you in two edits, the project's proxy and environments, and every line of the hand-written Go (tests included), the README, the process files and the environment template that names `/api`. "
 		}
-		b.WriteString("Every browser outlet takes one shape: its API under its application's mount path (`/" + o.Name + "/api` under `/" + o.Name + "`), so the application's scope covers its own API, login, and callback routes; `impulse check` warns where an outlet's API sits elsewhere. With two browser applications none is mounted at `/`: an installed application's scope is every URL under its start, so one at `/` would own the origin and the other would never get its own install prompt, and the generator refuses the shape. A console that was alone at `/` therefore moved to `/console` with its API at `/console/api` " + moved + ", and the regenerated router answers the root alone with a redirect to `/console/`. The command follows the move through the application's own files and reports each by file and line. The App's `DeepLink` and `Assets` pair follows: the resource package's served browser app is built with the mount path (`resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\")`, which strips the mount prefix and rewrites the application's routes to its entry document, as the portal's reads in the reference). The console's auth is told its pages where they are now: `LoginURL`, `MailLoginURL` and `DevicePage` of the auth's `Settings`, where the application builds them outside its tests, name the page under `/console`. " + renamed + "What the command leaves is yours, and `login-pages`, `installable` and the application's own tests hold it: a path after a host's port (`http://127.0.0.1:8090/api`), a login page named outside the auth's settings or as a whole address, a `DevicePage` a test's settings name, a deep link composed by hand (`spaassets.DeepLink(next, \"/\")`), and a test that asks for a page at the root.\n")
+		b.WriteString("Every browser outlet takes one shape: its API under its application's mount path (`/" + o.Name + "/api` under `/" + o.Name + "`), so the application's scope covers its own API, login, and callback routes; `impulse check` warns where an outlet's API sits elsewhere. With two browser applications none is mounted at `/`: an installed application's scope is every URL under its start, so one at `/` would own the origin and the other would never get its own install prompt, and the generator refuses the shape. A console that was alone at `/` therefore moved to `/console` with its API at `/console/api` " + moved + ", and the regenerated router answers the root alone with a redirect to `/console/`. The command follows the move through the application's own files and reports each by file and line. The App's `DeepLink` and `Assets` pair follows: the resource package's served browser app is built with the mount path (`resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\")`, which strips the mount prefix and rewrites the application's routes to its entry document, as the portal's reads in the reference). The console's auth is told its pages where they are now: `LoginURL`, `MailLoginURL` and `DevicePage` of the auth's `Settings`, where the application builds them outside its tests, name the page under `/console`, and in the tests' constructions of the auth's `Settings` the page a mailed link opens, `MailLoginURL`, moves under `/console` too, the test's own scheme and host kept (`http://solo.test/login` becomes `http://solo.test/console/login`), and so does a device page a machine outlet named, `DevicePage`, while the tests' `LoginURL` stays where the suites expect a refused sign-in to return. " + renamed + "What the command leaves is yours, and `login-pages`, `installable` and the application's own tests hold it: a path after a host's port (`http://127.0.0.1:8090/api`), a login page named outside the auth's settings, or as a whole address outside the tests, a `LoginURL` a test's settings name, a deep link composed by hand (`spaassets.DeepLink(next, \"/\")`), and a test that asks for a page at the root.\n")
 
 		return b.String()
 	}

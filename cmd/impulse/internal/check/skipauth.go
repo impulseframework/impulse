@@ -17,10 +17,9 @@ import (
 // skipAuth verifies that the simulated directory stays where it belongs. An auth with a
 // method whose people sign in through a directory or an identity provider (azure, google,
 // workos) is signed in to in development and in the tests under the session library's
-// skipAuth build tag, which fabricates the sign-in from APP_USERNAME and APP_ROLES (or
-// the registration's own APP_<NAME>_USERNAME and APP_<NAME>_ROLES). Only the library reads
-// those variables, and only a development or test build carries the tag: a deployable
-// build that did would accept any name as a sign-in.
+// skipAuth build tag, where a provider's button opens the development sign-in page and
+// the login route's address names who signs in. Only a development or test build carries
+// the tag: a deployable build that did would accept any name as a sign-in.
 type skipAuth struct{}
 
 // skipAuthName is the check's name.
@@ -31,9 +30,6 @@ func (skipAuth) Name() string { return skipAuthName }
 func (skipAuth) Describe() string {
 	return "the simulated directory (the session library's skipAuth build tag) is confined to development and tests"
 }
-
-// simulatedVarRE matches the simulated directory's variables in Go source.
-var simulatedVarRE = regexp.MustCompile(`"APP_(?:[A-Z0-9_]+_)?(?:USERNAME|ROLES)"`)
 
 // buildFileRE matches the files a deployable build is described in.
 var buildFileRE = regexp.MustCompile(`^(?:Dockerfile.*|.*\.Dockerfile|cloudbuild.*\.ya?ml|Makefile|Taskfile.*\.ya?ml|skaffold.*\.ya?ml)$`)
@@ -62,16 +58,6 @@ func (c skipAuth) Run(_ context.Context, env *Env) Result {
 	}
 
 	var details []string
-	for _, rel := range a.GoFiles() {
-		src, err := os.ReadFile(a.Abs(rel))
-		if err != nil {
-			continue
-		}
-		if m := simulatedVarRE.Find(src); m != nil {
-			details = append(details, fmt.Sprintf("%s: reads %s, the simulated directory's variable; only the session library's skipAuth build reads it, and only in development and tests", rel, strings.Trim(string(m), `"`)))
-		}
-	}
-
 	buildFiles, err := c.buildFiles(a)
 	if err != nil {
 		return fail(c.Name(), err.Error())

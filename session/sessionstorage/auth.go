@@ -413,10 +413,12 @@ type AuthStore[Tx any] interface {
 	UserByEmail(ctx context.Context, email string) (*SessionUser, error)
 	// SetUserEmail puts an address on a user by hand, unverified, or takes it off
 	// (nil): an administrator's entry, which reserves the address. An address another
-	// user holds is a Conflict; on a store whose usernames are the addresses the
-	// entry is refused. Taking the address off ends, in the same transaction, the
-	// sign-in codes mailed for the user's pending sign-ins, so a code mailed before
-	// the change and entered after it is dead and writes nothing back.
+	// user holds is a Conflict, and so is one that is another user's username, in a
+	// sentence of its own (see the README's "Users and their email address"); on a
+	// store whose usernames are the addresses the entry is refused. Taking the address
+	// off ends, in the same transaction, the sign-in codes mailed for the user's
+	// pending sign-ins, so a code mailed before the change and entered after it is dead
+	// and writes nothing back.
 	SetUserEmail(ctx context.Context, id impulse.UUID, email *string, record *auditlog.Record) error
 	// VerifyUserEmail writes the address the person has just proven they read,
 	// verified at the database's time, replacing whatever the user held; on a store
@@ -453,6 +455,11 @@ type AuthStore[Tx any] interface {
 	// LiveMailLinks lists the live links of kind, oldest first: the invitations that
 	// still stand.
 	LiveMailLinks(ctx context.Context, kind MailLinkKind) ([]*MailLink, error)
+	// LiveMailLinksByEmail lists the live links of kind that were mailed to email, oldest
+	// first: the invitations that still stand for one person. The address is matched as
+	// it is stored, without regard to the case of its ASCII letters and to nothing else:
+	// no space is trimmed from either side.
+	LiveMailLinksByEmail(ctx context.Context, kind MailLinkKind, email string) ([]*MailLink, error)
 	// ConsumeMailLink consumes the live mail link holding tokenHash by a conditional
 	// update, so it is consumed once; a link that is not live is NotFound.
 	ConsumeMailLink(ctx context.Context, tokenHash []byte) error
@@ -770,6 +777,18 @@ type SignInRules[Tx any] struct {
 	// address or a username another account holds is a Conflict, and an acceptor that
 	// fails ends the sign-in with its error; none of them leaves an account.
 	NewAccount *InsertSessionUser
+	// Waiting are the invitations that stand for the address the sign-in's method
+	// vouched for, oldest first, but the one the request carries, nil for none: the Auth
+	// gives them to the first pass of a sign-in through Google that carries Google's
+	// word for its address. SignIn accepts them where the sign-in makes the person's
+	// account (one it provisions, or the first link of an account made ahead with no
+	// password and no sign-in linked to it, that nobody has signed in to), whether or
+	// not their links were opened, and marks each one it accepted
+	// (sessioninfo.Invitation.Accepted). Where the identity is
+	// linked to nobody and the request carries no invitation, the oldest becomes the
+	// sign-in's own before the account rules decide. An account that stands accepts
+	// none of them: a person who has an account accepts each from its link alone.
+	Waiting []*sessioninfo.Invitation
 }
 
 // SignIn implements AuthStore.
@@ -787,7 +806,7 @@ func (a *Auth[Tx]) SignIn(ctx context.Context, req *sessioninfo.NewSessionReques
 		Account: rules.Account, Method: rules.Method, Audience: rules.Audience, SeededUsers: rules.SeededUsers, Policy: rules.Policy, Accept: rules.Accept, SignUp: rules.SignUp,
 		Directories: rules.Directories, Seat: rules.Seat, OnlyIn: rules.OnlyIn, NoPassword: rules.NoPassword,
 		TrustedDevice: rules.TrustedDevice, Proven: rules.Proven, ConfirmAddress: rules.ConfirmAddress, WaitedOn: rules.WaitedOn,
-		CodeAddress: rules.CodeAddress, NewAccount: rules.NewAccount,
+		CodeAddress: rules.CodeAddress, NewAccount: rules.NewAccount, Waiting: rules.Waiting,
 	}
 	if err := signinflow.SignIn(ctx, a.flow, id, session, req, flowRules); err != nil {
 		return impulse.NilUUID, errors.Wrap(err, "signinflow.SignIn()")
@@ -1090,6 +1109,19 @@ func (a *Auth[Tx]) LiveMailLinks(ctx context.Context, kind MailLinkKind) ([]*Mai
 	links, err := a.db.LiveMailLinks(ctx, kind, time.Now())
 	if err != nil {
 		return nil, errors.Wrap(err, "db.LiveMailLinks()")
+	}
+
+	return links, nil
+}
+
+// LiveMailLinksByEmail implements AuthStore.
+func (a *Auth[Tx]) LiveMailLinksByEmail(ctx context.Context, kind MailLinkKind, email string) ([]*MailLink, error) {
+	ctx, span := tracer.Start(ctx)
+	defer span.End()
+
+	links, err := a.db.LiveMailLinksByEmail(ctx, kind, email, time.Now())
+	if err != nil {
+		return nil, errors.Wrap(err, "db.LiveMailLinksByEmail()")
 	}
 
 	return links, nil

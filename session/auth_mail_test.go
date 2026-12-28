@@ -54,6 +54,9 @@ type mailLinks struct {
 	// whatever it answered.
 	beforeConsume func(ctx context.Context)
 	consumes      int
+	// listReads counts the store's reads of every live link of a kind (LiveMailLinks),
+	// and addressReads its reads of one address's (LiveMailLinksByEmail).
+	listReads, addressReads int
 
 	// records are the records of their acts the links were stored and withdrawn with, by
 	// the link's id, in the order the store was handed them (nil for none).
@@ -94,7 +97,9 @@ func (m *mailLinks) holds(email string, user *sessionstorage.SessionUser) {
 
 // expectAccounts gives the fixture's store the users-by-address lookup the invitation
 // answers make (UserByEmail), answered from accounts, NotFound for an address none
-// holds; once per fixture, so a test may call it freely.
+// holds, and the lookup of an address as a username (UserByUserName of a name with an
+// @), answered from the accounts' usernames; once per fixture, so a test may call it
+// freely.
 func (m *mailLinks) expectAccounts(f *authFixture) {
 	m.once.Do(func() {
 		f.store.EXPECT().UserByEmail(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, email string) (*sessionstorage.SessionUser, error) {
@@ -108,7 +113,26 @@ func (m *mailLinks) expectAccounts(f *authFixture) {
 
 			return nil, httpio.NewNotFoundMessage("no user holds the address")
 		}).AnyTimes()
+		f.store.EXPECT().UserByUserName(gomock.Any(), gomock.Cond(isAddress)).DoAndReturn(func(_ context.Context, name string) (*sessionstorage.SessionUser, error) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			for _, u := range m.accounts {
+				if strings.EqualFold(u.Username, name) {
+					row := *u
+
+					return &row, nil
+				}
+			}
+
+			return nil, httpio.NewNotFoundMessage("no user has the username")
+		}).AnyTimes()
 	})
+}
+
+// isAddress reports whether name is written as an email address, as the names the
+// address checks look up are.
+func isAddress(name string) bool {
+	return strings.Contains(name, "@")
 }
 
 // expectMailLinks gives the fixture's store a mail links table and returns it.
@@ -200,9 +224,26 @@ func expectMailLinks(f *authFixture) *mailLinks {
 	f.store.EXPECT().LiveMailLinks(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, kind sessionstorage.MailLinkKind) ([]*sessionstorage.MailLink, error) {
 		links.mu.Lock()
 		defer links.mu.Unlock()
+		links.listReads++
 		var live []*sessionstorage.MailLink
 		for _, l := range links.rows {
 			if l.Kind == kind && l.ConsumedAt == nil && time.Now().Before(l.ExpiresAt) {
+				row := *l
+				live = append(live, &row)
+			}
+		}
+
+		return live, nil
+	}).AnyTimes()
+	// The read by address matches as the stores do: the stored address, folded as
+	// sameAddress folds, against the one asked for.
+	f.store.EXPECT().LiveMailLinksByEmail(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, kind sessionstorage.MailLinkKind, email string) ([]*sessionstorage.MailLink, error) {
+		links.mu.Lock()
+		defer links.mu.Unlock()
+		links.addressReads++
+		var live []*sessionstorage.MailLink
+		for _, l := range links.rows {
+			if l.Kind == kind && l.ConsumedAt == nil && time.Now().Before(l.ExpiresAt) && sameAddress(l.Email, email) {
 				row := *l
 				live = append(live, &row)
 			}
@@ -241,6 +282,15 @@ func (m *mailLinks) keep(t *testing.T, call string, l *sessionstorage.MailLink, 
 		m.records = make(map[impulse.UUID][]*auditlog.Record)
 	}
 	m.records[l.ID] = append(m.records[l.ID], record)
+}
+
+// reads are how often the store was asked for every live link of a kind (list) and for
+// one address's (byAddress).
+func (m *mailLinks) reads() (list, byAddress int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.listReads, m.addressReads
 }
 
 // recordsOf are the records the writes of the link id were handed, in order.
@@ -408,7 +458,7 @@ func TestMailSettings_linkTokenInTheFragment(t *testing.T) {
 			kind    string
 			message mail.Message
 		}{
-			{kind: "invitation", message: m.invitationMessage("pat@lakeside.edu", token, time.Hour)},
+			{kind: "invitation", message: m.invitationMessage("pat@lakeside.edu", token, time.Hour, false)},
 			{kind: "verify", message: m.verificationMessage("pat@lakeside.edu", token, time.Hour)},
 			{kind: "signUp", message: m.signUpMessage("pat@lakeside.edu", token, time.Hour)},
 			{kind: "reset", message: m.passwordResetMessage("pat@lakeside.edu", token, time.Hour, AskedByPerson(), "")},
@@ -451,7 +501,7 @@ func TestMailSettings_Messages(t *testing.T) {
 	}{
 		{
 			name: "an invitation: the instruction and link, how long it is good for, then what to do if it was not expected and to keep the link",
-			got:  m.invitationMessage("pat@lakeside.edu", "tok_1", 7*24*time.Hour),
+			got:  m.invitationMessage("pat@lakeside.edu", "tok_1", 7*24*time.Hour, false),
 			want: mail.Message{To: "pat@lakeside.edu", Subject: "You are invited to Harbor", Text: `You are invited to Harbor.
 
 To accept the invitation, open this link:
@@ -461,6 +511,23 @@ The link is good for 7 days.
 
 Didn't expect this?
 If you were not expecting an invitation, ignore this message. Nothing changes.
+
+Keep the link to yourself
+Anyone who opens the link can accept the invitation in your place. Don't forward it.
+`},
+		},
+		{
+			name: "an invitation from an application that offers sign-in through Google: ignoring it changes nothing unless the person signs in with Google for the first time, which accepts it",
+			got:  m.invitationMessage("pat@lakeside.edu", "tok_1", 7*24*time.Hour, true),
+			want: mail.Message{To: "pat@lakeside.edu", Subject: "You are invited to Harbor", Text: `You are invited to Harbor.
+
+To accept the invitation, open this link:
+https://harbor.test/login#invitation=tok_1
+
+The link is good for 7 days.
+
+Didn't expect this?
+If you were not expecting an invitation, ignore this message. Nothing changes, unless you sign in to Harbor with Google for the first time. That accepts the invitation.
 
 Keep the link to yourself
 Anyone who opens the link can accept the invitation in your place. Don't forward it.
@@ -759,6 +826,82 @@ func authInviteCase4(t *testing.T) {
 	}
 	if len(links.rows) != 1 || len(recorder.Messages()) != 1 {
 		t.Errorf("rows = %d, messages = %d; want the invitation stored and mailed", len(links.rows), len(recorder.Messages()))
+	}
+}
+
+// TestAuth_invitationMailSaysWhatGoogleDoes pins where the invitation mail tells a person
+// who did not expect it that a first sign-in through Google accepts it: where the login
+// page offers a sign-in through Google that could admit the invited address. A Google
+// registration the page's list leaves out offers nothing, and neither does one held to
+// Workspaces the address is outside of, so their mail says that nothing changes. The
+// fixture registers the password method, so each invitation is sent.
+func TestAuth_invitationMailSaysWhatGoogleDoes(t *testing.T) {
+	t.Parallel()
+
+	const (
+		withGoogle    = "Nothing changes, unless you sign in to Harbor with Google for the first time. That accepts the invitation.\n"
+		withoutGoogle = "If you were not expecting an invitation, ignore this message. Nothing changes.\n"
+	)
+	googleListed := &MethodList{Methods: []AdvertisedMethod{{Name: "google", Label: "Google", Path: "/api/user/google/login"}}}
+	passwordListed := &MethodList{
+		Methods:        []AdvertisedMethod{{Name: "password", Label: "Password", Path: "/api/user/password/login"}},
+		ChangePassword: "/api/user/password/change", PasswordStrength: "/api/user/password/strength",
+	}
+	tests := []struct {
+		name string
+		// google says a Google registration is made, held to the Workspaces workspaces
+		// answers (nil for the one Workspace lakeside.edu); list is the login page's list,
+		// nil for a page wired without one; email is the invited address, "" for
+		// pat@lakeside.edu.
+		google     bool
+		workspaces func() google.WorkspaceSet
+		list       *MethodList
+		email      string
+		want       string
+	}{
+		{name: "a Google registration and no list: the page offers every registration, Google among them", google: true, want: withGoogle},
+		{name: "a Google registration the list names", google: true, list: googleListed, want: withGoogle},
+		{name: "a Google registration the list leaves out: the page offers no sign-in through Google", google: true, list: passwordListed, want: withoutGoogle},
+		{name: "no Google registration", want: withoutGoogle},
+		{name: "a Google registration held to one Workspace and no list, an address outside it: no Google sign-in on the page could admit it", google: true, email: "pat@other.example", want: withoutGoogle},
+		{name: "a Google registration of any Workspace, a Gmail address: no Google sign-in on the page could admit it", google: true, workspaces: google.AnyWorkspace, email: "pat@gmail.com", want: withoutGoogle},
+		{name: "a Google registration of any Workspace, an address at another domain", google: true, workspaces: google.AnyWorkspace, email: "pat@other.example", want: withGoogle},
+		{name: "a Google registration of any Google account, an address at another domain", google: true, workspaces: google.AnyGoogleAccount, email: "pat@other.example", want: withGoogle},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f, recorder, _ := newMailFixture(t, gomock.NewController(t))
+			if tt.google {
+				workspaces := google.Workspace("lakeside", "lakeside.edu")
+				if tt.workspaces != nil {
+					workspaces = tt.workspaces()
+				}
+				google.SignIn(f.auth, "google", resolveAll[google.Identity](), &google.Config{RoleSync: google.DisableRoleSync(), ClientID: "client", ClientSecret: "secret", RedirectURL: "https://app/google/callback", Workspaces: workspaces})
+			}
+			if tt.list != nil {
+				f.auth.Methods(tt.list)
+			}
+			email := tt.email
+			if email == "" {
+				email = "pat@lakeside.edu"
+			}
+
+			if _, err := f.auth.API().Invite(context.Background(), &InvitationRequest{Email: email, TenantID: "lakeside"}); err != nil {
+				t.Fatalf("Invite() error = %v", err)
+			}
+			sent := recorder.Messages()
+			if len(sent) != 1 {
+				t.Fatalf("messages = %d, want the one invitation", len(sent))
+			}
+			if !strings.Contains(sent[0].Text, "Didn't expect this?\n") || !strings.Contains(sent[0].Text, tt.want) {
+				t.Errorf("the invitation's text does not hold %q under \"Didn't expect this?\"", tt.want)
+			}
+			if tt.want == withoutGoogle && strings.Contains(sent[0].Text, "Google") {
+				t.Errorf("the invitation's text names Google, want it to say only that nothing changes")
+			}
+		})
 	}
 }
 
@@ -1287,6 +1430,7 @@ func authEmailCase1(t *testing.T) {
 	f, recorder, links := newMailFixture(t, gomock.NewController(t))
 	f.expectSession(sessionID, pat(userID))
 	f.store.EXPECT().UserByEmail(gomock.Any(), "Pat@Lakeside.edu").Return(nil, httpio.NewNotFoundMessage("none"))
+	f.store.EXPECT().UserByUserName(gomock.Any(), "Pat@Lakeside.edu").Return(nil, httpio.NewNotFoundMessage("none"))
 
 	rr := f.asUser(f.auth.Email().Add(), sessionID, map[string]string{"email": "Pat@Lakeside.edu"}, nil)
 	if rr.Code != http.StatusOK {
@@ -1436,6 +1580,7 @@ func authSignUpCase1(t *testing.T) {
 	f, recorder, links := newMailFixture(t, gomock.NewController(t))
 	passwordMethodRows(f, true, "Member")
 	f.store.EXPECT().UserByEmail(gomock.Any(), "new@lakeside.edu").Return(nil, httpio.NewNotFoundMessage("none"))
+	f.store.EXPECT().UserByUserName(gomock.Any(), "new@lakeside.edu").Return(nil, httpio.NewNotFoundMessage("none"))
 
 	if rr := f.serve(f.auth.SignUp().Start(), http.MethodPost, "/sign-up", map[string]string{"email": "new@lakeside.edu"}, nil); rr.Code != http.StatusOK {
 		t.Fatalf("Start() = %d %s, want 200", rr.Code, rr.Body.String())

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 
 	"github.com/go-playground/errors/v5"
@@ -37,6 +38,24 @@ type CastRoles interface {
 	AddUserRoles(ctx context.Context, scope accesstypes.PolicyScope, user accesstypes.User, roles ...accesstypes.Role) error
 }
 
+// CastTenants is what giving a persona its roles in one tenant asks of the tenant names
+// the seed is handed (CastSeed.Tenants): the tenants, and the name of each, among which
+// the seed finds the tenant a persona's entry names. The application's tenant roster
+// (resource.TenantRoster) is one.
+type CastTenants interface {
+	session.TenantNamer
+	// Domains lists the tenants.
+	Domains(ctx context.Context) ([]accesstypes.Domain, error)
+}
+
+// tenantSeat is the roles a persona's entry names in one tenant: the tenant's name as the
+// entry gives it and its domain, found by that name.
+type tenantSeat struct {
+	name   string
+	domain accesstypes.Domain
+	roles  []accesstypes.Role
+}
+
 // CastSeed is what an auth's persona cast is seeded through.
 type CastSeed struct {
 	// Auth is the auth's name: the seed chooses each persona's id from it and the login
@@ -48,6 +67,13 @@ type CastSeed struct {
 	// Accounts is the API of the auth's session manager and Users the auth's user manager.
 	Accounts CastAccounts
 	Users    CastRoles
+	// Tenants is what names the application's tenants, among which the seed finds by its
+	// name each tenant a persona's entry names its roles in (tenantRoles): the auth's own
+	// (session.AuthAPI.TenantNames), which the data level sets to the application's tenant
+	// roster (SetTenantNames). The roster lists its tenants (CastTenants). Nil where the
+	// application names no tenants, and there a cast that names one is refused, as it is
+	// when what is handed lists no tenants.
+	Tenants session.TenantNamer
 }
 
 // Seed reads the cast in file and seeds it, saying each role it gives on out. The cast
@@ -56,10 +82,14 @@ type CastSeed struct {
 // names, a global role in the global partition and a domain role in every tenant domain,
 // as the first administrator's roles are; a persona its entry names a super
 // administrator holds the framework's role (accesstypes.SuperAdministrator) in the global
-// partition. A role is held by the id of an account, so the seed chooses the id of a
-// persona's account (session.SeedUserID, the same on every run), writes the roles under
-// it, and creates the user under it last: a run that stops between the two is repeated
-// at the next deploy.
+// partition. The roles its entry names in one tenant (tenantRoles) it holds in that
+// tenant alone, each a role the role file defines as a tenant's, in the tenant found by
+// its name among the tenant names handed (Tenants): where no tenant is named so, or more
+// than one is, the entry is refused, naming the persona and the tenant, and so is a
+// tenant named where the seed was handed no tenants to find it among. A role is held by
+// the id of an account, so the seed chooses the id of a persona's account
+// (session.SeedUserID, the same on every run), writes the roles under it, and creates the
+// user under it last: a run that stops between the two is repeated at the next deploy.
 //
 // A persona seeded earlier is brought up to its entry: the account under the id the seed
 // chose, whatever login it carries now, is given every role the entry names that it does
@@ -141,9 +171,12 @@ func (s *CastSeed) personaAccount(ctx context.Context, login string, id impulse.
 
 // seatPersona brings a persona's account up to the roles its entry names, each role
 // where the role file holds it: a global role in the global partition, a domain role in
-// every tenant domain. The Super Administrator role is the framework's, in no role file,
-// and is held in the global partition. Any other role the file does not define is
-// refused, since the seed names nothing the release does not.
+// every tenant domain, and a role named in one tenant there alone. The Super
+// Administrator role is the framework's, in no role file, and is held in the global
+// partition. Any other role the file does not define is refused, and so is a role named
+// in one tenant that the file does not define as a tenant's, since the seed names
+// nothing the release does not. Every tenant is found before a role is given, so a
+// refused entry gives nothing.
 func (s *CastSeed) seatPersona(ctx context.Context, out io.Writer, roles *access.RoleConfig, p *cast.Persona, userID impulse.UUID) error {
 	var global, everyDomain []accesstypes.Role
 	for _, name := range p.Roles {
@@ -157,19 +190,90 @@ func (s *CastSeed) seatPersona(ctx context.Context, out io.Writer, roles *access
 			return errors.Newf("cast.json: the persona %s holds the role %q, which the %s auth's role file does not define", p.Login, name, s.Auth)
 		}
 	}
+	inTenants, err := s.tenantRoles(ctx, roles, p)
+	if err != nil {
+		return err
+	}
 	user := accesstypes.User(userID.String())
 	if err := s.givePersona(ctx, out, p.Login, user, accesstypes.GlobalPolicyScope(), global, ""); err != nil {
 		return err
 	}
+	if err := s.givePersona(ctx, out, p.Login, user, accesstypes.EveryDomainPolicyScope(), everyDomain, " in every tenant domain"); err != nil {
+		return err
+	}
+	for _, held := range inTenants {
+		if err := s.givePersona(ctx, out, p.Login, user, accesstypes.DomainPolicyScope(held.domain), held.roles, " in the tenant "+held.name); err != nil {
+			return err
+		}
+	}
 
-	return s.givePersona(ctx, out, p.Login, user, accesstypes.EveryDomainPolicyScope(), everyDomain, " in every tenant domain")
+	return nil
+}
+
+// tenantRoles is the roles a persona's entry names in one tenant each, in the order of
+// the tenants' names, each tenant found by its name (tenantNamed). A role the role file
+// does not define as a tenant's is refused, a role of the whole application and the
+// Super Administrator role included.
+func (s *CastSeed) tenantRoles(ctx context.Context, roles *access.RoleConfig, p *cast.Persona) ([]tenantSeat, error) {
+	seats := make([]tenantSeat, 0, len(p.TenantRoles))
+	for _, name := range slices.Sorted(maps.Keys(p.TenantRoles)) {
+		held := make([]accesstypes.Role, 0, len(p.TenantRoles[name]))
+		for _, named := range p.TenantRoles[name] {
+			role := accesstypes.Role(named)
+			if !definesRole(roles.Roles.Domain, role) {
+				return nil, errors.Newf("cast.json: the persona %s holds the role %q in %q, which the %s auth's role file does not define as a tenant's role", p.Login, named, name, s.Auth)
+			}
+			held = append(held, role)
+		}
+		domain, err := s.tenantNamed(ctx, p.Login, name)
+		if err != nil {
+			return nil, err
+		}
+		seats = append(seats, tenantSeat{name: name, domain: domain, roles: held})
+	}
+
+	return seats, nil
+}
+
+// tenantNamed finds the tenant a persona's entry names among the tenants the seed was
+// handed (Tenants), by its name as each is named there. A name no tenant has and a name
+// more than one tenant has are refused, naming the persona and the tenant, as
+// is a name where the seed was handed nothing that lists the tenants.
+func (s *CastSeed) tenantNamed(ctx context.Context, login, name string) (accesstypes.Domain, error) {
+	if s.Tenants == nil {
+		return "", errors.Newf("cast.json: the persona %s holds roles in %q, but the seed was handed no tenants to find it among: "+
+			"set Tenants on identity.CastSeed to the auth's tenant names (session.AuthAPI.TenantNames, which the data level sets to the application's tenant roster)", login, name)
+	}
+	tenants, ok := s.Tenants.(CastTenants)
+	if !ok {
+		return "", errors.Newf("cast.json: the persona %s holds roles in %q, but the tenant names the seed was handed do not list the tenants: "+
+			"hand it the application's tenant roster (resource.TenantRoster)", login, name)
+	}
+	domains, err := tenants.Domains(ctx)
+	if err != nil {
+		return "", errors.Wrapf(err, "identity.CastTenants.Domains(): the tenant %q of the persona %s", name, login)
+	}
+	var found []accesstypes.Domain
+	for _, domain := range domains {
+		if tenants.Name(domain) == name {
+			found = append(found, domain)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return "", errors.Newf("cast.json: the persona %s holds roles in %q, but no tenant is named %q", login, name, name)
+	case 1:
+		return found[0], nil
+	default:
+		return "", errors.Newf("cast.json: the persona %s holds roles in %q, but %d tenants are named %q", login, name, len(found), name)
+	}
 }
 
 // givePersona gives a persona's account the roles its entry names in one place that the
-// account does not hold there now, and says each on out, a domain role with the words
-// that it is held in every tenant domain. A role the account holds, of its own or through a
-// group, is not written again, so it keeps the period it is held for; nothing the entry
-// does not name is touched.
+// account does not hold there now, and says each on out, a tenant's role with the words
+// that say where it is held (where): in every tenant domain, or in the one tenant by its
+// name. A role the account holds, of its own or through a group, is not written again, so
+// it keeps the period it is held for; nothing the entry does not name is touched.
 func (s *CastSeed) givePersona(ctx context.Context, out io.Writer, login string, user accesstypes.User, scope accesstypes.PolicyScope, named []accesstypes.Role, where string) error {
 	if len(named) == 0 {
 		return nil

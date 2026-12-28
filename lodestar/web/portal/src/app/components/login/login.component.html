@@ -10,15 +10,6 @@
         roles here.
       </p>
       <impulse-login-methods #methods home="/" [labels]="labels" (signedIn)="go($event)" />
-      <div class="manifest">
-        @for (persona of manifest; track persona.login) {
-          <div class="persona">
-            <span class="login">{{ persona.login }}</span>
-            <span class="name">{{ persona.name }} · {{ persona.company }}</span>
-            <span class="proves">{{ persona.proves }}</span>
-          </div>
-        }
-      </div>
     </mat-card-content>
     <mat-card-footer class="release"><impulse-release /></mat-card-footer>
   </mat-card>

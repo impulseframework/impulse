@@ -36,6 +36,12 @@ func (m *recordingRoleManager) ResolveRole(ctx context.Context, _ accesstypes.Po
 	return accesstypes.Role(name), true, nil
 }
 
+func (m *recordingRoleManager) RoleNames(ctx context.Context, _ accesstypes.PolicyScope) ([]accesstypes.Role, error) {
+	m.ctxs["RoleNames"] = ctx
+
+	return nil, nil
+}
+
 func (m *recordingRoleManager) AddUserRoles(ctx context.Context, _ accesstypes.PolicyScope, _ accesstypes.User, _ ...accesstypes.Role) error {
 	m.ctxs["AddUserRoles"] = ctx
 
@@ -105,6 +111,16 @@ func TestSignInRoles(t *testing.T) {
 				t.Helper()
 				if _, _, err := manager.ResolveRole(ctx, accesstypes.GlobalPolicyScope(), "Reader"); err != nil {
 					t.Fatalf("ResolveRole() error = %v", err)
+				}
+			},
+		},
+		{
+			name:      "RoleNames passes the context through",
+			operation: "RoleNames",
+			call: func(t *testing.T, ctx context.Context, manager signin.UserRoleManager) {
+				t.Helper()
+				if _, err := manager.RoleNames(ctx, accesstypes.GlobalPolicyScope()); err != nil {
+					t.Fatalf("RoleNames() error = %v", err)
 				}
 			},
 		},

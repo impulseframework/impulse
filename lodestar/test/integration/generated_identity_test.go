@@ -59,10 +59,11 @@ func newIdentityWorld(t *testing.T) *identityWorld {
 	return buildIdentityWorld(t, true)
 }
 
-// buildIdentityWorld builds the world. The personas hold their roles by the ids
-// users.json gives them either way; castAccounts says whether the accounts themselves
-// are written, which a world leaves out when its lists of people are to hold the people
-// the test makes and nobody else.
+// buildIdentityWorld builds the world. The personas of users.json hold their roles by
+// the ids it gives them either way, and the persona sign-in's cast by the ids its seed
+// chooses; castAccounts says whether the accounts themselves are written, which a world
+// leaves out when its lists of people are to hold the people the test makes and nobody
+// else.
 func buildIdentityWorld(t *testing.T, castAccounts bool) *identityWorld {
 	t.Helper()
 
@@ -94,6 +95,9 @@ func buildIdentityWorldOver(t *testing.T, castAccounts bool, crewRoles access.Ro
 		}
 	}
 	if err := provisionDemoAccess(ctx, crewEngine, membersEngine); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedCastPersonas(ctx, db, crewEngine); err != nil {
 		t.Fatal(err)
 	}
 	a := app.New(&testConfigurer{db: db, access: crewEngine, membersAccess: membersEngine})

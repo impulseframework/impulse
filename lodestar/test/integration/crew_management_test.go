@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"testing"
@@ -163,23 +164,20 @@ func standingAnvilInvitations(ctx context.Context, t *testing.T, b *browser) []m
 	return standing
 }
 
-// seedCrewAccounts gives the cast an account under its fixed id, as the bootstrap gives a
-// deployment's people one, and answers the personas' ids by name. The suites that drive
-// the handlers under a scripted user sign nobody in, so no sign-in makes the accounts,
-// and the management's lists show the people who have one.
+// seedCrewAccounts gives the cast an account under its id, as the bootstrap gives a
+// deployment's people one, and answers the crew's ids by name: the bootstrap's file's
+// fixed ids and the ids the persona sign-in's seed chooses. The suites that drive the
+// handlers under a scripted user sign nobody in, so no sign-in makes the accounts, and
+// the management's lists show the people who have one.
 func seedCrewAccounts(ctx context.Context, t *testing.T, db *initiator.SpannerDB) map[accesstypes.User]impulse.UUID {
 	t.Helper()
 
 	if err := seedCastAccounts(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	users := demoUsers(t)
-	ids := make(map[accesstypes.User]impulse.UUID, len(users))
-	for i := range users {
-		ids[users[i].User] = users[i].ID
-	}
+	loadCast()
 
-	return ids
+	return maps.Clone(crewAccounts)
 }
 
 // assertRolesHeld pins the roles a sector's list of the roles held carries for one

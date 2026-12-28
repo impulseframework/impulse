@@ -2,36 +2,31 @@ package session
 
 import (
 	"encoding/base64"
+	"strings"
 	"testing"
 
 	"go.uber.org/mock/gomock"
 )
 
-// TestCookieKey holds the configured key to being answered unchanged, and an empty one to
-// a key of its own on each call: 32 random bytes in Base64, which NewAuth accepts.
+// TestCookieKey holds CookieKey to the check every application's configuration runs on
+// the key it is given: no key is refused naming the setting an application reads it from,
+// a short key is refused, and a good key is answered unchanged, which NewAuth accepts.
 func TestCookieKey(t *testing.T) {
 	t.Parallel()
 
-	const configured = "a-configured-cookie-key"
-	if got, err := CookieKey(configured); err != nil || got != configured {
-		t.Errorf("CookieKey(%q) = %q, %v, want it unchanged", configured, got, err)
+	if _, err := CookieKey(""); err == nil || !strings.Contains(err.Error(), "the session cookie key is not set") || !strings.Contains(err.Error(), "APP_COOKIE_KEY") {
+		t.Errorf(`CookieKey("") error = %v, want it refused naming APP_COOKIE_KEY`, err)
 	}
-	first, err := CookieKey("")
-	if err != nil {
-		t.Fatalf("CookieKey(\"\") error = %v", err)
+	short := base64.StdEncoding.EncodeToString(make([]byte, 31))
+	if _, err := CookieKey(short); err == nil || !strings.Contains(err.Error(), "the cookie key is 31 bytes long") {
+		t.Errorf("CookieKey(31 bytes) error = %v, want it refused as short", err)
 	}
-	second, err := CookieKey("")
-	if err != nil {
-		t.Fatalf("CookieKey(\"\") error = %v", err)
+	good := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
+	got, err := CookieKey(good)
+	if err != nil || got != good {
+		t.Errorf("CookieKey(32 bytes) = %q, %v, want it unchanged", got, err)
 	}
-	if first == second {
-		t.Errorf("CookieKey(\"\") answered %q twice, want a key of its own on each call", first)
-	}
-	raw, err := base64.StdEncoding.DecodeString(first)
-	if err != nil || len(raw) != 32 {
-		t.Errorf("CookieKey(\"\") = %q: %d bytes, %v, want 32 bytes in Base64", first, len(raw), err)
-	}
-	if _, err := NewAuth[NoCustomData, NoCustomData](newAuthStoreMock(gomock.NewController(t)), first, NoSuperAdministrators(), quietMail()); err != nil {
-		t.Errorf("NewAuth() over the key CookieKey made: error = %v", err)
+	if _, err := NewAuth[NoCustomData, NoCustomData](newAuthStoreMock(gomock.NewController(t)), got, NoSuperAdministrators(), quietMail()); err != nil {
+		t.Errorf("NewAuth() over the key CookieKey answered: error = %v", err)
 	}
 }

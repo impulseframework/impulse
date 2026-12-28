@@ -1,4 +1,5 @@
-import { addRowLabel, articleFor, rowMessage } from './row-words';
+import { articleFor } from '@impulseframework/resource-angular/types';
+import { addRowLabel, rowMessage } from './row-words';
 
 describe('the words a list names its row by', () => {
   const pass = { one: 'hangar pass', many: 'hangar passes' };

@@ -34,6 +34,12 @@ type RegisteredMethod struct {
 	// (signin.AccountRule): the application's code decides who may sign in through it,
 	// so an administrator neither opens it to sign-up nor makes it invite only.
 	OwnRule bool
+	// SeededUsers reports a registration that declares its provider's names the
+	// application's own (signin.Registration.SeededUsers), as the persona provider of
+	// the test environments is: a sign-in through it brings no organization's directory,
+	// so a tenant its person founds takes none, as one founded with a password takes
+	// none.
+	SeededUsers bool
 }
 
 // SignInMethods lists the sign-in methods registered on the Auth, in the login page's
@@ -53,6 +59,7 @@ func (p *AuthAPI[S, U, Tx]) SignInMethods() []RegisteredMethod {
 		method := RegisteredMethod{Name: name, Method: sessioninfo.MethodPassword, Label: m.labels[name], Audience: passwordAudience()}
 		if external, ok := m.external[name]; ok {
 			method.Method, method.Audience, method.SyncsRoles, method.OwnRule = external.Name, m.audienceSaid(name), external.SyncRoles != nil, external.rule != nil
+			method.SeededUsers = external.seededUsers
 		}
 		methods = append(methods, method)
 	}

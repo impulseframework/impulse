@@ -101,7 +101,11 @@ func (b *Brief) Write(w io.Writer) {
 	}
 
 	if b.Reference != "" {
-		fmt.Fprintf(w, "## Reference\n\nThe application at `%s` has these options wired and its check clean. Read it for the shape of the wiring. Do not copy its resources, names, or data into this application.\n\n", b.Reference)
+		fmt.Fprintf(w, "## Reference\n\nThe application at `%s` has these options wired and its check clean. Read it for the shape of the wiring. Do not copy its resources, names, or data into this application.", b.Reference)
+		if b.oneSiteReference() {
+			fmt.Fprint(w, " It is an application of one site: a site's own packages and browser workspace sit at its root, where this application's sit under `apps/<site>/`.")
+		}
+		fmt.Fprint(w, "\n\n")
 	}
 
 	fmt.Fprintf(w, "## Rules\n\n")
@@ -112,13 +116,30 @@ func (b *Brief) Write(w io.Writer) {
 	fmt.Fprintf(w, "\n## Done when\n\n")
 	fmt.Fprintf(w, "`%s` reports no FAIL", CheckCommand)
 	if options, ok := b.result("options"); ok && options.Status == check.Pass {
-		fmt.Fprintf(w, ", and its options line still reads:\n\n    %s\n", options.Summary)
+		// The full run prints only what failed or warned; the check named alone prints its
+		// line whatever its status, as Report writes it.
+		fmt.Fprintf(w, ", and `%s --only %s` still prints:\n\n    %s  %s  %s\n", CheckCommand, options.Name, options.Status, options.Name, options.Summary)
 	} else {
 		fmt.Fprintf(w, ".\n")
 	}
 	if b.Committed {
 		fmt.Fprintf(w, "\nThen your work is in a commit of its own, as rule %d says.\n", commitRule)
 	}
+}
+
+// oneSiteReference reports a reference of one site handed to an application in the sites
+// layout, each tree's layout read from its generator programs. A reference that does not
+// read is said nothing of.
+func (b *Brief) oneSiteReference() bool {
+	if b.App.Profile().Layout != app.LayoutSites {
+		return false
+	}
+	reference, err := app.Discover(b.Reference)
+	if err != nil {
+		return false
+	}
+
+	return reference.Profile().Layout == app.LayoutFlat
 }
 
 // String renders the brief as Markdown.

@@ -28,6 +28,8 @@ func TestRefusals(t *testing.T) {
 		{name: "a sign-in identity linked already", constant: SignInIdentityAlreadyLinkedMessage, sentence: "This sign-in identity is already linked to an account."},
 		{name: "a username taken", constant: UsernameTakenMessage, sentence: "Another account already has this username. Choose another."},
 		{name: "an address in use", constant: EmailInUseMessage, sentence: "Another account already uses this email address. Use another address."},
+		{name: "a username that is another account's address", constant: UsernameHeldAsEmailMessage, sentence: "Another account already uses this as its email address. Choose another username."},
+		{name: "an address that is another account's username", constant: EmailHeldAsUsernameMessage, sentence: "Another account already has this as its username. Use another address."},
 		{name: "a username that is the address", constant: UsernameIsEmailMessage, sentence: "Here the username is the account's email address. It changes when the person verifies a new address, never by hand."},
 		{name: "only a directory's identity links", constant: OnlyDirectoryIdentityLinksMessage, sentence: "Only a sign-in identity from a directory, with a subject, can be linked."},
 		{name: "an auth event with no method", constant: AuthEventNeedsMethodMessage, sentence: "The auth event names no method. Give it one."},

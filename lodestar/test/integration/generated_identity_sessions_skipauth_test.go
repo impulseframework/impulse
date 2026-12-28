@@ -10,7 +10,6 @@ package integration
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -63,9 +62,6 @@ func TestGeneratedIdentitySessionsSayStateAndHowSignedIn(t *testing.T) {
 
 	ctx := t.Context()
 	s := newServedWith(ctx, t, servedOptions{persona: &auth.Persona{Issuer: "https://persona.example.com", ClientID: "lodestar-pr12"}})
-	if _, err := s.crew.SeedCast(ctx, io.Discard); err != nil {
-		t.Fatalf("SeedCast() error = %v", err)
-	}
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
 	pilotID := crewAccountID(ctx, t, hq, "pilot")

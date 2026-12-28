@@ -243,3 +243,78 @@ func TestSelfServiceSector_oneTenantPerPerson(t *testing.T) {
 		t.Errorf("the warning's notes = %+v, want %q among them", notes, openTakesPeople)
 	}
 }
+
+// TestSelfServiceSector_throughPersonaTakesNoDirectory proves the creation where a person
+// belongs to one sector, by a person who signed in through Persona: the persona
+// registration declares seeded users, so the provider is no organization's directory, and
+// a sector its person charts takes none, as one charted with a password takes none. With
+// the provider no sector's directory and the persona sign-in opened to sign-up, a new
+// person signs in through it and reads an offer with no statement, and the sector they
+// chart has no directory. A second new person charts one too: had the first creation
+// taken the provider, she would be that sector's directory person, refused at her
+// sign-in (invitation_only) before any creation. The Sign-in page is unchanged: the first
+// of them, the administrator of her sector and signed in through Persona, takes the
+// provider there as its directory on purpose.
+func TestSelfServiceSector_throughPersonaTakesNoDirectory(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s := newServedWith(ctx, t, servedOptions{oneTenantPerPerson: true})
+	governor := newBrowser(t, s, consoleAPI)
+	governor.signIn(ctx, "governor")
+
+	// Bastion gives up the persona provider the seed gave it, so a new person who signs in
+	// through it is held to no sector's directory.
+	if status, body := governor.Do(ctx, http.MethodPost, sectorPath(bastion, "end-sector-directory-only"), []byte(`{}`)); status != http.StatusOK {
+		t.Fatalf("turning Bastion's directory only off: status %d: %s", status, body)
+	}
+	rows := directories(ctx, t, governor, bastion)
+	if len(rows) != 1 || rows[0].Method != "oidc" || rows[0].Connection != crew.PersonaRegistration {
+		t.Fatalf("Bastion's directory = %+v, want the persona provider the seed gave it", rows)
+	}
+	remove := `[{"op":"remove","path":"/sectors/` + bastion + `/sector-directories/` + rows[0].ID + `"}]`
+	if status, body := governor.Do(ctx, http.MethodPatch, consoleAPI+"/resources", []byte(remove)); status != http.StatusOK {
+		t.Fatalf("taking the persona provider off Bastion: status %d: %s", status, body)
+	}
+	openCrewSignUp(ctx, t, governor, crew.PersonaRegistration)
+
+	charted := make([]*browser, 0, 2)
+	sectors := make([]string, 0, 2)
+	for _, charting := range []struct{ user, chart string }{
+		{"wren@example.com", `{"name":"Wren's Reach","region":"Near frontier","established":"2226-12-02"}`},
+		{"yara@example.com", `{"name":"Yara's Reach","region":"Near frontier","established":"2226-12-03"}`},
+	} {
+		b := newBrowser(t, s, consoleAPI)
+		if status, body := b.Do(ctx, http.MethodGet, consoleAPI+"/user/session", nil); status != http.StatusOK {
+			t.Fatalf("GET session before %s's persona sign-up: status %d: %s", charting.user, status, body)
+		}
+		if status, location := b.DirectoryRoundTrip(ctx, crew.PersonaRegistration, charting.user, consolePage); status != http.StatusFound || location != consolePage {
+			t.Fatalf("%s's persona sign-up: status %d to %q, want %d to %q", charting.user, status, location, http.StatusFound, consolePage)
+		}
+		if offer := offerOf(ctx, t, b); !offer.Offered || offer.Warning != nil {
+			t.Errorf("%s's offer through Persona = %+v, want offered with no statement", charting.user, offer)
+		}
+		status, body := b.Do(ctx, http.MethodPost, createSectorRoute, []byte(charting.chart))
+		if status != http.StatusOK {
+			t.Fatalf("%s charts a sector through Persona: status %d, want 200: %s", charting.user, status, body)
+		}
+		key := createdKey(t, charting.user+"'s sector", body)
+		if got := b.domains(ctx); !slices.Equal(got, []string{key}) {
+			t.Errorf("%s's sectors after charting = %v, want %v", charting.user, got, []string{key})
+		}
+		if rows := directories(ctx, t, b, key); len(rows) != 0 {
+			t.Errorf("%s's sector's directory = %+v, want none: the persona provider is no organization's directory", charting.user, rows)
+		}
+		charted = append(charted, b)
+		sectors = append(sectors, key)
+	}
+
+	// On the Sign-in page taking the directory is the act itself: Wren's sector takes the
+	// persona provider she is signed in through.
+	if status, body := charted[0].Do(ctx, http.MethodPost, sectorPath(sectors[0], "take-sector-directory"), []byte(`{}`)); status != http.StatusOK {
+		t.Fatalf("Wren takes the persona provider on her sector's Sign-in page: status %d, want 200: %s", status, body)
+	}
+	if rows := directories(ctx, t, charted[0], sectors[0]); len(rows) != 1 || rows[0].Method != "oidc" || rows[0].Connection != crew.PersonaRegistration {
+		t.Errorf("Wren's sector's directory once she takes it = %+v, want the persona provider", rows)
+	}
+}

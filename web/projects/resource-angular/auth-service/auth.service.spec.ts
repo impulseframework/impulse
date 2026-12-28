@@ -13,6 +13,7 @@ import {
 import { scriptedTransport, ScriptedTransport } from '@impulseframework/resource/testing';
 import { RESOURCE_CLIENT } from '@impulseframework/resource-angular/resource-client';
 import {
+  BASE_URL,
   CHANGE_FEED,
   Domain,
   ListAcrossTenantsPermission,
@@ -385,6 +386,202 @@ describe("AuthService, an accepted invitation's tenant", () => {
     expect(auth.invitedTenant()).toBe('t-2');
     await firstValueFrom(auth.logout());
     expect(auth.invitedTenant()).toBe('');
+  });
+
+  // The sign-in page loads the address a provider's sign-in returns to after the session
+  // read that named the tenant, which starts the application again: the page carries the
+  // tenant across the load in the tab's session storage, and the next page's service takes
+  // it at its first read. "The next page" is another service over the same tab's storage.
+  describe('across a page load', () => {
+    beforeEach(() => sessionStorage.clear());
+    afterEach(() => sessionStorage.clear());
+
+    const carriedKey = 'impulse-invited:/';
+    const record = (): unknown => {
+      const kept = sessionStorage.getItem(carriedKey);
+      return kept === null ? null : JSON.parse(kept);
+    };
+    /** The service of the page the load starts, whose session read answers as given. */
+    const nextPage = (answer: () => Record<string, unknown>): AuthService => {
+      TestBed.resetTestingModule();
+      return authOver(sessionOf(answer));
+    };
+    /** A page whose first session read named the tenant for gale, and which carried it across its load. */
+    const carriedBy = async (tenant: string): Promise<void> => {
+      const auth = authOver(sessionOf(() => ({ authenticated: true, username: 'gale', invitedTenant: tenant })));
+      await firstValueFrom(auth.checkUserSession());
+      auth.carryInvitedTenant();
+    };
+
+    it("is taken by the next page's first read of the same person's session, which leaves nothing in the tab", async () => {
+      let answer: Record<string, unknown> = { authenticated: true, username: 'gale', invitedTenant: 't-2' };
+      const auth = authOver(sessionOf(() => answer));
+      await firstValueFrom(auth.checkUserSession());
+      auth.carryInvitedTenant();
+      expect(record()).toEqual({ username: 'gale', tenant: 't-2' });
+      // A read of the page that carried it, made before the browser leaves, leaves it: that
+      // page looked once, at its own first read.
+      answer = { authenticated: true, username: 'gale' };
+      await firstValueFrom(auth.checkUserSession());
+      expect(record()).toEqual({ username: 'gale', tenant: 't-2' });
+
+      const next = nextPage(() => ({ authenticated: true, username: 'gale' }));
+      expect(next.invitedTenant()).toBe('');
+      await firstValueFrom(next.checkUserSession());
+      expect(next.invitedTenant()).toBe('t-2');
+      expect(record()).toBeNull();
+    });
+
+    it('is used once: the person lands, and a third page finds nothing', async () => {
+      await carriedBy('t-2');
+      const next = nextPage(() => ({ authenticated: true, username: 'gale' }));
+      await firstValueFrom(next.checkUserSession());
+      expect(next.invitedTenant()).toBe('t-2');
+      next.invitationLanded();
+      expect(next.invitedTenant()).toBe('');
+
+      const third = nextPage(() => ({ authenticated: true, username: 'gale' }));
+      await firstValueFrom(third.checkUserSession());
+      expect(third.invitedTenant()).toBe('');
+    });
+
+    it("is dropped for another person's session", async () => {
+      await carriedBy('t-2');
+      const next = nextPage(() => ({ authenticated: true, username: 'reyes' }));
+      await firstValueFrom(next.checkUserSession());
+      expect(next.invitedTenant()).toBe('');
+      expect(record()).toBeNull();
+    });
+
+    it('is dropped when the first read finds no session, and a later read does not look again', async () => {
+      await carriedBy('t-2');
+      // The answer names her, so that it is the missing session alone that drops the record.
+      let answer: Record<string, unknown> = { authenticated: false, username: 'gale' };
+      const next = nextPage(() => answer);
+      await firstValueFrom(next.checkUserSession());
+      expect(next.invitedTenant()).toBe('');
+      expect(record()).toBeNull();
+
+      // A record that is in the tab at a later read is not looked for: the service looked once.
+      sessionStorage.setItem(carriedKey, JSON.stringify({ username: 'gale', tenant: 't-2' }));
+      answer = { authenticated: true, username: 'gale' };
+      await firstValueFrom(next.checkUserSession());
+      expect(next.invitedTenant()).toBe('');
+      expect(record()).toEqual({ username: 'gale', tenant: 't-2' });
+    });
+
+    it('waits for the first read that answers: one that fails leaves the record for the next', async () => {
+      await carriedBy('t-2');
+      TestBed.resetTestingModule();
+      let down = true;
+      const answering = sessionOf(() => ({ authenticated: true, username: 'gale' }));
+      const next = authOver(
+        scriptedTransport((request) => (down ? { status: 502, body: undefined } : answering(request))),
+      );
+      await expect(firstValueFrom(next.checkUserSession())).rejects.toBeDefined();
+      expect(next.invitedTenant()).toBe('');
+      expect(record()).toEqual({ username: 'gale', tenant: 't-2' });
+
+      down = false;
+      await firstValueFrom(next.checkUserSession());
+      expect(next.invitedTenant()).toBe('t-2');
+      expect(record()).toBeNull();
+    });
+
+    it("is dropped, and not carried, once another person's session stands on the page that read it", async () => {
+      let answer: Record<string, unknown> = { authenticated: true, username: 'gale', invitedTenant: 't-2' };
+      const auth = authOver(sessionOf(() => answer));
+      await firstValueFrom(auth.checkUserSession());
+      expect(auth.invitedTenant()).toBe('t-2');
+
+      // Somebody else signs in over her session on the same page: no read between them
+      // says that hers ended.
+      answer = { authenticated: true, username: 'reyes' };
+      await firstValueFrom(auth.checkUserSession());
+      expect(auth.invitedTenant()).toBe('');
+      auth.carryInvitedTenant();
+      expect(sessionStorage.length).toBe(0);
+    });
+
+    it("is kept under the application's own key: another application on the origin neither takes nor removes it", async () => {
+      const portal = (answer: () => Record<string, unknown>): AuthService => {
+        TestBed.resetTestingModule();
+        TestBed.configureTestingModule({ providers: [{ provide: BASE_URL, useValue: '/portal/' }] });
+        return authOver(sessionOf(answer));
+      };
+      const carrying = portal(() => ({ authenticated: true, username: 'gale', invitedTenant: 't-2' }));
+      await firstValueFrom(carrying.checkUserSession());
+      carrying.carryInvitedTenant();
+      expect(sessionStorage.getItem('impulse-invited:/portal/')).toBe(
+        JSON.stringify({ username: 'gale', tenant: 't-2' }),
+      );
+      expect(record()).toBeNull();
+
+      // The application at the root reads her session first, in the same tab.
+      const other = nextPage(() => ({ authenticated: true, username: 'gale' }));
+      await firstValueFrom(other.checkUserSession());
+      expect(other.invitedTenant()).toBe('');
+      expect(sessionStorage.getItem('impulse-invited:/portal/')).not.toBeNull();
+
+      const next = portal(() => ({ authenticated: true, username: 'gale' }));
+      await firstValueFrom(next.checkUserSession());
+      expect(next.invitedTenant()).toBe('t-2');
+      expect(sessionStorage.length).toBe(0);
+    });
+
+    it('is dropped for an impersonated session', async () => {
+      await carriedBy('t-2');
+      const next = nextPage(() => ({
+        authenticated: true,
+        username: 'gale',
+        impersonation: { actor: 'admin', principalKind: 'user', principal: 'gale' },
+      }));
+      await firstValueFrom(next.checkUserSession());
+      expect(next.invitedTenant()).toBe('');
+      expect(record()).toBeNull();
+    });
+
+    it('gives way to a tenant the read names itself: the newer acceptance', async () => {
+      await carriedBy('t-2');
+      const next = nextPage(() => ({ authenticated: true, username: 'gale', invitedTenant: 't-3' }));
+      await firstValueFrom(next.checkUserSession());
+      expect(next.invitedTenant()).toBe('t-3');
+      expect(record()).toBeNull();
+    });
+
+    it('carries nothing where no tenant is held, and a browser that refuses the storage carries nothing and throws nothing', async () => {
+      const auth = authOver(sessionOf(() => ({ authenticated: true, username: 'gale' })));
+      await firstValueFrom(auth.checkUserSession());
+      auth.carryInvitedTenant();
+      expect(sessionStorage.length).toBe(0);
+
+      const refuse = (): never => {
+        throw new DOMException('The storage is blocked.', 'SecurityError');
+      };
+      const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse);
+      const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse);
+      try {
+        const refusing = nextPage(() => ({ authenticated: true, username: 'gale', invitedTenant: 't-2' }));
+        await firstValueFrom(refusing.checkUserSession());
+        expect(refusing.invitedTenant()).toBe('t-2');
+        expect(() => refusing.carryInvitedTenant()).not.toThrow();
+
+        const next = nextPage(() => ({ authenticated: true, username: 'gale' }));
+        await firstValueFrom(next.checkUserSession());
+        expect(next.invitedTenant()).toBe('');
+      } finally {
+        write.mockRestore();
+        read.mockRestore();
+      }
+    });
+
+    it('removes a record that does not parse, and ignores it', async () => {
+      sessionStorage.setItem(carriedKey, '{"username": "gale", "tenant"');
+      const next = authOver(sessionOf(() => ({ authenticated: true, username: 'gale' })));
+      await firstValueFrom(next.checkUserSession());
+      expect(next.invitedTenant()).toBe('');
+      expect(sessionStorage.getItem(carriedKey)).toBeNull();
+    });
   });
 });
 

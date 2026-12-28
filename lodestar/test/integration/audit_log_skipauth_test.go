@@ -62,7 +62,7 @@ func throughFleetDirectory(ctx context.Context, t *testing.T, s *served, user st
 func TestAuditLog_eachActIsOneRowInWords(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
@@ -107,7 +107,7 @@ func TestAuditLog_eachActIsOneRowInWords(t *testing.T) {
 func TestAuditLog_aDirectoryActsAsItself(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")

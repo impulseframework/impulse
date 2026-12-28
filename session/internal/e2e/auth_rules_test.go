@@ -121,6 +121,12 @@ func (r rolesNeverAsked) ResolveRole(context.Context, accesstypes.PolicyScope, s
 	return "", false, nil
 }
 
+func (r rolesNeverAsked) RoleNames(context.Context, accesstypes.PolicyScope) ([]accesstypes.Role, error) {
+	r.t.Error("the role store was asked for the roles of a place, want the sign-in refused first")
+
+	return nil, nil
+}
+
 func (r rolesNeverAsked) AddUserRoles(context.Context, accesstypes.PolicyScope, accesstypes.User, ...accesstypes.Role) error {
 	r.t.Error("the role store was asked to add roles, want the sign-in refused first")
 
@@ -252,8 +258,11 @@ func rulesAppOver[Tx any](t *testing.T, be backend[Tx], shape *rulesShape, db ap
 	t.Cleanup(server.Close)
 
 	return &rulesApp[Tx]{
-		authApp: &authApp[Tx]{db: db, rows: be.rows, server: server, api: auth.API(), hooks: h, mail: recorder, verified: store.VerifyUserEmail, setEmail: store.SetUserEmail},
-		entra:   entraIDP, google: googleIDP, provider: providerIDP, store: store,
+		authApp: &authApp[Tx]{
+			db: db, rows: be.rows, server: server, api: auth.API(), hooks: h, mail: recorder, verified: store.VerifyUserEmail, setEmail: store.SetUserEmail,
+			signInAttempts: store.SignInAttempts, clearSignInAttempts: store.ClearSignInAttempts,
+		},
+		entra: entraIDP, google: googleIDP, provider: providerIDP, store: store,
 	}
 }
 
@@ -761,12 +770,16 @@ func seamRulesNameLinkAfterTheNameMoved[Tx any](ctx context.Context, t *testing.
 	assertRedirect(t, a.googleSignIn(ctx, b, outsideGoogleClaims("g-sub-moved", "dana@corp.example")), "/login", url.Values{"pending": {"mfa"}, "returnUrl": {"/home"}})
 	b.expect(ctx, http.StatusOK, http.MethodPost, "/pending/code/send", nil)
 
-	// While it waits, dana's account is renamed and another account takes the name.
+	// While it waits, dana's account is renamed and another account takes the name. The
+	// store refuses that name to another account while dana's account holds the
+	// address, so the row is written straight to the table, as a pair stored before
+	// that rule is.
 	if err := a.api.ChangeSessionUserUsername(ctx, dana, "dana.old@corp.example"); err != nil {
 		t.Fatalf("ChangeSessionUserUsername() error = %v", err)
 	}
-	bob := a.createUser(ctx, t, "dana@corp.example")
+	bob := a.createUser(ctx, t, "bob")
 	a.confirmedAddress(ctx, t, bob, "bob@corp.example")
+	a.db.writeUsername(ctx, t, bob, "dana@corp.example")
 
 	// The code answers for dana's address. The name finds bob's account now, whose
 	// address nobody answered for: the completion is refused, and the identity is
@@ -2102,9 +2115,11 @@ func seamRulesAccountCannotHoldItsAddress[Tx any](ctx context.Context, t *testin
 	// made ahead with the address as its sign-in name and nothing else. Google vouches
 	// for the name, so the sign-in reaches the second, which cannot take the address:
 	// it is refused with what any sign-in the rules reject reads, and links nothing.
-	pat := a.createUser(ctx, t, "pat")
-	a.confirmedAddress(ctx, t, pat, "pat@gmail.com")
+	// The store refuses such a pair, so it is rows stored before that rule: the
+	// address is written straight to the table.
 	duplicate := a.createUser(ctx, t, "pat@gmail.com")
+	pat := a.createUser(ctx, t, "pat")
+	a.db.writeAddress(ctx, t, pat, "pat@gmail.com", true)
 	b := a.browser(t)
 	b.prime(ctx)
 	assertRedirect(t, a.googleSignIn(ctx, b, outsideGoogleClaims("g-sub-pat", "pat@gmail.com")), "/login", url.Values{"code": {"identity_rejected"}})
@@ -2117,8 +2132,10 @@ func seamRulesAccountCannotHoldItsAddress[Tx any](ctx context.Context, t *testin
 
 	// An identity linked before meets the same refusal. The person signed in while
 	// nobody else held the address, which Google's word wrote on the account. An
-	// administrator then took it off and confirmed it on another account, so the next
-	// sign-in would leave the first with no confirmed address.
+	// administrator then took it off, and it was confirmed on another account, so the
+	// next sign-in would leave the first with no confirmed address. The address is the
+	// first account's username, so that too is a row stored before the store refused
+	// it, written straight to the table.
 	lee := a.createUser(ctx, t, "lee@gmail.com")
 	first := a.browser(t)
 	assertRedirect(t, a.googleSignIn(ctx, first, outsideGoogleClaims("g-sub-lee", "lee@gmail.com")), "/home", url.Values{})
@@ -2129,7 +2146,7 @@ func seamRulesAccountCannotHoldItsAddress[Tx any](ctx context.Context, t *testin
 		t.Fatalf("SetUserEmail(nil) error = %v", err)
 	}
 	other := a.createUser(ctx, t, "lee")
-	a.confirmedAddress(ctx, t, other, "lee@gmail.com")
+	a.db.writeAddress(ctx, t, other, "lee@gmail.com", true)
 	again := a.browser(t)
 	again.prime(ctx)
 	assertRedirect(t, a.googleSignIn(ctx, again, outsideGoogleClaims("g-sub-lee", "lee@gmail.com")), "/login", url.Values{"code": {"identity_rejected"}})

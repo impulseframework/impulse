@@ -9,10 +9,12 @@ package integration
 // A persona is two names. Its username is what the suites say (doRequestAs(t, h,
 // "booking", ...)) and what a person types; the id of its account is how the permission
 // store names it, what a membership is held under, what a row condition's subject binds
-// to, and what the demo world's rows carry. The cast file gives every account a fixed
-// id, the bootstrap creates the account under it, and the suites read the same file
-// (account, memberAccount), so a request made as "booking" runs as the booking agent's
-// account.
+// to, and what the demo world's rows carry. The bootstrap's file gives each of its
+// accounts a fixed id, the bootstrap creates the account under it, and the suites read
+// the same file (account, memberAccount), so a request made as "booking" runs as the
+// booking agent's account. The persona sign-in's cast (pkg/auth/crew/cast.json) makes
+// the rest of the crew: its seed chooses each account's id from the login
+// (session.SeedUserID), and the suites choose the same one.
 //
 // The engines validate the role files as they open and the store holds no row for a
 // default role, so provisioning is the memberships alone. The shared world is still built
@@ -23,6 +25,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -37,11 +40,16 @@ import (
 	"github.com/impulseframework/impulse/access/spannerstore"
 	"github.com/impulseframework/impulse/accesstypes"
 	initiator "github.com/impulseframework/impulse/db"
+	"github.com/impulseframework/impulse/identity"
+	"github.com/impulseframework/impulse/lodestar/app"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/crew"
 	"github.com/impulseframework/impulse/lodestar/pkg/auth/members"
 	"github.com/impulseframework/impulse/lodestar/pkg/identity/crewidentity"
 	"github.com/impulseframework/impulse/lodestar/pkg/identity/membersidentity"
 	"github.com/impulseframework/impulse/lodestar/pkg/router"
+	"github.com/impulseframework/impulse/resource"
+	"github.com/impulseframework/impulse/session"
+	"github.com/impulseframework/impulse/session/sessionstorage"
 )
 
 // demoRoles mirrors the bootstrap's per-persona role assignment shape: where each
@@ -54,13 +62,25 @@ type demoRoles struct {
 }
 
 // demoUser is one persona as cmd/bootstrap/users.json declares it: ID is the fixed id
-// of its account, and User its username.
+// of its account, User its username, and Password the password it signs in with, empty
+// for a persona who has none and signs in through the persona sign-in.
 type demoUser struct {
 	ID       impulse.UUID     `json:"id"`
 	User     accesstypes.User `json:"user"`
 	Password string           `json:"password"`
 	Roles    demoRoles        `json:"roles"`
 	Tours    []demoTour       `json:"tours"`
+}
+
+// accountPassword is the password the persona's account is created with, as the
+// bootstrap creates it: the file's, and none where the file gives none.
+func (u *demoUser) accountPassword() *string {
+	if u.Password == "" {
+		return nil
+	}
+	password := u.Password
+
+	return &password
 }
 
 // demoTour is a tour of duty as cmd/bootstrap/users.json declares it: the roles a persona
@@ -109,8 +129,8 @@ type demoIdentities struct {
 	ServiceAccounts []demoAccount `json:"serviceAccounts"`
 }
 
-// clientRoles is what the directory assigns Client Cleo: the groups APP_ROLES names in
-// development, the global role held in the global partition and the domain role held in
+// clientRoles is what the directory assigns Client Cleo: the groups her development
+// sign-in names, the global role held in the global partition and the domain role held in
 // every sector, as role synchronization writes them. The parity world assigns them
 // directly, since no login runs here.
 var clientRoles = demoRoles{
@@ -131,10 +151,22 @@ func loadIdentities() (*demoIdentities, error) {
 	return &identities, nil
 }
 
-// The cast's fixed account ids by username, read once from the identities file: the
-// crew's (the personas and the service accounts, one users table) and the members'. The
-// two are apart because the same username in the two auths is two people (the crew's
-// surveyor and the Meridian Survey Office's contact).
+// keepsPassword reports whether the file gives the persona of the username a password.
+func (d *demoIdentities) keepsPassword(username string) bool {
+	for i := range d.Users {
+		if string(d.Users[i].User) == username {
+			return d.Users[i].Password != ""
+		}
+	}
+
+	return false
+}
+
+// The cast's account ids by username, read once from the identities file and the
+// persona sign-in's cast: the crew's (the file's personas and service accounts under
+// their fixed ids, and the cast's personas under the ids the cast's seed chooses, one
+// users table) and the members'. The two are apart because the same username in the two
+// auths is two people (the crew's surveyor and the Meridian Survey Office's contact).
 var (
 	castOnce       sync.Once
 	crewAccounts   map[accesstypes.User]impulse.UUID
@@ -147,12 +179,20 @@ func loadCast() {
 		if err != nil {
 			panic(err)
 		}
+		personas, err := crew.Cast()
+		if err != nil {
+			panic(err)
+		}
 		crewAccounts, memberAccounts = map[accesstypes.User]impulse.UUID{}, map[accesstypes.User]impulse.UUID{}
 		for i := range identities.Users {
 			crewAccounts[identities.Users[i].User] = identities.Users[i].ID
 		}
 		for _, account := range identities.ServiceAccounts {
 			crewAccounts[account.User] = account.ID
+		}
+		for i := range personas.Personas {
+			login := personas.Personas[i].Login
+			crewAccounts[accesstypes.User(login)] = session.SeedUserID(crew.Name, login)
 		}
 		for _, member := range identities.Members {
 			memberAccounts[member.User] = member.ID
@@ -185,7 +225,7 @@ func account(t *testing.T, username accesstypes.User) accesstypes.User {
 	loadCast()
 	id, ok := crewAccounts[username]
 	if !ok {
-		t.Fatalf("%s names no crew account under the username %q", usersPath, username)
+		t.Fatalf("neither %s nor the persona sign-in's cast names a crew account under the username %q", usersPath, username)
 	}
 
 	return accesstypes.User(id.String())
@@ -202,18 +242,6 @@ func memberAccount(t *testing.T, username accesstypes.User) accesstypes.User {
 	}
 
 	return accesstypes.User(id.String())
-}
-
-// demoUsers lists the personas the bootstrap creates logins for.
-func demoUsers(t *testing.T) []demoUser {
-	t.Helper()
-
-	identities, err := loadIdentities()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return identities.Users
 }
 
 // looseRoleFile is a role file read loosely, for a suite that changes a role or a grant
@@ -341,15 +369,21 @@ func provisionDemoAccess(ctx context.Context, crewEngine, membersEngine *access.
 }
 
 // seedCastAccounts writes the cast's accounts into a database no auth is open over, each
-// under its fixed id as the bootstrap creates it: the personas' and the service
-// accounts' in the crew's users table, the members' in the members'. No password is
-// written, since nobody signs in to such a world; the rows are there so that what reads
-// an account by its id (the generated lists of an auth's people, a method that gives a
-// role to an account) finds the cast's as it does in a bootstrapped database.
+// under its id as the bootstrap creates it: the file's personas and service accounts
+// under their fixed ids and the persona sign-in's cast under the ids its seed chooses in
+// the crew's users table, the members' in the members'. No password is written, since
+// nobody signs in to such a world; the rows are there so that what reads an account by
+// its id (the generated lists of an auth's people, a method that gives a role to an
+// account) finds the cast's as it does in a bootstrapped database. The persona sign-in's
+// cast's roles are seedCastPersonas'.
 func seedCastAccounts(ctx context.Context, db *initiator.SpannerDB) error {
 	identities, err := loadIdentities()
 	if err != nil {
 		return err
+	}
+	personas, err := crew.Cast()
+	if err != nil {
+		return fmt.Errorf("crew.Cast(): %w", err)
 	}
 	insert := func(table string, id impulse.UUID, username accesstypes.User) *spanner.Mutation {
 		return spanner.InsertMap(table, map[string]any{"Id": id.String(), "Username": string(username), "CreatedAt": spanner.CommitTimestamp})
@@ -361,11 +395,93 @@ func seedCastAccounts(ctx context.Context, db *initiator.SpannerDB) error {
 	for _, account := range identities.ServiceAccounts {
 		accounts = append(accounts, insert("CrewSessionUsers", account.ID, account.User))
 	}
+	for i := range personas.Personas {
+		login := personas.Personas[i].Login
+		accounts = append(accounts, insert("CrewSessionUsers", session.SeedUserID(crew.Name, login), accesstypes.User(login)))
+	}
 	for _, member := range identities.Members {
 		accounts = append(accounts, insert("MembersSessionUsers", member.ID, member.User))
 	}
 	if _, err := db.Apply(ctx, accounts); err != nil {
 		return fmt.Errorf("writing the cast's accounts: %w", err)
+	}
+
+	return nil
+}
+
+// castAccounts is the crew's users table as the persona sign-in's seed reads it
+// (identity.CastAccounts) in a world no auth is open over, through the session library's
+// own store of the table. It creates no account: the rows are seedCastAccounts', in a
+// world that writes them, and the seed gives the cast's roles alone, under the ids it
+// chooses, as provisionDemoAccess gives the file's under theirs.
+type castAccounts struct {
+	store *sessionstorage.Auth[*spanner.ReadWriteTransaction]
+}
+
+// newCastAccounts is the crew's users table of the database.
+func newCastAccounts(db *initiator.SpannerDB) (*castAccounts, error) {
+	store := sessionstorage.NewSpannerAuth(db.Client)
+	if err := store.SetUserTableName(crew.TablePrefix + "SessionUsers"); err != nil {
+		return nil, fmt.Errorf("sessionstorage.Auth.SetUserTableName(): %w", err)
+	}
+
+	return &castAccounts{store: store}, nil
+}
+
+// User reads the account under an id.
+func (c *castAccounts) User(ctx context.Context, userID impulse.UUID) (*sessionstorage.SessionUser, error) {
+	user, err := c.store.User(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("sessionstorage.Auth.User(): %w", err)
+	}
+
+	return user, nil
+}
+
+// UserByUsername reads the account under a login.
+func (c *castAccounts) UserByUsername(ctx context.Context, username string) (*sessionstorage.SessionUser, error) {
+	user, err := c.store.UserByUserName(ctx, username)
+	if err != nil {
+		return nil, fmt.Errorf("sessionstorage.Auth.UserByUserName(): %w", err)
+	}
+
+	return user, nil
+}
+
+// CreateSessionUser writes nothing and answers the id the seed chose: the world's
+// accounts are seedCastAccounts' to write, so a world that writes none holds the cast's
+// roles with no account, as it holds the file's.
+func (c *castAccounts) CreateSessionUser(_ context.Context, req *session.CreateUserRequest, _ ...*session.NoCustomData) (impulse.UUID, error) {
+	if !req.ID.Valid {
+		return impulse.NilUUID, fmt.Errorf("the cast's seed asked for the account %q under no id", req.Username)
+	}
+
+	return req.ID.UUID, nil
+}
+
+// seedCastPersonas gives the persona sign-in's cast its roles in a world no auth is open
+// over, as the bootstrap seeds it after the file's accounts (crew.Auth.SeedCast):
+// through the cast's own seed (identity.CastSeed), with the crew's users table read for
+// the accounts (castAccounts, which creates none), the engine for the roles, and the
+// database's sectors (the sector roster, read once) for the names a persona's roles in
+// one sector are found by. Every world that assigns the file's roles
+// (provisionDemoAccess) over an engine of its own seeds the cast's over it after them.
+func seedCastPersonas(ctx context.Context, db *initiator.SpannerDB, engine *access.Client) error {
+	file, err := os.ReadFile(castPath)
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", castPath, err)
+	}
+	accounts, err := newCastAccounts(db)
+	if err != nil {
+		return err
+	}
+	sectors := app.NewSectorRoster(resource.NewSpannerClient(db.Client))
+	if err := sectors.Reload(ctx); err != nil {
+		return fmt.Errorf("resource.TenantRoster.Reload(): %w", err)
+	}
+	seed := &identity.CastSeed{Auth: crew.Name, Roles: crew.Roles(), Accounts: accounts, Users: engine.UserManager(), Tenants: sectors}
+	if _, err := seed.Seed(ctx, io.Discard, file); err != nil {
+		return fmt.Errorf("identity.CastSeed.Seed(): %w", err)
 	}
 
 	return nil
@@ -773,6 +889,11 @@ func sharedWorld(t *testing.T) (*initiator.SpannerDB, http.Handler, *access.Clie
 			return
 		}
 		if err := provisionDemoAccess(ctx, crewEngine, membersEngine); err != nil {
+			sharedErr = err
+
+			return
+		}
+		if err := seedCastPersonas(ctx, db, crewEngine); err != nil {
 			sharedErr = err
 
 			return

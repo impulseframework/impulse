@@ -57,3 +57,40 @@ func TestAuth_AddressLookupsUseTheUniqueIndex(t *testing.T) {
 		})
 	}
 }
+
+// TestAuth_MailLinksByAddressUseTheirIndex proves that the read of one address's live
+// links of a kind can use the mail links table's index by address and kind: the
+// driver's own statement, with literals in place of its three parameters, under
+// sequential scans switched off. A column, or a comparison, under another collation
+// than the index's leaves the index unused, as for the users table.
+func TestAuth_MailLinksByAddressUseTheirIndex(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	db, err := prepareDatabase(ctx, t, authSources(drivertest.Auth)...)
+	if err != nil {
+		t.Fatalf("prepareDatabase() error = %v", err)
+	}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatalf("Begin() error = %v", err)
+	}
+	// Rolled back on every path: the transaction only reads a plan.
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
+		t.Fatalf("SET LOCAL enable_seqscan error = %v", err)
+	}
+
+	query := strings.NewReplacer("$1", "'Dana@Example.COM'", "$2", "'invitation'", "$3", "now()").Replace(NewSessionStorageDriver(db.Pool).liveMailLinksByEmailQuery())
+	rows, err := tx.Query(ctx, "EXPLAIN (COSTS OFF) "+query)
+	if err != nil {
+		t.Fatalf("EXPLAIN error = %v", err)
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("pgx.CollectRows() error = %v", err)
+	}
+	if plan := strings.Join(lines, "\n"); !strings.Contains(plan, "SessionMailLinks_NormalizedEmail_idx") {
+		t.Errorf("the read of an address's links does not use the index SessionMailLinks_NormalizedEmail_idx; the plan:\n%s", plan)
+	}
+}

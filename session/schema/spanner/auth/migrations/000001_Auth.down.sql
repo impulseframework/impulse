@@ -16,6 +16,7 @@ DROP INDEX SessionTokensByUser;
 DROP INDEX SessionTokensByTokenHash;
 DROP TABLE SessionTokens;
 DROP INDEX SessionMailLinksByTenantId;
+DROP INDEX SessionMailLinksByNormalizedEmail;
 DROP INDEX SessionMailLinksByKind;
 DROP INDEX SessionMailLinksByTokenHash;
 DROP TABLE SessionMailLinks;

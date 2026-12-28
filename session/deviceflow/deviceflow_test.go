@@ -801,3 +801,94 @@ func TestStore_Shape(t *testing.T) {
 		t.Errorf("file = %s, want the pair under the server and outlet", raw)
 	}
 }
+
+// TestConfig_plainHTTP holds the device flow to an application served over https, or over
+// http on this machine alone: Login refuses another server over plain http naming it and
+// sends nothing, and the client refuses a request to such an address before the token is
+// attached, whatever it is pointed at.
+func TestConfig_plainHTTP(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		server  string
+		wantErr string
+	}{
+		{server: "http://app.example.com", wantErr: `the server address "http://app.example.com" is plain http`},
+		{server: "http://localhost:8080"},
+		{server: "http://127.0.0.1:1"},
+		{server: "http://[::1]:1"},
+		{server: "https://app.example.com"},
+	}
+	for _, tt := range tests {
+		sent := false
+		cfg := &Config{
+			Server: tt.server, Outlet: "machines", Client: "corral", Dir: t.TempDir(), Prompt: func(Prompt) error {
+				return nil
+			},
+			HTTPClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				sent = true
+
+				return nil, errors.New("no network in this test")
+			})},
+		}
+		_, err := cfg.resolve()
+		if tt.wantErr == "" {
+			if err != nil {
+				t.Errorf("%s: resolve() error = %v, want it accepted", tt.server, err)
+			}
+
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			t.Errorf("%s: resolve() error = %v, want it to say %q", tt.server, err, tt.wantErr)
+		}
+		if err := Login(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			t.Errorf("%s: Login() error = %v, want it to say %q", tt.server, err, tt.wantErr)
+		}
+		if sent {
+			t.Errorf("%s: Login() sent a request", tt.server)
+		}
+	}
+
+	// The client the program is handed can be pointed anywhere: a request to another
+	// address over plain http is refused before a token is read or attached.
+	f := newFake(t, "")
+	cfg := config(t, f)
+	next, reached := f.server.Client().Transport, false
+	cfg.HTTPClient = &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "app.example.com" {
+			reached = true
+
+			return nil, errors.New("the request left with the token")
+		}
+
+		return next.RoundTrip(r)
+	})}
+	keep(t, cfg, f.grant(), time.Hour)
+	client, err := Client(cfg)
+	if err != nil {
+		t.Fatalf("Client() error = %v", err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://app.example.com/machines/whoami", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), `the server address "http://app.example.com" is plain http`) {
+		t.Errorf("Client().Do(http://app.example.com) error = %v, want the address refused", err)
+	}
+	if reached {
+		t.Error("the client sent a request to http://app.example.com with the token")
+	}
+	get(t, client, f)
+}
+
+// roundTripperFunc answers each request with the function.
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}

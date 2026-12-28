@@ -233,6 +233,39 @@ func Test_userManager_defaults_Roles(t *testing.T) {
 	}
 }
 
+// Test_userManager_defaults_RoleNames pins the list a sign-in's role synchronization
+// reads (signin.UserRoleManager): in each place, the names Roles lists there, in its
+// order.
+func Test_userManager_defaults_RoleNames(t *testing.T) {
+	t.Parallel()
+
+	for _, scope := range []accesstypes.PolicyScope{globalPolicy, tenant1Policy, tenant2Policy, neverSeenScope.PolicyScope(), everyDomainPolicy} {
+		t.Run(scope.String(), func(t *testing.T) {
+			t.Parallel()
+			m, _ := defaultsManager(t)
+
+			listed, err := m.Roles(t.Context(), scope)
+			if err != nil {
+				t.Fatalf("Roles() error = %v", err)
+			}
+			want := make([]accesstypes.Role, 0, len(listed))
+			for _, role := range listed {
+				want = append(want, role.Name)
+			}
+			got, err := m.RoleNames(t.Context(), scope)
+			if err != nil {
+				t.Fatalf("RoleNames() error = %v", err)
+			}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("RoleNames(%s) (-want +got):\n%s", scope, diff)
+			}
+			if len(got) == 0 {
+				t.Errorf("RoleNames(%s) listed no role, want the place's defaults at least", scope)
+			}
+		})
+	}
+}
+
 // Test_userManager_defaults_AddRole pins the names a custom role cannot take:
 // a name outside the grammar every role name follows (letters and digits
 // starting with a capital letter), a default's of the scope's kind (a

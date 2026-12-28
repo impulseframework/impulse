@@ -162,9 +162,9 @@ func TestIdentityOpen(t *testing.T) {
 				decides, told, methods, declared, rule, check, noMaker, signedIn,
 				"\topening.Methods.RegisterCompanySso(authSession, accessClient)\n",
 				"// directory writes this auth's roles, so none is given for a period and the hook\n",
-				"\tif opening.Mail.Sender == nil {\n\t\treturn nil, errors.New(\"staffidentity.Opening.Mail.Sender is nil: the auth mails its invitations and address verifications through the application's sender",
+				"\tif opening.Mail.Sender == nil {\n\t\treturn nil, errors.New(\"staffidentity.Opening.Mail.Sender is nil: the auth mails its address verifications through the application's sender",
 			},
-			wantNotContains: []string{factor, own, accepted, signedUp, admits, reads, "and its sign-up links"},
+			wantNotContains: []string{factor, own, accepted, signedUp, admits, reads, "and its sign-up links", "mails its invitations"},
 		},
 		{
 			name:            "an auth whose directory writes the roles and whose outlets serve the tenant record",

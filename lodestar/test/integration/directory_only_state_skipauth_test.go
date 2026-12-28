@@ -29,9 +29,6 @@ func TestDirectoryOnlyState_saysHowTheSectorStands(t *testing.T) {
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
-	if _, err := s.crew.SeedCast(ctx, io.Discard); err != nil {
-		t.Fatalf("SeedCast() error = %v", err)
-	}
 	governor := newBrowser(t, s, consoleAPI)
 	governor.signIn(ctx, "governor")
 

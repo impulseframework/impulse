@@ -2,10 +2,10 @@ import { inject } from '@angular/core';
 import { Route, Router } from '@angular/router';
 import { ApiDescriptor, IdentityDescriptor } from '@impulseframework/resource';
 import { MenuAction, Page, PlaceService } from '@impulseframework/resource-angular/auth-frame';
-import { articleFor } from '@impulseframework/resource-angular/resource';
 import { resourcePage, resourceRoutes } from '@impulseframework/resource-angular/resource-route-generator';
 import {
   AlertType,
+  articleFor,
   ChildResourceConfig,
   ColumnConfig,
   ConfigElement,

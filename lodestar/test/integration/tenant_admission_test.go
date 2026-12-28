@@ -59,6 +59,9 @@ func TestTenantAdmission_sectorDeclarationsDecideTheChart(t *testing.T) {
 	if err := provisionDemoAccess(ctx, crewEngine, membersEngine); err != nil {
 		t.Fatal(err)
 	}
+	if err := seedCastPersonas(ctx, db, crewEngine); err != nil {
+		t.Fatal(err)
+	}
 	if err := assignDemoRoles(ctx, crewEngine, tallyman, demoRoles{Domains: map[string][]accesstypes.Role{"Anvil": {"SectorCrew"}, "Bastion": {"SectorCrew"}}}); err != nil {
 		t.Fatal(err)
 	}

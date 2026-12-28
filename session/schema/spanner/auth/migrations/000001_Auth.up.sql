@@ -238,6 +238,8 @@ CREATE TABLE SessionMailLinks (
     TokenHash  BYTES(32) NOT NULL,
     Kind       STRING(16) NOT NULL,
     Email      STRING(MAX) NOT NULL,
+    -- The address as a lookup by address compares it (its ASCII capital letters lowercased), which the database derives from Email, as on the users table.
+    NormalizedEmail STRING(MAX) AS (CAST(LOWER(CAST(Email AS BYTES)) AS STRING)) STORED,
     UserId     STRING(36),
     TenantId   STRING(MAX),
     RoleNames  ARRAY<STRING(MAX)>,
@@ -257,6 +259,8 @@ CREATE TABLE SessionMailLinks (
 
 CREATE UNIQUE INDEX SessionMailLinksByTokenHash ON SessionMailLinks(TokenHash);
 CREATE INDEX SessionMailLinksByKind ON SessionMailLinks(Kind, ConsumedAt, ExpiresAt);
+-- A person's links of one kind are read through this index, by the address they were mailed to.
+CREATE INDEX SessionMailLinksByNormalizedEmail ON SessionMailLinks(NormalizedEmail, Kind);
 
 -- A tenant's links, newest first, with the columns a tenant's list of its invitations
 -- shows: a page of that list reads its own rows from the index and nothing else. A link

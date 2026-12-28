@@ -1524,6 +1524,8 @@ CREATE TABLE CrewSessionMailLinks (
     TokenHash  BYTES(32) NOT NULL,
     Kind       STRING(16) NOT NULL,
     Email      STRING(MAX) NOT NULL,
+    -- The address as a lookup by address compares it (its ASCII capital letters lowercased), which the database derives from Email, as on the users table.
+    NormalizedEmail STRING(MAX) AS (CAST(LOWER(CAST(Email AS BYTES)) AS STRING)) STORED,
     Name       STRING(MAX),
     UserId     STRING(36),
     TenantId   STRING(MAX),
@@ -1544,6 +1546,9 @@ CREATE TABLE CrewSessionMailLinks (
 CREATE UNIQUE INDEX CrewSessionMailLinksByTokenHash ON CrewSessionMailLinks(TokenHash);
 
 CREATE INDEX CrewSessionMailLinksByKind ON CrewSessionMailLinks(Kind, ConsumedAt, ExpiresAt);
+
+-- A person's links of one kind are read through this index, by the address they were mailed to.
+CREATE INDEX CrewSessionMailLinksByNormalizedEmail ON CrewSessionMailLinks(NormalizedEmail, Kind);
 
 -- A sector's links, newest first, with every column of the table a sector's list of its
 -- invitations reads: a page of that list reads its own rows from the index and no row of
@@ -1707,6 +1712,8 @@ CREATE TABLE MembersSessionMailLinks (
     TokenHash  BYTES(32) NOT NULL,
     Kind       STRING(16) NOT NULL,
     Email      STRING(MAX) NOT NULL,
+    -- The address as a lookup by address compares it (its ASCII capital letters lowercased), which the database derives from Email, as on the users table.
+    NormalizedEmail STRING(MAX) AS (CAST(LOWER(CAST(Email AS BYTES)) AS STRING)) STORED,
     Name       STRING(MAX),
     UserId     STRING(36),
     TenantId   STRING(MAX),
@@ -1727,6 +1734,9 @@ CREATE TABLE MembersSessionMailLinks (
 CREATE UNIQUE INDEX MembersSessionMailLinksByTokenHash ON MembersSessionMailLinks(TokenHash);
 
 CREATE INDEX MembersSessionMailLinksByKind ON MembersSessionMailLinks(Kind, ConsumedAt, ExpiresAt);
+
+-- A person's links of one kind are read through this index, by the address they were mailed to.
+CREATE INDEX MembersSessionMailLinksByNormalizedEmail ON MembersSessionMailLinks(NormalizedEmail, Kind);
 
 -- A sector's links, newest first, with every column of the table a sector's list of its
 -- invitations reads: a page of that list reads its own rows from the index and no row of

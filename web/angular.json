@@ -76,6 +76,7 @@
               "styles/global-classes.test.ts",
               "boundaries.test.ts",
               "cycles.test.ts",
+              "first-download.test.ts",
               "types/icon-names.test.ts"
             ]
           }

@@ -10,8 +10,10 @@
 // carries its name. The package is named for the population, never for the method: the
 // crew gained a directory sign-in beside the password without the package moving.
 //
-// Three ways in, one population. The password method checks a persona's password, and the
-// personas' roles are the bootstrap's (cmd/bootstrap/users.json); it is registered with
+// Three ways in, one population. The password method checks the password of a person
+// who has one: in development the few whose proof needs it (cmd/bootstrap/users.json),
+// while everyone else signs in through the persona sign-in of development and the test
+// environments (RegisterPersona); it is registered with
 // open sign-up, so a stranger with an address may create a crew login with a password
 // from a mailed link, holding no role, as the Google sign-up registration admits one with
 // a Google account. The Google method
@@ -20,14 +22,14 @@
 // (google.DisableRoleSync), since a registration whose directory writes the roles stands
 // alone on its auth, and the crew auth has three ways in. The two methods meet in one
 // users table, one session table and one cookie, so a session opened either way is a
-// crew session. In development the directory is simulated and APP_GOOGLE_USERNAME in
-// .envrc says who the Google sign-in is. The sign-up registration is the third way, for a
-// person on no manifest and in no directory: any Google account, open sign-up, so the
-// first sign-in makes a crew login holding no role and no sector. Such a person's one way
-// to a sector is to chart their own, the Sector record's self-service creation shape; in
-// development APP_SIGN_UP_USERNAME says who the simulated sign-up is. The directory as
-// the authority for roles is the members auth's shape (pkg/auth/members), where the
-// directory's registration stands alone.
+// crew session. In development the directory is simulated: its button opens the
+// development sign-in page, where the person is picked or typed. The sign-up registration
+// is the third way, for a person in no file and in no directory: any Google account,
+// open sign-up, so the first sign-in makes a crew login holding no role and no sector.
+// Such a person's one way to a sector is to chart their own, the Sector record's
+// self-service creation shape; in development the sign-up's own button opens the same
+// kind of page. The directory as the authority for roles is the members auth's shape
+// (pkg/auth/members), where the directory's registration stands alone.
 //
 // Invitations are the way an administrator brings a person in: the auth's generated
 // management mails a link carrying the roles, into the whole service or into a sector,
@@ -103,18 +105,19 @@ const (
 	XSRFCookie = Name + "-xsrf"
 
 	// GoogleRegistration is the name the Google method is registered under on the Auth:
-	// the segment of its login and callback routes (user/google/login) and, in
-	// development, the registration whose simulated person APP_GOOGLE_USERNAME names.
+	// the segment of its login and callback routes (user/google/login), whose button opens
+	// the development sign-in page in development, where the person is picked or typed.
 	GoogleRegistration = "google"
 	// SignUpRegistration is the name the open sign-up method is registered under: any
-	// Google account, through user/sign-up/login, and in development the registration
-	// whose simulated person APP_SIGN_UP_USERNAME names.
+	// Google account, through user/sign-up/login, whose button opens the development
+	// sign-in page in development, where the person is typed.
 	SignUpRegistration = "sign-up"
 	// PersonaRegistration is the name the persona method is registered under: the sign-in
 	// of the test environments through the persona provider (user/persona/login), where a
 	// reviewer, a tester or an agent picks a persona of the cast (cast.json) and is signed
 	// in as it with its roles; the connection every persona identity's link carries; and
-	// in development the registration whose simulated person APP_PERSONA_USERNAME names.
+	// in development the registration whose button opens the development sign-in page,
+	// where a persona of the cast is picked or typed.
 	PersonaRegistration = "persona"
 
 	// DroidsOutlet is the machine outlet the auth issues tokens for: the droids'
@@ -185,8 +188,8 @@ func Roles() access.RoleFile {
 
 // Settings are the auth's environment-derived settings.
 type Settings struct {
-	// CookieKey signs session cookies: a Base64-encoded string of at least 32 bytes of
-	// cryptographically secure random data.
+	// CookieKey encrypts and authenticates session cookies: a Base64-encoded string of at
+	// least 32 bytes of cryptographically secure random data.
 	CookieKey string
 	// SessionTimeout is the idle timeout of a browser session.
 	SessionTimeout time.Duration
@@ -480,8 +483,8 @@ func (*Settings) RegisterPassword(crewSession *Session, _ *access.Client) {
 // auth, and the crew auth has three ways in; the members auth is the one whose directory
 // ranks its people. A verified email that is a username a password persona already holds
 // links the identity to that persona once their password confirms it (the directory's
-// word alone is not enough), so the development login APP_GOOGLE_USERNAME names is one
-// that is not on the manifest. The session library makes the registration only where
+// word alone is not enough), so the person a development run signs in through it, the
+// navigator, is one no file names. The session library makes the registration only where
 // the deployment gives the directory a client: an empty client ID leaves it unregistered,
 // and the Auth answers nil handlers under its name (session.Auth.SignInHandlers), so an
 // environment with no client offers it nowhere and nothing in the build differs.
@@ -530,7 +533,8 @@ func (s *Settings) RegisterSignUp(crewSession *Session, _ *access.Client) {
 // and has never signed in, so nothing but its name ties it to a sign-in, and a sector's
 // directory asserts the names it likes: without the declaration such a login is linked
 // only through the directory of the one sector it belongs to, or with its own
-// invitation, and the cast holds its roles in every sector or in none. The library
+// invitation, and a persona of the cast holds its roles in every sector, in several or
+// in none. The library
 // registers nothing for a registration that declares seeded users where its issuer is
 // empty, and the Auth answers nil handlers under its name (session.Auth.SignInHandlers),
 // so a later environment never offers the method and nothing in the build differs.

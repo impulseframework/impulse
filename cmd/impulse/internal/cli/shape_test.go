@@ -431,8 +431,9 @@ func Test_settleStart_byDirectory(t *testing.T) {
 	if got := nf.opts.reference(); got != transition_.TenancyReferenceCandidate {
 		t.Errorf("reference() = %q, want the application with tenants", got)
 	}
-	// The next steps name the persona sign-in, since the bootstrap seeds no password.
-	want := &developmentSignIn{method: "persona", as: "the persona admin"}
+	// The next steps name the persona sign-in, since the bootstrap seeds no password, and
+	// say what its button opens in a development run.
+	want := &developmentSignIn{method: "persona", page: "Its button opens the development sign-in page, which lists admin: one click signs in."}
 	if diff := cmp.Diff(want, nf.opts.developmentSignIn(start), cmp.AllowUnexported(developmentSignIn{})); diff != "" {
 		t.Errorf("developmentSignIn() mismatch (-want +got):\n%s", diff)
 	}
@@ -594,7 +595,7 @@ func Test_settleStart_directoryRoles(t *testing.T) {
 					t.Errorf("the starting point says %q, want it to say %q", says, want)
 				}
 			}
-			signIn := &developmentSignIn{method: tt.wantMethod, as: "the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there"}
+			signIn := &developmentSignIn{method: tt.wantMethod, page: "Its button opens the development sign-in page: type a name under Someone else, and the person holds the roles ticked there, all of them the first time."}
 			if diff := cmp.Diff(signIn, nf.opts.developmentSignIn(start), cmp.AllowUnexported(developmentSignIn{})); diff != "" {
 				t.Errorf("developmentSignIn() mismatch (-want +got):\n%s", diff)
 			}

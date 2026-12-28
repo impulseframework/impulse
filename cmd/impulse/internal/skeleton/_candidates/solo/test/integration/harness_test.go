@@ -164,5 +164,5 @@ func newServed(ctx context.Context, t *testing.T) *served {
 	return &served{server: server, access: accessClient, auth: auth, db: db, adminID: adminID.String(), console: console}
 }
 
-// testCookieKey signs session cookies in the suites; any 32 bytes will do.
+// testCookieKey encrypts and authenticates session cookies in the suites; any 32 bytes will do.
 const testCookieKey = "dGVzdC1jb29raWUta2V5LXRlc3QtY29va2llLWtleS0xMjM0NTY="

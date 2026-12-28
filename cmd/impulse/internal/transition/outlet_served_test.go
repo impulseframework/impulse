@@ -208,12 +208,12 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	// The rewrite of the old prefix is reported as one line that names every line it
 	// changed, for the author to read: the prose and the tests are in it.
 	renamed := slices.IndexFunc(ch.Did, func(d string) bool {
-		return strings.HasPrefix(d, "the console's API was under /api and is under /console/api, and the application's own Go, README, process files and environment template say so where they named the old path; they were rewritten as text, so read each line: Procfile:")
+		return strings.HasPrefix(d, "the console's API was under /api and is under /console/api, and the application's own Go, README, process files and environment template say so where they named the old path; they were rewritten as text, so read each line: README.md:")
 	})
 	if renamed < 0 {
 		t.Fatalf("Did reports no rewrite of the old prefix; it is:\n%s", strings.Join(ch.Did, "\n"))
 	}
-	for _, want := range []string{"; README.md:", "; cmd/generate/resourcegenerator/generator.go:", "; test/integration/harness_test.go:", "; test/integration/login_test.go:"} {
+	for _, want := range []string{"; cmd/generate/resourcegenerator/generator.go:", "; test/integration/harness_test.go:", "; test/integration/login_test.go:"} {
 		if !strings.Contains(ch.Did[renamed], want) {
 			t.Errorf("the rewrite's line lacks %q: %s", want, ch.Did[renamed])
 		}
@@ -240,18 +240,23 @@ func TestOutletApplyServesASessionOutlet(t *testing.T) {
 	wantHolds(t, a, ".envrc.template", "# export APP_CONSOLE_DIST=web/dist/console\n# export APP_PORTAL_DIST=web/dist/portal\n")
 	wantHolds(t, a, "test/authz/harness_test.go", "func (c *testConfigurer) ConsoleDist() string { return \"\" }\n\nfunc (c *testConfigurer) PortalDist() string { return \"\" }\n")
 	// The login page a mailed link opens moves with the console where the server builds
-	// the auth's settings; the harness's own address, which no browser opens, stays.
+	// the auth's settings, and in the harness's, whose host stays its own.
 	wantHolds(t, a, "pkg/config/data.go", "\t\tMailLoginURL:   env.PublicURL + \"/console/login\",\n")
 	wantHolds(t, a, "test/integration/harness_test.go",
 		"func (c *servedConfigurer) ConsoleDist() string { return \"\" }\n\nfunc (c *servedConfigurer) PortalDist() string { return \"\" }\n",
-		"MailLoginURL: \"http://solo.test/login\"",
+		"MailLoginURL: \"http://solo.test/console/login\"",
 		`API: "/console/api", SessionCookie: staff.Name`,
 	)
+	wantDid(t, ch, `test/integration/harness_test.go: in the tests the staff auth is told the console's pages where they are now, under /console: MailLoginURL "http://solo.test/console/login"`)
 	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go",
 		"\t\t// the staff auth's password sessions under /console/api, with its browser application at /console.\n",
 	)
-	wantHolds(t, a, "README.md", "`GET /console/api/features` lists what is on", "proxying `/console/api` to the server.")
-	wantHolds(t, a, "Procfile", "then ng serve with /console/api proxied to it.")
+	// The Browser apps section is the tool's, so it speaks of both browser applications now,
+	// the console at its new path.
+	wantHolds(t, a, "README.md", "`GET /console/api/features` lists what is on", "`console` at http://127.0.0.1:4300/console/.")
+	// The Procfile's comment is the tool's, so it describes both browser processes, naming
+	// no API path, the console at its new address.
+	wantHolds(t, a, "Procfile", consoleComment+portalComment)
 	for _, rel := range []string{"test/integration/login_test.go", "test/integration/harness_test.go", "README.md", "Procfile"} {
 		if got := read(t, a, rel); strings.Contains(got, "\"/api/") || strings.Contains(got, " /api ") || strings.Contains(got, "`/api") {
 			t.Errorf("%s still names /api, the console's old prefix", rel)
@@ -312,9 +317,12 @@ func TestOutletApplyHandsTheConsolesRename(t *testing.T) {
 			t.Errorf("%s changed; the rename is the agent's:\n%s", rel, got)
 		}
 	}
-	// What names the old path stays as it was.
-	wantHolds(t, a, "README.md", "`GET /api/features` lists what is on", "proxying `/api` to the server.")
-	wantHolds(t, a, "Procfile", "then ng serve with /api proxied to it.")
+	// What names the old path stays as it was. The Browser apps section is the tool's, so it
+	// speaks of both browser applications now, naming no API path, the console at its new one.
+	wantHolds(t, a, "README.md", "`GET /api/features` lists what is on", "`console` at http://127.0.0.1:4300/console/.")
+	// The Procfile's comment is the tool's too, so it describes both browser processes,
+	// naming no API path, the console at its new address.
+	wantHolds(t, a, "Procfile", consoleComment+portalComment)
 	wantHolds(t, a, harness, `API: "/api", SessionCookie: staff.Name`)
 	for _, rel := range []string{"README.md", "Procfile", ".envrc.template", harness, "test/integration/login_test.go", "cmd/generate/resourcegenerator/generator.go"} {
 		if got := read(t, a, rel); strings.Contains(got, "/console/api") {
@@ -324,6 +332,7 @@ func TestOutletApplyHandsTheConsolesRename(t *testing.T) {
 	// What moves with the console moves as it does inside impulse new.
 	wantHolds(t, a, "app/app.go", "\t\tconsole:       resource.NewBrowserApp(cfg.ConsoleDist(), \"/console\"),\n", "\t// console serves the default outlet's built bundle under /console: the resource package's served\n")
 	wantHolds(t, a, "pkg/config/data.go", "\t\tMailLoginURL:   env.PublicURL + \"/console/login\",\n")
+	wantHolds(t, a, harness, "MailLoginURL: \"http://solo.test/console/login\"")
 	wantHolds(t, a, "cmd/generate/resourcegenerator/generator.go", "browser application at /console.\n")
 	wantHolds(t, a, "web/console/src/index.html", `<base href="/console/" />`)
 	for _, line := range ch.ToRead {
@@ -362,7 +371,7 @@ func TestOutletApplyHandsTheConsolesRename(t *testing.T) {
 	}
 	wantLinesHold(t, a, strings.Join(places, "; "), "/api")
 	listed := strings.Join(places, "; ")
-	for _, want := range []string{"README.md:", "Procfile:", "cmd/generate/resourcegenerator/generator.go:", "test/integration/login_test.go:", fmt.Sprintf("%s:", harness)} {
+	for _, want := range []string{"README.md:", "cmd/generate/resourcegenerator/generator.go:", "test/integration/login_test.go:", fmt.Sprintf("%s:", harness)} {
 		if !strings.Contains(listed, want) {
 			t.Errorf("the rename's lines name no line of %s: %s", strings.TrimSuffix(want, ":"), listed)
 		}
@@ -524,6 +533,29 @@ func TestOutletApplyBothKinds(t *testing.T) {
 	if exists(a, "web/portal/src/"+deviceDir+"device.component.ts") {
 		t.Error("the portal carries the device page, which is the console's")
 	}
+}
+
+// TestOutletApplyMovesTheTestsDevicePage pins the other order: a machine outlet first,
+// which names the device page in every construction of the auth's settings, the tests'
+// among them, then a session outlet, which moves the console under its own path. The
+// tests name the device page where the console serves it now, as the server's settings
+// do, and the login page a refused sign-in returns to stays as the suites expect it.
+func TestOutletApplyMovesTheTestsDevicePage(t *testing.T) {
+	t.Parallel()
+
+	a, _ := applied(t, newBase(t, "staff"), Outlet{Name: "devices", Prefix: "devices/api"})
+	a, ch := applied(t, a, Outlet{Name: "portal", Prefix: "portal/api", Sessions: true})
+
+	wantDid(t, ch,
+		`pkg/config/data.go: the staff auth is told the console's pages where they are now, under /console: MailLoginURL "/console/login" and DevicePage "/console/device"`,
+		`test/integration/harness_test.go: in the tests the staff auth is told the console's pages where they are now, under /console: MailLoginURL "http://solo.test/console/login" and DevicePage "/console/device"`,
+	)
+	wantHolds(t, a, "pkg/config/data.go", "\t\tMailLoginURL:   env.PublicURL + \"/console/login\",\n\t\tDevicePage:     \"/console/device\",\n\t}\n")
+	wantHolds(t, a, "test/integration/harness_test.go", "MailLoginURL: \"http://solo.test/console/login\", DevicePage: \"/console/device\"})")
+	if got := read(t, a, "test/integration/harness_test.go"); strings.Contains(got, `DevicePage: "/device"`) {
+		t.Error(`test/integration/harness_test.go still names DevicePage "/device", where the console no longer serves it`)
+	}
+	wantGoAsGofmtWritesIt(t, a)
 }
 
 // TestOutletApplyKeepsWhatIsThere pins that the Go half writes over nothing: an outlet
@@ -811,6 +843,47 @@ func settings(public string) (*staff.Settings, *members.Settings, *staff.Setting
 	wantMoved := []string{`LoginURL "/console/login"`, `MailLoginURL "/console/login"`, `DevicePage "/console/device"`}
 	if diff := cmp.Diff(wantMoved, moved); diff != "" {
 		t.Errorf("moved mismatch (-want +got):\n%s", diff)
+	}
+
+	// In a test the page a mailed link opens moves, in an address of the test's own as in
+	// a path, and so does the device page; LoginURL stays, since a refused sign-in in the
+	// suites returns where it names, which they expect, and an address under the mount
+	// already is left.
+	const harness = `package integration
+
+import "example.com/acme/depot/pkg/auth/staff"
+
+func settings(public string) []*staff.Settings {
+	return []*staff.Settings{
+		&staff.Settings{LoginURL: "/login", MailLoginURL: "http://solo.test/login", DevicePage: "/device"},
+		&staff.Settings{MailLoginURL: public + "/login"},
+		&staff.Settings{MailLoginURL: "http://solo.test/console/login"},
+		&staff.Settings{MailLoginURL: "http://solo.test"},
+	}
+}
+`
+	const harnessWant = `package integration
+
+import "example.com/acme/depot/pkg/auth/staff"
+
+func settings(public string) []*staff.Settings {
+	return []*staff.Settings{
+		&staff.Settings{LoginURL: "/login", MailLoginURL: "http://solo.test/console/login", DevicePage: "/console/device"},
+		&staff.Settings{MailLoginURL: public + "/console/login"},
+		&staff.Settings{MailLoginURL: "http://solo.test/console/login"},
+		&staff.Settings{MailLoginURL: "http://solo.test"},
+	}
+}
+`
+	got, moved, err = mailAndDevicePagesUnder("test/integration/harness_test.go", []byte(harness), "example.com/acme/depot/pkg/auth/staff", "/console")
+	if err != nil {
+		t.Fatalf("mailAndDevicePagesUnder() error = %v", err)
+	}
+	if diff := cmp.Diff(harnessWant, string(got)); diff != "" {
+		t.Errorf("mailAndDevicePagesUnder() mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{`MailLoginURL "http://solo.test/console/login"`, `DevicePage "/console/device"`, `MailLoginURL "/console/login"`}, moved); diff != "" {
+		t.Errorf("mailAndDevicePagesUnder() moved mismatch (-want +got):\n%s", diff)
 	}
 
 	// A file that does not import the auth builds none of its settings.

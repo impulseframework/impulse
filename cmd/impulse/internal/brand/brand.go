@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"os"
 	"path"
 	"strings"
@@ -24,9 +23,15 @@ type Result struct {
 	// Server is what the command did with the files the server says the brands from:
 	// the server's package and the auth packages' names.
 	Server []Write
-	// Unserved are the brands no main hands to the maintenance page yet, each as the
-	// sentence that says what to add.
+	// Served are the brands the command handed to the maintenance page, each in the main
+	// that serves its browser application.
+	Served []Served
+	// Unserved are the brands no main hands to the maintenance page yet and the command
+	// could not hand, each as the sentence that says what to add.
 	Unserved []string
+	// Withdrawn are the brands the command took back from the maintenance page, since their
+	// browser applications are gone: each element it took out of a main's brands.
+	Withdrawn []Withdrawn
 }
 
 // AppResult is what the command did for one browser application.
@@ -55,10 +60,18 @@ func (r *Result) Incomplete() []string {
 	return dirs
 }
 
+// Withdrawn is a brand the command took back from the maintenance page: the main it was
+// handed in, the mount path it was handed under, and the call that handed it.
+type Withdrawn struct {
+	Main, Mount, Call string
+}
+
 // Apply writes the brand of every browser application that declares one, and what the
-// server says of them. Every declaration and logo is read and held to its shape before
-// anything is written, so a refusal leaves the tree as it was. exec runs the palette's
-// generator in the workspaces whose packages are installed.
+// server says of them: a brand the server's package declared and no browser application
+// declares any more, since its browser application is gone, is taken back (withdraw).
+// Every declaration and logo is read and held to its shape before anything is written, so
+// a refusal leaves the tree as it was. exec runs the palette's generator in the workspaces
+// whose packages are installed.
 func Apply(ctx context.Context, a *app.App, exec Execer) (*Result, error) {
 	roots, err := BrowserApps(a)
 	if err != nil {
@@ -104,22 +117,72 @@ func Apply(ctx context.Context, a *app.App, exec Execer) (*Result, error) {
 	}
 
 	w := &writer{a: a}
-	if err := w.server(brands); err != nil {
+	if result.Withdrawn, err = w.server(brands); err != nil {
 		return nil, err
 	}
 	if err := w.mailNames(brands); err != nil {
 		return nil, err
 	}
-	result.Server = w.result()
-	missing, err := unserved(a, brands)
-	if err != nil {
+	if err := w.serve(result, brands); err != nil {
 		return nil, err
-	}
-	for _, r := range missing {
-		result.Unserved = append(result.Unserved, fmt.Sprintf("no main hands the maintenance page the brand of %s: add it to the brands the main serving it gives maintenance.Serve, under its mount path (maintenance.Brands{\"/%s\": %s.%s()}, or \"/\" for an application at the root)", r.Dir, r.Project, path.Base(ServerPackage), identifier(r.Project)))
 	}
 
 	return result, nil
+}
+
+// WriteServer writes the server's package from every browser application's declaration
+// and hands each brand to the main that serves it, as Apply does, and nothing of the
+// browser applications' own (the icons, the pages, the palette) nor the names the auths'
+// mail says: what impulse add site and impulse add outlet run after they lay in a browser
+// application, and impulse remove outlet after it takes one out, so a transition never cuts
+// the icons again or runs Angular's schematic. An application whose browser applications
+// declare no brand is left as it is.
+func WriteServer(a *app.App) (*Result, error) {
+	roots, err := BrowserApps(a)
+	if err != nil {
+		return nil, err
+	}
+	result := &Result{}
+	var brands []*declared
+	for i := range roots {
+		d, err := readDeclared(a, &roots[i])
+		if err != nil {
+			return nil, err
+		}
+		if d == nil {
+			result.Undeclared = append(result.Undeclared, roots[i].Dir)
+
+			continue
+		}
+		brands = append(brands, d)
+	}
+	if len(brands) == 0 {
+		return result, nil
+	}
+	w := &writer{a: a}
+	if result.Withdrawn, err = w.server(brands); err != nil {
+		return nil, err
+	}
+	if err := w.serve(result, brands); err != nil {
+		return nil, err
+	}
+
+	return result, nil
+}
+
+// serve hands the maintenance page every brand no main serves yet and fills the result's
+// server part: what the writer wrote, what it handed, and what is left.
+func (w *writer) serve(result *Result, brands []*declared) error {
+	missing, err := unserved(w.a, brands)
+	if err != nil {
+		return err
+	}
+	if result.Served, result.Unserved, err = w.handBrands(brands, missing); err != nil {
+		return err
+	}
+	result.Server = w.result()
+
+	return nil
 }
 
 // result is what the writer did, one line per file and one per place it could not write:

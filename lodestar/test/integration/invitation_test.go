@@ -400,7 +400,7 @@ func TestInvitation_accountWithNoAddressAcceptsByTheMailedCode(t *testing.T) {
 // the add mails the link and writes nothing on the user, who holds the old address
 // until the token is posted back, when the new one lands verified; the address is then
 // taken, so another persona who gives it is mailed a notice instead of a link and keeps
-// her own.
+// their own.
 //
 // Demonstrates: auth.email-address.
 func TestEmailAddress_addedAndVerified(t *testing.T) {
@@ -431,18 +431,18 @@ func TestEmailAddress_addedAndVerified(t *testing.T) {
 
 	// The address is taken: another persona who gives it is mailed a notice, not a
 	// link, and the screen says nothing either way.
-	veteran := newBrowser(t, s, consoleAPI)
-	veteran.signIn(ctx, "veteran")
+	cadet := newBrowser(t, s, consoleAPI)
+	cadet.signIn(ctx, "cadet")
 	sent := len(s.mail.Messages())
-	if status, body := veteran.Do(ctx, http.MethodPost, consoleAPI+"/user/email", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
-		t.Fatalf("the veteran gives the pilot's address: status %d: %s", status, body)
+	if status, body := cadet.Do(ctx, http.MethodPost, consoleAPI+"/user/email", jsonBody(t, map[string]string{"email": email})); status != http.StatusOK {
+		t.Fatalf("the cadet gives the pilot's address: status %d: %s", status, body)
 	}
 	messages := s.mail.Messages()
 	if len(messages) != sent+1 || messages[sent].To != email || strings.Contains(messages[sent].Text, "verify=") {
 		t.Errorf("the mail for a held address = %+v, want one notice to %s without a verification link", messages[sent:], email)
 	}
-	if sess := veteran.session(ctx); sess["email"] != "veteran@mail.example" {
-		t.Errorf("the veteran's session = %v, want her own address kept", sess)
+	if sess := cadet.session(ctx); sess["email"] != "cadet@mail.example" {
+		t.Errorf("the cadet's session = %v, want the cadet's own address kept", sess)
 	}
 }
 
@@ -458,7 +458,7 @@ func TestPasswordSignUp_fromMailedLink(t *testing.T) {
 
 	ctx := t.Context()
 	s := newServed(ctx, t)
-	const email, username = "rookie@example.com", "rookie"
+	const email, username = "stranger@example.com", "stranger"
 	hq := newBrowser(t, s, consoleAPI)
 	hq.signIn(ctx, "governor")
 	openCrewSignUp(ctx, t, hq, "password")

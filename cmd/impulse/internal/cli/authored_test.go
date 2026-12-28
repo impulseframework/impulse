@@ -19,6 +19,7 @@ import (
 
 	"github.com/impulseframework/impulse/app"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/handoff"
+	"github.com/impulseframework/impulse/cmd/impulse/internal/lines"
 	"github.com/impulseframework/impulse/cmd/impulse/internal/shape"
 )
 
@@ -34,6 +35,9 @@ const authoredModule = "example.com/ci"
 
 // vetFileRE reads a file the compiler stopped at from the go command's output.
 var vetFileRE = regexp.MustCompile(`(?m)^(?:vet: )?(\S+\.go):\d+:\d+: `)
+
+// roleTest is the application's test of every auth's role file against the resources.
+const roleTest = "pkg/deploy/deploy_test.go"
 
 // authoredApplication is an application made the way its author makes one, with the
 // commands and nothing else: where it is, and the briefs the commands left.
@@ -70,6 +74,29 @@ func (a *authoredApplication) run(t *testing.T, name string, args ...string) (st
 	out, err := cmd.CombinedOutput()
 
 	return string(out), err
+}
+
+// addsRoleRow adds the auth's row to the application's role test beside the staff auth's,
+// importing the auth's package beside the staff auth's, and commits it, as the author does
+// after impulse add auth: the brief and impulse check say to.
+func (a *authoredApplication) addsRoleRow(t *testing.T, auth string) {
+	t.Helper()
+	test := a.read(t, roleTest)
+	staffRow := "\t\t{name: staff.Name, roles: staff.Roles()},\n"
+	staffImport := regexp.MustCompile(`(?m)^\t"(\S+)/staff"\n`).FindStringSubmatch(test)
+	if strings.Count(test, staffRow) != 1 || staffImport == nil {
+		t.Fatalf("%s does not hold the staff auth's row and import as the base writes them:\n%s", roleTest, test)
+	}
+	test = strings.Replace(test, staffRow, staffRow+"\t\t{name: "+auth+".Name, roles: "+auth+".Roles()},\n", 1)
+	if authImport := "\t\"" + staffImport[1] + "/" + auth + "\"\n"; !strings.Contains(test, authImport) {
+		test = strings.Replace(test, staffImport[0], authImport+staffImport[0], 1)
+	}
+	if err := os.WriteFile(filepath.Join(a.dir, filepath.FromSlash(roleTest)), []byte(test), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := a.run(t, "git", "commit", "-q", "-am", "Validate the "+auth+" auth's role file"); err != nil {
+		t.Fatalf("git commit: %v\n%s", err, out)
+	}
 }
 
 // unchanged holds the application's tree to what its last commit holds, after a step
@@ -672,6 +699,27 @@ func holdsNoPassword(t *testing.T, made *authoredApplication, wantMethods []stri
 	}
 }
 
+// directoryRoles are the roles a development run of Directory roles signs its person in
+// with: the Super Administrator role and the first administrator's, every box the
+// development sign-in page ticks the first time.
+var directoryRoles = []string{"SuperAdministrator", "Administrator", "FeatureAdministrator"}
+
+// namesNoPerson holds a development template to naming nobody to sign in as: no line
+// assigns or offers a variable whose name ends in _USERNAME or _ROLES, since nothing reads
+// one.
+func namesNoPerson(t *testing.T, env string) {
+	t.Helper()
+
+	for _, l := range lines.ReadEnv(env).Lines() {
+		if l.Kind != lines.Assigned && l.Kind != lines.Offered {
+			continue
+		}
+		if strings.HasSuffix(l.Name, "_USERNAME") || strings.HasSuffix(l.Name, "_ROLES") {
+			t.Errorf(".envrc.template names %s, which nothing reads: %q", l.Name, l.Text)
+		}
+	}
+}
+
 // directoryRolesChecks are the lines impulse check says of an application that started
 // from Directory roles, whichever directory gives the roles: the one method through it,
 // and nobody of the auth invited as its first administrator.
@@ -684,10 +732,11 @@ var directoryRolesChecks = []string{
 // whichever directory gives the roles: impulse audit reads the staff auth as the shape,
 // with the one method wanted and nothing of a password (holdsNoPassword); nobody is
 // invited and nothing in the application gives a role, so the auth has no foothold and
-// its generated management neither gives a role nor makes or invites a person; a
-// development run signs in the person the environment template names, with the roles it
-// lists there, in the one organization the author named, which the template sets as
-// wanted; and the brief says nobody is invited.
+// its generated management neither gives a role nor makes or invites a person; the
+// environment template names nobody to sign in as and no roles, since a development run
+// signs in whoever the development sign-in page or its address names, with the roles
+// ticked there, and it names the one organization the author named as wanted; and the
+// brief says nobody is invited.
 func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wantOrganization string) {
 	t.Helper()
 
@@ -704,11 +753,10 @@ func holdsDirectoryRoles(t *testing.T, made *authoredApplication, wantMethod, wa
 		}
 	}
 	env := made.read(t, ".envrc.template")
-	for _, want := range []string{"\nexport APP_ROLES=SuperAdministrator,", "\nexport " + wantOrganization + "\n"} {
-		if !strings.Contains(env, want) {
-			t.Errorf(".envrc.template does not hold %q", want)
-		}
+	if want := "\nexport " + wantOrganization + "\n"; !strings.Contains(env, want) {
+		t.Errorf(".envrc.template does not hold %q", want)
 	}
+	namesNoPerson(t, env)
 	if want := "nobody is invited"; !strings.Contains(made.newBrief, want) {
 		t.Errorf("the brief impulse new left does not say %q", want)
 	}
@@ -924,11 +972,9 @@ func TestAuthoredApplication(t *testing.T) {
 			"google: the accounts of any Google Workspace; the application gives the roles",
 			"persona: the personas of the test environments' persona provider; the application gives the roles",
 		})
-		// A development run signs its administrator in as the cast's persona, whose
-		// account the bootstrap seeds.
-		if env, want := made.read(t, ".envrc.template"), "\nexport APP_PERSONA_USERNAME=admin\n"; !strings.Contains(env, want) {
-			t.Errorf(".envrc.template does not name the development administrator's persona (%q)", want)
-		}
+		// The Persona button's development sign-in page lists the cast's persona, whose
+		// account the bootstrap seeds: the template names nobody to sign in as.
+		namesNoPerson(t, made.read(t, ".envrc.template"))
 		if bootstrap, want := made.read(t, "cmd/bootstrap/main.go"), "data.Staff().SeedCast(ctx, out)"; !strings.Contains(bootstrap, want) {
 			t.Errorf("cmd/bootstrap/main.go does not seed the cast (%s)", want)
 		}
@@ -951,14 +997,14 @@ func TestAuthoredApplication(t *testing.T) {
 		made := author(t, checkout, "pier", "directory-roles", []string{"--method", "google", "--organization", "fleet.example"}, nil)
 		holdsDirectoryRoles(t, made, "google: the accounts of one Google Workspace; the directory gives the roles", "APP_STAFF_GOOGLE_HOSTED_DOMAIN=fleet.example")
 		everyStepAsMade(t, made, directoryRolesChecks)
-		signsInAsDeveloped(t, made, "google", "staff-dev")
+		signsInAsDeveloped(t, made, "google", "staff-dev", directoryRoles...)
 	})
 
 	t.Run("roles from a Microsoft Entra tenant, with no password sign-in", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says
 		made := author(t, checkout, "dock", "directory-roles", []string{"--method", "azure", "--organization", "3f2504e0-4f89-11d3-9a0c-0305e82c3301"}, nil)
 		holdsDirectoryRoles(t, made, "azure: the accounts of one Microsoft Entra tenant; the directory gives the roles", "APP_STAFF_AZURE_TENANT_ID=3f2504e0-4f89-11d3-9a0c-0305e82c3301")
 		everyStepAsMade(t, made, directoryRolesChecks)
-		signsInAsDeveloped(t, made, "azure", "staff-dev")
+		signsInAsDeveloped(t, made, "azure", "staff-dev", directoryRoles...)
 	})
 
 	t.Run("a second browser application and a machine outlet", func(t *testing.T) { //nolint:paralleltest // made one after the other, as the comment above the first says
@@ -1101,6 +1147,11 @@ func TestAuthoredApplication(t *testing.T) {
 				t.Errorf("what the brief says impulse add auth partners --outlet portal changed, and what it means, names the first site's handlers (apps/console/app):\n%s", account)
 			}
 		}
+		// The author adds the partners auth's row to the role test, as the brief and
+		// impulse check say, and commits it: the test validates the auth's role file
+		// against the sites' resources together, which the application validates it
+		// against at start, so it passes with the row.
+		made.addsRoleRow(t, "partners")
 		// The command pointed the portal's App at the partners auth, gave the data level
 		// and the portal's harness what its Configurer asks, and generated the auth's
 		// management into the portal's own tree, so the application builds, passes its own
@@ -1119,7 +1170,7 @@ func TestAuthoredApplication(t *testing.T) {
 		made := author(t, checkout, "berth", "directory-roles", []string{"--method", "oidc:okta", "--organization", "https://id.fleet.example"}, nil)
 		holdsDirectoryRoles(t, made, "okta: the accounts of one organization's identity provider; the directory gives the roles", "APP_STAFF_OKTA_ISSUER=https://id.fleet.example")
 		everyStepAsMade(t, made, directoryRolesChecks)
-		signsInAsDeveloped(t, made, "okta", "staff-dev")
+		signsInAsDeveloped(t, made, "okta", "staff-dev", directoryRoles...)
 	})
 }
 

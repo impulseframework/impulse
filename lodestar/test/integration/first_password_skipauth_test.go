@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"io"
 	"net/http"
 	"testing"
 
@@ -24,9 +23,6 @@ func TestFirstPassword_signsInWithItAndThroughTheDirectory(t *testing.T) {
 
 	ctx := t.Context()
 	s := newServedWith(ctx, t, servedOptions{persona: &auth.Persona{Issuer: "https://persona.example.com", ClientID: "lodestar-pr12"}})
-	if _, err := s.crew.SeedCast(ctx, io.Discard); err != nil {
-		t.Fatalf("SeedCast() error = %v", err)
-	}
 	// The seed makes Bastion directory only, and its directory is the one the warden signs
 	// in through: while that holds, his account has no password to choose. The governor
 	// turns it off first, so what follows is a person whose sector takes a password too.
@@ -65,7 +61,7 @@ func TestFirstPassword_signsInWithItAndThroughTheDirectory(t *testing.T) {
 
 	// A new browser signs in with the password.
 	withPassword := newBrowser(t, s, consoleAPI)
-	withPassword.signIn(ctx, "warden")
+	withPassword.SignInWithPassword(ctx, "warden", personaPassword)
 	sess := withPassword.session(ctx)
 	if sess["authenticated"] != true || sess["username"] != "warden" {
 		t.Errorf("the session of the warden's password sign-in = %v, want authenticated as the warden", sess)

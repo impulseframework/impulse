@@ -11,6 +11,7 @@ import (
 	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/httpio"
+	"github.com/impulseframework/impulse/session/internal/simulated"
 	"github.com/impulseframework/impulse/session/sessioninfo"
 	"github.com/impulseframework/impulse/session/signin"
 )
@@ -61,15 +62,23 @@ type Config struct {
 	// ahead who has never signed in is linked on the name only through the directory of
 	// the one tenant they belong to, or with their own invitation; under this
 	// declaration such a user is linked on the name alone. Never set it for an
-	// organization's directory, whose names are the organization's to assert. Such a
-	// provider is in an environment only where the deployment names its issuer, so its
-	// registration is made where Issuer is set and left unregistered where it is empty,
-	// whatever its ClientID (see SignIn).
+	// organization's directory, whose names are the organization's to assert. Nor is
+	// the provider one: a tenant founded by a person who signed in through it, from a
+	// staff invitation or by sign-up, is made with no directory, as one founded with a
+	// password is, and an invitation for a tenant entered through its directory only is
+	// refused to such a sign-in. A tenant has the provider as its directory where a seed
+	// writes the row or its administrator takes it on the tenant's Sign-in page.
+	// Such a provider is in an environment only where the deployment names its issuer,
+	// so its registration is made where Issuer is set and left unregistered where it is
+	// empty, whatever its ClientID (see SignIn).
 	SeededUsers bool
 	// LoginURL is where refused and pending sign-ins are sent. (default: /login)
 	LoginURL string
 	// Authenticator replaces the verifier built from the fields above. Tests inject a
-	// fake identity provider through it; production leaves it nil.
+	// fake identity provider through it; production leaves it nil. Under the skipAuth
+	// build tag the simulation stands in only for this package's own verifier
+	// (NewVerifier): a verifier of another type is asked as it stands, with no
+	// development sign-in page in front of it.
 	Authenticator Authenticator
 }
 
@@ -177,14 +186,20 @@ func SignIn[Tx any](auth signin.Core[Tx], name string, rule AccountRule[Tx], cfg
 			authn := cfg.Authenticator
 			if authn == nil {
 				v := NewVerifier(cookies, cfg.Issuer, cfg.ClientID, cfg.ClientSecret, cfg.RedirectURL, cfg.Scopes)
-				v.simulateAs(name)
 				if cfg.LoginURL != "" {
 					v.SetLoginURL(cfg.LoginURL)
 				}
 				authn = v
 			}
+			m := method(authn, roles, cfg.Issuer, connection, audienceOf(cfg), cfg.Attesting)
+			if _, own := authn.(*Verifier); own {
+				// The package's own verifier is the simulation in the skipAuth build, whether
+				// the registration built it or the configuration handed it in, and the mark
+				// says so there; elsewhere the mark is the zero value.
+				m.Simulated = simulated.Simulation()
+			}
 
-			return method(authn, roles, cfg.Issuer, connection, audienceOf(cfg), cfg.Attesting), nil
+			return m, nil
 		},
 	}
 	h := signin.Register(auth, reg)
@@ -427,6 +442,9 @@ func method(authn Authenticator, roles *signin.RoleReconciler, issuer, connectio
 		}
 		m.RecognizesRoles = func(ctx context.Context, roleNames []string) (bool, error) {
 			return roles.RecognizesAny(ctx, roleNames)
+		}
+		m.ListRoles = func(ctx context.Context) ([]accesstypes.Role, error) {
+			return roles.Roles(ctx)
 		}
 	}
 

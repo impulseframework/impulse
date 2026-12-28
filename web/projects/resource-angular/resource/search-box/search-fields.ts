@@ -8,6 +8,12 @@ import {
 import { AuthService } from '@impulseframework/resource-angular/auth-service';
 import { filterFields } from '@impulseframework/resource-angular/grid';
 import { CamelCaseToTitlePipe } from '@impulseframework/resource-angular/camel-case-to-title';
+import { piiFieldNames } from '@impulseframework/resource-angular/types';
+
+// The fields marked PII are what a link to a filtered list needs too, to keep their filters
+// out of the address, so piiFieldNames lives in the types entry point, which draws nothing;
+// the resource entry point exports it again.
+export { piiFieldNames } from '@impulseframework/resource-angular/types';
 
 // What a search box over a resource searches for this caller, how it says so, and when
 // its request must travel in the body. The set is the resource's (its metadata's
@@ -202,18 +208,6 @@ export function searchReachesPII(meta: ResourceMeta | undefined, fields: readonl
     }
     return meta?.fields.some((candidate) => candidate.fieldName === field && candidate.pii === true) ?? false;
   });
-}
-
-/**
- * The fields and the name fields the metadata marks PII, by JSON name (the name beside an
- * id is PII where the pointed-to name is). A filter that names one travels in the body,
- * never in a URL, which the server refuses with a 400.
- */
-export function piiFieldNames(meta: ResourceMeta | undefined): Set<string> {
-  return new Set([
-    ...(meta?.fields ?? []).filter((field) => field.pii).map((field) => field.fieldName),
-    ...(meta?.nameFields ?? []).filter((name) => name.pii).map((name) => name.fieldName),
-  ]);
 }
 
 /** Whether a filter in the server grammar names a field the metadata marks PII: the request then travels in the body. */

@@ -24,15 +24,12 @@ const simulatedSubjectPrefix = "skipauth-"
 
 // Verifier is the generic method's Authenticator in the simulated build, where
 // authentication is skipped for development: no provider is reached, and the callback
-// signs in the person the environment names.
+// signs in the person the login route's address named.
 type Verifier struct {
 	issuer      string
 	redirectURL string
 	cookies     signin.StateCookies
 	loginURL    string
-	// registration names the registration the simulated sign-in serves, which selects
-	// the environment it reads the person and their roles from (internal/simulated).
-	registration string
 }
 
 // NewVerifier returns the simulated verifier. The issuer is kept so the simulated
@@ -47,13 +44,6 @@ func (v *Verifier) SetLoginURL(url string) {
 	v.loginURL = url
 }
 
-// simulateAs names the registration this simulated sign-in serves: it signs in
-// APP_<NAME>_USERNAME in the roles APP_<NAME>_ROLES names when the variables are set,
-// APP_USERNAME and APP_ROLES otherwise.
-func (v *Verifier) simulateAs(registration string) {
-	v.registration = registration
-}
-
 // LoginURL is where refused and pending sign-ins are sent.
 func (v *Verifier) LoginURL() string {
 	if v.loginURL == "" {
@@ -63,33 +53,30 @@ func (v *Verifier) LoginURL() string {
 	return v.loginURL
 }
 
-// AuthCodeURL writes the state cookie and sends the browser straight to the callback:
-// no provider is asked. The login options are accepted and unused: nothing is chosen.
-func (v *Verifier) AuthCodeURL(_ context.Context, w http.ResponseWriter, returnURL string, _ signin.LoginOptions) (string, error) {
-	v.cookies.WriteStateCookie(w, cookie.NewValues().SetString(internalcookie.ReturnURL, returnURL))
+// AuthCodeURL writes the state cookie, holding the return address and the pick the
+// login route put into ctx (the person and the roles its address named), and sends the
+// browser straight to the callback: no provider is asked. A login that carries no pick
+// writes a state cookie with no person, which the callback refuses. The login options
+// are accepted and unused: nothing is chosen.
+func (v *Verifier) AuthCodeURL(ctx context.Context, w http.ResponseWriter, returnURL string, _ signin.LoginOptions) (string, error) {
+	cval := cookie.NewValues().SetString(internalcookie.ReturnURL, returnURL)
+	if pick, ok := simulated.PickFrom(ctx); ok {
+		if err := pick.WriteTo(cval); err != nil {
+			return "", errors.Wrap(err, "simulated.Pick.WriteTo()")
+		}
+	}
+	v.cookies.WriteStateCookie(w, cval)
 
 	return v.redirectURL, nil
 }
 
 // Verify populates claims with simulated ID token claims and returns the path the
-// browser goes to next. The claims carry the registration's username as the preferred
-// username, the email (verified) and the name, the roles its roles variable names, the
-// registration's issuer, and a sub derived from the username, so repeated logins
-// resolve to one identity.
+// browser goes to next. The claims carry the person the state cookie's pick names as
+// the preferred username, the email (verified) and the name, the roles the pick names,
+// the registration's issuer, and a sub derived from the username, so repeated logins
+// resolve to one identity. A state cookie that holds no person is refused as a missing
+// one is.
 func (v *Verifier) Verify(_ context.Context, w http.ResponseWriter, r *http.Request, claims any) (string, error) {
-	username := simulated.Username(v.registration)
-	simulatedClaims := map[string]any{
-		"iss": v.issuer, "sub": simulatedSubjectPrefix + username, "email": username, "email_verified": true,
-		"preferred_username": username, "name": username, "roles": simulated.Roles(v.registration),
-	}
-	raw, err := json.Marshal(simulatedClaims)
-	if err != nil {
-		return "", errors.Wrap(err, "json.Marshal()")
-	}
-	if err := json.Unmarshal(raw, claims); err != nil {
-		return "", errors.Wrap(err, "json.Unmarshal()")
-	}
-
 	cval, cookieName, err := v.cookies.ReadStateCookie(r)
 	if err != nil {
 		return "", errors.Wrap(err, "signin.StateCookies.ReadStateCookie()")
@@ -98,6 +85,23 @@ func (v *Verifier) Verify(_ context.Context, w http.ResponseWriter, r *http.Requ
 		return "", sessioninfo.NewLoginRefusal(sessioninfo.RefusedNoOIDCCookie, httpio.NewForbiddenMessage("No OIDC cookie"))
 	}
 	v.cookies.DeleteStateCookie(w, cookieName)
+	pick, ok := simulated.PickIn(cval)
+	if !ok {
+		return "", sessioninfo.NewLoginRefusal(sessioninfo.RefusedNoOIDCCookie, httpio.NewForbiddenMessage("No OIDC cookie"))
+	}
+
+	username := pick.Person
+	simulatedClaims := map[string]any{
+		"iss": v.issuer, "sub": simulatedSubjectPrefix + username, "email": username, "email_verified": true,
+		"preferred_username": username, "name": username, "roles": pick.Roles,
+	}
+	raw, err := json.Marshal(simulatedClaims)
+	if err != nil {
+		return "", errors.Wrap(err, "json.Marshal()")
+	}
+	if err := json.Unmarshal(raw, claims); err != nil {
+		return "", errors.Wrap(err, "json.Unmarshal()")
+	}
 
 	returnURL, _ := cval.GetString(internalcookie.ReturnURL)
 

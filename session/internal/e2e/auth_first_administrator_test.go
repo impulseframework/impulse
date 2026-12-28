@@ -271,6 +271,10 @@ func runFirstAdministratorSeams[Tx any](t *testing.T, be backend[Tx]) {
 			},
 		},
 		{
+			name: "the invited person's first sign-in through Google, without the link opened, makes the account holding the roles and spends the invitation, as a sign-in from the link does",
+			run:  seamFirstAdministratorWithoutTheLink[Tx],
+		},
+		{
 			name: "a second release while the invitation stands mails nothing, and a release after it ran out mails a new one, the old link dead",
 			run:  seamFirstAdministratorReleases[Tx],
 		},
@@ -400,6 +404,34 @@ func seamFirstAdministratorThroughDirectory[Tx any](ctx context.Context, t *test
 	}
 	if standing := a.standingInvitations(ctx, t); len(standing) != 0 {
 		t.Errorf("standing invitations after the acceptance = %d, want none: the link is spent", len(standing))
+	}
+}
+
+// seamFirstAdministratorWithoutTheLink is the scenario "the invited person's first
+// sign-in through Google, without the link opened". Google vouches for the Workspace
+// account's address, the invitation waits for that address, and the person has no
+// account, so the sign-in is taken as one from the link: the tenant's directory admits
+// by invitation, and the invitation is what admits the person.
+func seamFirstAdministratorWithoutTheLink[Tx any](ctx context.Context, t *testing.T, be backend[Tx]) {
+	a := newFirstAdministratorApp(ctx, t, be, firstAdministratorShape{workspaces: lakesideAlone()})
+	a.release(ctx, t, firstAdministrator)
+
+	b := a.browser(t)
+	b.prime(ctx)
+	assertRedirect(t, b.oidcSignIn(ctx, a.google, "/google", googleClaims("sub-ada", firstAdministrator)), "/home", url.Values{})
+	v := signedInAs(ctx, t, b, firstAdministrator)
+	if diff := cmp.Diff(firstAdministratorRoles, a.holds(firstAdministrator)); diff != "" {
+		t.Errorf("the roles the acceptance gave (-want +got):\n%s", diff)
+	}
+	assertOneLink(t, a.links(ctx, t, v.UserID), "lakeside", tenantLakeside)
+	if diff := cmp.Diff([]string{firstAdministrator}, a.users(ctx, t)); diff != "" {
+		t.Errorf("accounts after the acceptance (-want +got):\n%s", diff)
+	}
+	if standing := a.standingInvitations(ctx, t); len(standing) != 0 {
+		t.Errorf("standing invitations after the acceptance = %d, want none: the invitation is spent", len(standing))
+	}
+	if after := a.release(ctx, t, firstAdministrator); after.Outcome != session.FirstAdministratorRoleHeld {
+		t.Errorf("the release after the person accepted = %+v, want nobody invited: they hold the Super Administrator role", after)
 	}
 }
 

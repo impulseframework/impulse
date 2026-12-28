@@ -1,4 +1,4 @@
-// Demonstrates: cell-masking, pii, tenancy.concealed, login-manifest, auth.groups, auth.periods.
+// Demonstrates: cell-masking, pii, tenancy.concealed, auth.groups, auth.periods.
 package integration
 
 // The persona-view suite (design plan §4): each persona's first screen, derived from

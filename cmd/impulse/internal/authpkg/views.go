@@ -101,9 +101,6 @@ type methodView struct {
 	Imports []string
 	// StdImports are the standard library packages the method file imports.
 	StdImports []string
-	// Simulated are the names the simulated directory signs the registration in with:
-	// APP_<REGISTRATION>_USERNAME and _ROLES.
-	SimulatedUsername, SimulatedRoles string
 	// SignUpChoice reports an auth whose methods an administrator may open to sign-up
 	// (signUpChoice).
 	SignUpChoice bool
@@ -256,15 +253,6 @@ func newMethodView(spec *Spec, m *Method) *methodView {
 	for i := range mv.Fields {
 		mv.Variables = append(mv.Variables, m.Variable(spec.Name, &mv.Fields[i]))
 	}
-	simulated := strings.ToUpper(strings.Map(func(r rune) rune {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			return r
-		default:
-			return '_'
-		}
-	}, m.Name))
-	mv.SimulatedUsername, mv.SimulatedRoles = "APP_"+simulated+"_USERNAME", "APP_"+simulated+"_ROLES"
 	settings := "settings." + m.Pascal()
 	if mv.Opened {
 		settings = "s." + m.Pascal()

@@ -7,7 +7,7 @@ import { LoginMethods, TransportRequest } from '@impulseframework/resource';
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
 import { environment } from '@env';
 import { of } from 'rxjs';
-import { CLIENT_MANIFEST, LoginComponent } from './login.component';
+import { LoginComponent } from './login.component';
 
 /** What the portal outlet's methods route answers: the company directory alone. */
 const PORTAL_METHODS: LoginMethods = {
@@ -29,10 +29,10 @@ const PORTAL_METHODS: LoginMethods = {
 
 // Demonstrates: client.login-component.
 //
-// The page composes the library's login component over the client manifest: the component
+// The page composes the library's login component under the portal's heading: the component
 // reads the methods route through the application's client and renders the directory button
-// from it, in the page's own words for the directory; the page ends no session and,
-// on the component's signedIn, navigates.
+// from it, in the page's own words for the directory; the page ends no session, names
+// nobody, and on the component's signedIn navigates.
 
 describe('LoginComponent', () => {
   let fixture: ComponentFixture<LoginComponent>;
@@ -74,15 +74,24 @@ describe('LoginComponent', () => {
     ]);
   });
 
-  it("offers the directory sign-in the server listed, in the page's words, over the client manifest, and no password form", () => {
+  it("offers the directory sign-in the server listed, in the page's words, and no password form", () => {
     const element: HTMLElement = fixture.nativeElement;
     const buttons = Array.from(element.querySelectorAll('button.impulse-login-redirect')).map((button) =>
       button.textContent?.trim(),
     );
     expect(buttons).toEqual(['Sign in with your company directory']);
     expect(element.querySelector('input[name="username"]')).toBeNull();
-    expect(element.querySelectorAll('.persona')).toHaveLength(CLIENT_MANIFEST.length);
     expect(element.querySelector('.impulse-login-message')).toBeNull();
+  });
+
+  // The page names nobody: who signs in through the company directory is the README's. No
+  // card lists a client beside the button.
+  it("names nobody: the card holds the page's words and the login component", () => {
+    const content = fixture.nativeElement.querySelector('mat-card-content') as HTMLElement;
+    expect(Array.from(content.children).map((child) => child.tagName.toLowerCase())).toEqual([
+      'p',
+      'impulse-login-methods',
+    ]);
   });
 
   it("on the component's signedIn moves to the page it is handed", () => {

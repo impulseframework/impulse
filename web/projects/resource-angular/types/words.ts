@@ -38,6 +38,34 @@ export function nameInLowerWords(name: string): string {
   return spellAroundPluralAcronyms(name.replace(/_+/g, ' '), lowerWords);
 }
 
+/** The opening letters of a word that is written with a vowel and said with a consonant ("a user", "a one-time code"). */
+const saidWithConsonant = /^(uni([^nm]|$)|us[aeu]|uti|ute|eu|one|once)/;
+/** The opening letters of a word that is written with an h nobody says ("an hour"). */
+const saidWithVowel = /^(hour|honest|honor|heir)/;
+/** The letters whose names open with a vowel sound, for a word said letter by letter ("an HQ unit", "a URL"). */
+const lettersSaidWithVowel = 'AEFHILMNORSX';
+
+/**
+ * "a" or "an" for the word that follows, by how the word is said aloud: "a hangar pass",
+ * "an assignment", "a user", "an hour", and a first word in capitals letter by letter
+ * ("an HQ unit", "a URL").
+ */
+export function articleFor(word: string): 'a' | 'an' {
+  const first = word.trim().split(/\s+/)[0] ?? '';
+  if (/^[A-Z]{2,}$/.test(first)) {
+    return lettersSaidWithVowel.includes(first[0]) ? 'an' : 'a';
+  }
+  const lower = first.toLowerCase();
+  if (saidWithVowel.test(lower)) {
+    return 'an';
+  }
+  if (saidWithConsonant.test(lower)) {
+    return 'a';
+  }
+
+  return /^[aeiou]/.test(lower) ? 'an' : 'a';
+}
+
 /**
  * A name spelled around its plural acronyms: each piece between them is spelled by `spell`,
  * each plural acronym is kept as written, and the pieces that are not empty are joined with

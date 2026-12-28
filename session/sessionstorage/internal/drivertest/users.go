@@ -5,10 +5,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/go-playground/errors/v5"
 	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/securehash"
 	"github.com/impulseframework/impulse/session/internal/dbtype"
+	"github.com/impulseframework/impulse/session/internal/signinflow"
 	"github.com/impulseframework/impulse/session/sessioninfo"
 )
 
@@ -151,6 +153,51 @@ func testUserLastSignIn(ctx context.Context, t *testing.T, h *AuthHarness) {
 	}
 	if never, err := in.Driver.User(ctx, alex.ID); err != nil || never.LastSignInAt != nil {
 		t.Errorf("User() of a user who never signed in = %+v, %v; want no sign-in", never, err)
+	}
+}
+
+// NewEverSignedInIn returns an instance's EverSignedInIn over d: the sign-in flow's read
+// of whether anybody has signed in to an account (signinflow.Driver.EverSignedInIn), run
+// in a transaction of d's.
+func NewEverSignedInIn[Tx any](d signinflow.Driver[Tx]) func(ctx context.Context, userID impulse.UUID) (bool, error) {
+	return func(ctx context.Context, userID impulse.UUID) (bool, error) {
+		var signedIn bool
+		if err := d.Transact(ctx, func(ctx context.Context, tx Tx) error {
+			var err error
+			signedIn, err = d.EverSignedInIn(ctx, tx, userID)
+			if err != nil {
+				return errors.Wrap(err, "signinflow.Driver.EverSignedInIn()")
+			}
+
+			return nil
+		}); err != nil {
+			return false, errors.Wrap(err, "signinflow.Driver.Transact()")
+		}
+
+		return signedIn, nil
+	}
+}
+
+// testEverSignedIn pins the sign-in flow's read of whether anybody has signed in to an
+// account, which tells an account made ahead that nobody has signed in to from one
+// somebody uses: false for a new user, true once TouchUserSignIn has written the time
+// of a sign-in, and NotFound for a user who is not there, each read in a transaction of
+// the driver's as a sign-in's transaction reads it.
+func testEverSignedIn(ctx context.Context, t *testing.T, h *AuthHarness) {
+	in := h.New(ctx, t, Auth, AuthConfig{Auth: true})
+	pat := createUser(ctx, t, in.Driver, "pat@lakeside.edu")
+
+	if signedIn, err := in.EverSignedInIn(ctx, pat.ID); err != nil || signedIn {
+		t.Errorf("EverSignedInIn() of a new user = %t, %v; want false: nobody has signed in to it", signedIn, err)
+	}
+	if err := in.Driver.TouchUserSignIn(ctx, pat.ID); err != nil {
+		t.Fatalf("TouchUserSignIn() error = %v", err)
+	}
+	if signedIn, err := in.EverSignedInIn(ctx, pat.ID); err != nil || !signedIn {
+		t.Errorf("EverSignedInIn() after the touch = %t, %v; want true", signedIn, err)
+	}
+	if _, err := in.EverSignedInIn(ctx, impulse.Must(impulse.NewUUID())); !httpio.HasNotFound(err) {
+		t.Errorf("EverSignedInIn() of an unknown user error = %v, want NotFound", err)
 	}
 }
 

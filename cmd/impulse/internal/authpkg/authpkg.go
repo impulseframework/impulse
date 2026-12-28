@@ -578,20 +578,20 @@ func (m *Method) Fields() []Field {
 		fields = append(fields,
 			Field{Name: FieldClientID, Suffix: suffixClientID, Simulated: true, Doc: "the app registration's application (client) id; an empty one leaves the method unregistered, so the simulated directory needs a placeholder"},
 			Field{Name: FieldClientSecret, Suffix: suffixClientSecret, Secret: true, Doc: "the app registration's client secret"},
-			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback the directory returns the browser to: <base>/<outlet>/api/user/" + m.Name + "/callback"},
+			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback the directory returns the browser to: <base>/<the outlet's prefix>/user/" + m.Name + "/callback"},
 		)
 	case app.MethodPersona:
 		fields = append(fields,
 			Field{Name: FieldIssuer, Suffix: "ISSUER", Simulated: true, Doc: "the persona provider's issuer URL, where the browser is sent to sign in as a persona; a placement value of the first environment and its pull requests, empty everywhere else, where the method is not registered"},
 			Field{Name: FieldClientID, Suffix: suffixClientID, Simulated: true, Doc: "the deployment's client ID at the provider: the application's client ID root with the environment or the pull request appended, which bedrock derives"},
-			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback the provider returns the browser to: <base>/<outlet>/api/user/" + m.Name + "/callback"},
+			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback the provider returns the browser to: <base>/<the outlet's prefix>/user/" + m.Name + "/callback"},
 		)
 	case app.MethodOIDC:
 		fields = append(fields,
 			Field{Name: FieldIssuer, Suffix: "ISSUER", Simulated: true, Doc: "the provider's issuer URL: its configuration is read at <issuer>/.well-known/openid-configuration and every sign-in's token must carry it; the registration checks its shape whether or not the provider is simulated, so the simulated provider needs a well-formed placeholder"},
 			Field{Name: FieldClientID, Suffix: suffixClientID, Simulated: true, Doc: "the application's client id at the provider; an empty one leaves the method unregistered, so the simulated provider needs a placeholder"},
 			Field{Name: FieldClientSecret, Suffix: suffixClientSecret, Secret: true, Doc: "the client's secret at the provider"},
-			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback the provider returns the browser to: <base>/<outlet>/api/user/" + m.Name + "/callback"},
+			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback the provider returns the browser to: <base>/<the outlet's prefix>/user/" + m.Name + "/callback"},
 		)
 	case app.MethodGoogle:
 		switch m.slot() {
@@ -604,7 +604,7 @@ func (m *Method) Fields() []Field {
 			Field{Name: FieldAdministeredWorkspaces, Suffix: "ADMINISTERED_WORKSPACES", Simulated: true, Doc: "the Workspaces the deployment administers, by domain, comma-separated, each one the registration admits: a sign-in from one carries the Workspace's own second factor, which the deployment vouches for (2-Step Verification enforced for everyone), and is not asked for the sign-in code; empty when the deployment administers none"},
 			Field{Name: FieldClientID, Suffix: suffixClientID, Simulated: true, Doc: "the OAuth client's id; an empty one leaves the method unregistered, so the simulated directory needs a placeholder"},
 			Field{Name: FieldClientSecret, Suffix: suffixClientSecret, Secret: true, Doc: "the OAuth client's secret"},
-			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback Google returns the browser to: <base>/<outlet>/api/user/" + m.Name + "/callback"},
+			Field{Name: FieldRedirectURL, Suffix: suffixRedirectURL, Simulated: true, Doc: "the browser-facing callback Google returns the browser to: <base>/<the outlet's prefix>/user/" + m.Name + "/callback"},
 		)
 		if m.Authority == app.AuthorityDirectory {
 			fields = append(fields,

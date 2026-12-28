@@ -85,7 +85,6 @@
       "id": "f0000000-0000-4000-8000-000000000005",
       "user": "veteran",
       "name": "Veteran Vela",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon",
@@ -103,7 +102,6 @@
       "id": "f0000000-0000-4000-8000-000000000006",
       "user": "lead",
       "name": "Flight Lead Lior",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon",
@@ -121,7 +119,6 @@
       "id": "f0000000-0000-4000-8000-000000000007",
       "user": "dispatcher",
       "name": "Dispatcher Dunn",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon",
@@ -144,7 +141,6 @@
       "id": "f0000000-0000-4000-8000-000000000008",
       "user": "overseer",
       "name": "Overseer Orla",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon",
@@ -163,7 +159,6 @@
       "id": "f0000000-0000-4000-8000-000000000009",
       "user": "booking",
       "name": "Booking Agent Bex",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon",
@@ -182,7 +177,6 @@
       "id": "f0000000-0000-4000-8000-000000000010",
       "user": "wingco",
       "name": "Wing Commander Wilde",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon",
@@ -200,7 +194,6 @@
       "id": "f0000000-0000-4000-8000-000000000011",
       "user": "engineer",
       "name": "Engineer Ezra",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon"
@@ -217,7 +210,6 @@
       "id": "f0000000-0000-4000-8000-000000000012",
       "user": "quartermaster",
       "name": "Quartermaster Quill",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon"
@@ -234,7 +226,6 @@
       "id": "f0000000-0000-4000-8000-000000000013",
       "user": "supercargo",
       "name": "Supercargo Sol",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon",
@@ -243,91 +234,6 @@
         "domains": {
           "Anvil": [
             "Supercargo",
-            "SectorCrew"
-          ]
-        }
-      }
-    },
-    {
-      "id": "f0000000-0000-4000-8000-000000000014",
-      "user": "salvor",
-      "name": "Salvor Sable",
-      "password": "follow-the-lodestar-home",
-      "roles": {
-        "global": [
-          "CrewCommon",
-          "SalvageDesk"
-        ],
-        "domains": {
-          "Anvil": [
-            "SectorCrew"
-          ]
-        }
-      }
-    },
-    {
-      "id": "f0000000-0000-4000-8000-000000000015",
-      "user": "yeoman",
-      "name": "Yeoman Yael",
-      "password": "follow-the-lodestar-home",
-      "roles": {
-        "global": [
-          "CrewCommon",
-          "OrdersDesk"
-        ],
-        "domains": {
-          "Anvil": [
-            "SectorCrew"
-          ]
-        }
-      }
-    },
-    {
-      "id": "f0000000-0000-4000-8000-000000000016",
-      "user": "purser",
-      "name": "Purser Priya",
-      "password": "follow-the-lodestar-home",
-      "roles": {
-        "global": [
-          "CrewCommon"
-        ],
-        "domains": {
-          "Anvil": [
-            "Purser",
-            "SectorCrew"
-          ]
-        }
-      }
-    },
-    {
-      "id": "f0000000-0000-4000-8000-000000000017",
-      "user": "registrar",
-      "name": "Registrar Rhea",
-      "password": "follow-the-lodestar-home",
-      "roles": {
-        "global": [
-          "CrewCommon"
-        ],
-        "domains": {
-          "Anvil": [
-            "Registrar",
-            "SectorCrew"
-          ]
-        }
-      }
-    },
-    {
-      "id": "f0000000-0000-4000-8000-000000000018",
-      "user": "photographer",
-      "name": "Photographer Petra",
-      "password": "follow-the-lodestar-home",
-      "roles": {
-        "global": [
-          "CrewCommon"
-        ],
-        "domains": {
-          "Anvil": [
-            "Photographer",
             "SectorCrew"
           ]
         }
@@ -350,26 +256,9 @@
       }
     },
     {
-      "id": "f0000000-0000-4000-8000-000000000020",
-      "user": "assessor",
-      "name": "Assessor Asa",
-      "password": "follow-the-lodestar-home",
-      "roles": {
-        "global": [
-          "CrewCommon"
-        ],
-        "domains": {
-          "Anvil": [
-            "Assessor"
-          ]
-        }
-      }
-    },
-    {
       "id": "f0000000-0000-4000-8000-000000000021",
       "user": "hazards",
       "name": "Hazard Analyst Hale",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon"
@@ -390,7 +279,6 @@
       "id": "f0000000-0000-4000-8000-000000000022",
       "user": "dock",
       "name": "Dockmaster Dara",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon"
@@ -407,7 +295,6 @@
       "id": "f0000000-0000-4000-8000-000000000023",
       "user": "watch",
       "name": "Night Watch Nadia",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon"
@@ -418,57 +305,6 @@
             "SectorCrew"
           ]
         }
-      }
-    },
-    {
-      "id": "f0000000-0000-4000-8000-000000000024",
-      "user": "harbormaster",
-      "name": "Harbormaster Hollis",
-      "password": "follow-the-lodestar-home",
-      "roles": {
-        "global": [
-          "CrewCommon"
-        ],
-        "domains": {
-          "Anvil": [
-            "Harbormaster",
-            "MusterClerk",
-            "SectorCrew"
-          ]
-        }
-      }
-    },
-    {
-      "id": "f0000000-0000-4000-8000-000000000025",
-      "user": "adjutant",
-      "name": "Adjutant Alba",
-      "password": "follow-the-lodestar-home",
-      "roles": {
-        "global": [
-          "CrewCommon",
-          "Adjutant",
-          "FeatureAdministrator"
-        ],
-        "domains": {
-          "Anvil": [
-            "SectorCrew"
-          ]
-        }
-      }
-    },
-    {
-      "id": "f0000000-0000-4000-8000-000000000026",
-      "user": "surveyor",
-      "name": "Surveyor Shen",
-      "password": "follow-the-lodestar-home",
-      "roles": {
-        "global": [
-          "CrewCommon",
-          "Surveyor"
-        ],
-        "everyDomain": [
-          "SectorCrew"
-        ]
       }
     },
     {
@@ -504,7 +340,6 @@
       "id": "f0000000-0000-4000-8000-000000000029",
       "user": "armorer",
       "name": "Armorer Arlo",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon"
@@ -517,31 +352,9 @@
       }
     },
     {
-      "id": "f0000000-0000-4000-8000-000000000031",
-      "user": "liaison",
-      "name": "Liaison Lark",
-      "password": "follow-the-lodestar-home",
-      "roles": {
-        "global": [
-          "CrewCommon",
-          "BriefingClerk"
-        ],
-        "domains": {
-          "Anvil": [
-            "Cadet",
-            "SectorCrew"
-          ],
-          "Cinder": [
-            "Archivist"
-          ]
-        }
-      }
-    },
-    {
       "id": "f0000000-0000-4000-8000-000000000032",
       "user": "deckhand",
       "name": "Deckhand Dev",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon",
@@ -553,7 +366,6 @@
       "id": "f0000000-0000-4000-8000-000000000033",
       "user": "relief",
       "name": "Relief Rae",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon",
@@ -576,7 +388,6 @@
       "id": "f0000000-0000-4000-8000-000000000034",
       "user": "sentry",
       "name": "Sentry Sol",
-      "password": "follow-the-lodestar-home",
       "roles": {
         "global": [
           "CrewCommon"

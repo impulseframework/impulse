@@ -371,3 +371,29 @@ func TestFollower_UpgradeIfNewer(t *testing.T) {
 		})
 	}
 }
+
+// TestFollower_Upgrade_plainHTTP holds Upgrade to fetching over https, or over http from
+// this machine alone: an outlet elsewhere over plain http is refused naming it, before any
+// fetch, since the client's transport adds the program's token to the fetch.
+func TestFollower_Upgrade_plainHTTP(t *testing.T) {
+	t.Parallel()
+
+	fetched := false
+	executable := filepath.Join(t.TempDir(), "corral")
+	writeFile(t, executable, []byte("corral 1.5.0"))
+	f := &Follower{Outlet: "http://app.example.com/machines/", Name: "corral", Release: "1.5.0", Executable: executable}
+	f.Client = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		fetched = true
+
+		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody, Request: r}, nil
+	})}
+	f.saw("1.6.0")
+
+	_, err := f.Upgrade(t.Context())
+	if err == nil || !strings.Contains(err.Error(), `the server address "http://app.example.com" is plain http`) {
+		t.Errorf("Upgrade() error = %v, want the outlet's plain http refused", err)
+	}
+	if fetched {
+		t.Error("Upgrade() fetched from the outlet over plain http")
+	}
+}

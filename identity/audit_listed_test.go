@@ -158,6 +158,7 @@ var recordedMethods = map[string]recordRule{
 	"Manager.InvitedTenants":                   {none: noRowReads},
 	"Manager.JudgeTenantRemoval":               {none: noRowReads},
 	"Manager.OneTenantPerPerson":               {none: noRowReads},
+	"Manager.CreatorDirectory":                 {none: noRowReads},
 	"Manager.OpenSignUpWarning":                {none: noRowReads},
 	"Manager.PersonTenants":                    {none: noRowReads},
 	"Manager.RequireUser":                      {none: noRowReads},

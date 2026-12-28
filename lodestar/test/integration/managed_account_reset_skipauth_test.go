@@ -24,7 +24,7 @@ func TestManagedAccountResetLink(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	// The stack names the sectors to the crew auth, which says the sector in the mail.
-	s := newServedWith(ctx, t, servedOptions{namesTenants: true})
+	s := newServed(ctx, t)
 
 	// The grant this suite proves, pinned to the roles file (conditions-proven).
 	accesstest.ProvesGrant(t, crew.Roles(), "SectorMarshal", "Execute", "SendCrewSectorUserPasswordResetLink", "managedHere = true OR managedByAnotherDirectory = false")

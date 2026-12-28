@@ -2,5 +2,6 @@
 .overmind.sock
 .envrc
 .app-secret-key.dev
+.app-cookie-key.dev
 .impulse-handoff.md
 .impulse-advice.md

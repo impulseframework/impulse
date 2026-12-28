@@ -15,7 +15,8 @@ import (
 // takes what carries the name for people to read with it, in one transaction: the
 // sessions they hold and the impersonations they established. The roles stay where they
 // are: the permission store names a person by the id of their account. A name another
-// user holds is refused.
+// user holds is refused, and so is a name that is an email address another user holds,
+// confirmed or not, each in a sentence of its own.
 //
 // A row offers it only to a caller whose session enters every sector the person
 // administers (@callerEnters); the method refuses anyone else.

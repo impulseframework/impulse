@@ -1,246 +1,23 @@
-/** Demonstrates: login-manifest, auth.password, auth.multi-method, auth.login-methods, auth.login-refusal-code, client.login-component. */
-import { Component, inject, viewChild } from '@angular/core';
+/** Demonstrates: auth.password, auth.multi-method, auth.login-methods, auth.login-refusal-code, client.login-component. */
+import { Component, inject } from '@angular/core';
 import { MatCardModule } from '@angular/material/card';
-import { MatIconModule } from '@angular/material/icon';
 import { Router } from '@angular/router';
 import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';
 import { ReleaseComponent } from '@impulseframework/resource-angular/ui-release';
 
-/** One card on the crew manifest: the login is the job word, the name alliterates. */
-interface Persona {
-  login: string;
-  name: string;
-  deck: string;
-  proves: string;
-}
-
-/** The demo password every persona shares (seeded by cmd/bootstrap, committed deliberately). */
-export const DEMO_PASSWORD = 'follow-the-lodestar-home';
-
 /**
- * The crew manifest, grouped by deck. Every persona in design plan §4 except the
- * droid, which has no login. Selecting a card prefills the form; signing in stays an
- * explicit click — switching personas is the comparison tool, never more than two
- * clicks.
- */
-export const CREW_MANIFEST: Persona[] = [
-  {
-    login: 'governor',
-    name: 'Governor Greer',
-    deck: 'Headquarters',
-    proves: 'Every global role, marshal in all three sectors: the pure-RBAC baseline.',
-  },
-  {
-    login: 'marshal',
-    name: 'Marshal Maren',
-    deck: 'Headquarters',
-    proves: 'Full authority at Anvil, nothing at Bastion or Cinder; every transition including Scrap.',
-  },
-  {
-    login: 'cadet',
-    name: 'Cadet Cass',
-    deck: 'Flight deck',
-    proves: 'Sees hazard 1 and 2 only; Claim lit on those alone; two-input call form.',
-  },
-  {
-    login: 'pilot',
-    name: 'Pilot Pax',
-    deck: 'Flight deck',
-    proves: 'Clearance 3 and certifications decide the board; no quarantine-bay ships.',
-  },
-  {
-    login: 'veteran',
-    name: 'Veteran Vela',
-    deck: 'Flight deck',
-    proves: 'Routine, low-fee missions never reach her board (NOT over an OR).',
-  },
-  {
-    login: 'lead',
-    name: 'Flight Lead Lior',
-    deck: 'Flight deck',
-    proves: "Hammer's missions; runs launch, hold, resume, complete; sorties while underway.",
-  },
-  {
-    login: 'dispatcher',
-    name: 'Dispatcher Dunn',
-    deck: 'Flight deck',
-    proves: 'Assigns own squadrons on open or claimed missions; extends deadlines, never pulls them in.',
-  },
-  {
-    login: 'overseer',
-    name: 'Overseer Orla',
-    deck: 'Flight deck',
-    proves: 'The overdue desk: reassign only after the deadline passes — watch it flip.',
-  },
-  {
-    login: 'booking',
-    name: 'Booking Agent Bex',
-    deck: 'Client desk',
-    proves: 'Books within the fee limit; stands down own unclaimed bookings.',
-  },
-  {
-    login: 'wingco',
-    name: 'Wing Commander Wilde',
-    deck: 'Flight deck',
-    proves: "Forge Wing's squadrons and the high-hazard desk.",
-  },
-  {
-    login: 'engineer',
-    name: 'Engineer Ezra',
-    deck: 'Hangar deck',
-    proves: 'Inspect, begin, flight-test, pass or fail; estimates after inspection; hails ships.',
-  },
-  {
-    login: 'quartermaster',
-    name: 'Quartermaster Quill',
-    deck: 'Hangar deck',
-    proves: 'Books sortie expenses only while the mission is underway (two hops deep).',
-  },
-  {
-    login: 'supercargo',
-    name: 'Supercargo Sol',
-    deck: 'Salvage hold',
-    proves: 'Releases bonded cargo once; disposes of expired bond.',
-  },
-  {
-    login: 'salvor',
-    name: 'Salvor Sable',
-    deck: 'Salvage hold',
-    proves: 'Recovers wrecks for outfits whose salvage cover is not refused; undecided outfits still qualify.',
-  },
-  {
-    login: 'yeoman',
-    name: 'Yeoman Yael',
-    deck: 'Headquarters',
-    proves: 'Reads the standing orders: a key-less list served whole, sorted on request, never paged.',
-  },
-  {
-    login: 'purser',
-    name: 'Purser Priya',
-    deck: 'Client desk',
-    proves: "Reads each mission's expense manifest and downloads it as a CSV sheet rendered on request.",
-  },
-  {
-    login: 'registrar',
-    name: 'Registrar Rhea',
-    deck: 'Archive',
-    proves:
-      'Keeps the document register: retitles, replaces, and deletes mission documents; a replaced or deleted file leaves the store with the commit.',
-  },
-  {
-    login: 'archivist',
-    name: 'Archivist Ada',
-    deck: 'Archive',
-    proves: 'Finished missions everywhere; fees redacted until completed.',
-  },
-  {
-    login: 'assessor',
-    name: 'Assessor Asa',
-    deck: 'Hazard board',
-    proves: 'Prices cover on open missions: sees every title, and the hazard level only while a mission is still open.',
-  },
-  {
-    login: 'hazards',
-    name: 'Hazard Analyst Hale',
-    deck: 'Hazard board',
-    proves: 'The hazard board under a certification that expires.',
-  },
-  {
-    login: 'dock',
-    name: 'Dockmaster Dara',
-    deck: 'Hangar deck',
-    proves: 'The hangar deck on the day shift, 06:00 to 18:00 headquarters time.',
-  },
-  {
-    login: 'watch',
-    name: 'Night Watch Nadia',
-    deck: 'Hangar deck',
-    proves: 'The same deck on the night shift; weekday-only task notes.',
-  },
-  {
-    login: 'harbormaster',
-    name: 'Harbormaster Hollis',
-    deck: 'Hangar deck',
-    proves:
-      'Watches the fleet board live: a refit or a hail shows up without a reload, and a board reopened within minutes needs no request.',
-  },
-  {
-    login: 'armorer',
-    name: 'Armorer Arlo',
-    deck: 'Hangar deck',
-    proves:
-      'Sees the hangars a pass opens to his squadron and re-zones the one it runs: a subject set with a who: that follows the squadron set and a where: on the level and the expiry.',
-  },
-  {
-    login: 'sentry',
-    name: 'Sentry Sol',
-    deck: 'Hangar deck',
-    proves:
-      'Holds no pass and flies with no squadron: the Bay keepers, a group kept in Anvil, hold a pass to run the Quarantine Bay, and the sentry is in the group, so the bay is the one hangar on his list and his to re-zone.',
-  },
-  {
-    login: 'deckhand',
-    name: 'Deckhand Dev',
-    deck: 'Hangar deck',
-    proves:
-      "Holds no role in a sector of their own: Anvil's deck crew, a group kept in the sector, holds Cadet and Sector Crew there, and the deckhand is in it.",
-  },
-  {
-    login: 'relief',
-    name: 'Relief Rae',
-    deck: 'Hangar deck',
-    proves:
-      'On a tour of Anvil: holds Cadet and Sector Crew there for thirty days from the bootstrap, and nothing once the tour is over. Nobody has to take the roles away.',
-  },
-  {
-    login: 'adjutant',
-    name: 'Adjutant Alba',
-    deck: 'Headquarters',
-    proves:
-      'Keeps the commendations desk, which is behind a feature flag: turns it on and off at runtime, and every instance follows.',
-  },
-  {
-    login: 'surveyor',
-    name: 'Surveyor Shen',
-    deck: 'Headquarters',
-    proves:
-      'Charts new sectors by inviting the person who will run each: the sector is made at that person’s first sign-in and served at once, on every instance, with no restart or migration.',
-  },
-  {
-    login: 'liaison',
-    name: 'Liaison Lark',
-    deck: 'Headquarters',
-    proves:
-      'Reads the missions of every sector she reaches on one page: a cadet’s board in Anvil, an archivist’s ledger in Cinder, each row under her roles in its own sector.',
-  },
-];
-
-/**
- * The crew's second way in. Navigator Nova is on no manifest and has no password: the
- * fleet's Google directory signs her in, provisions her under her verified email at the
- * first sign-in, and her roles are the directory's groups (crew-pilot names Pilot). In
- * development the session library's skipAuth build simulates the directory from
- * APP_GOOGLE_USERNAME and APP_GOOGLE_ROLES in .envrc.
- */
-export const DIRECTORY_PERSONA = {
-  login: 'navigator',
-  name: 'Navigator Nova',
-  proves:
-    'Signs in through the fleet’s directory, no password: provisioned at her first sign-in, seated by her groups at every one.',
-};
-
-/**
- * The console's login page composes the library's login component around the crew manifest.
+ * The console's login page is the library's login component under the console's heading.
  * The component asks the outlet's methods route what the crew auth offers, in the order the
  * generator program registered the methods, and renders it: the password form for the
  * password method, posted to the path the route names after the list is read again (the
- * read refreshes the XSRF cookie the post needs), and a button for the Google directory,
- * a redirect it sends the browser to with the page to return to. A refused or waiting
- * redirect sign-in comes back here with the reason as a code in the query (?code=) or the
- * step in ?pending=, never text; the component shows the sentence the library holds for
- * the code, nothing for a code it does not know, and the confirmation form for a step that
- * waits. The page keeps what is its own: the manifest that prefills the form, the
- * development notes, and where a sign-in lands.
+ * read refreshes the XSRF cookie the post needs), and a button for each redirect method (the
+ * fleet's directory, and in development and the test environments the Persona sign-in, whose
+ * page lists the people who sign in through it), which sends the browser there with the page
+ * to return to. A refused or waiting redirect sign-in comes back here with the reason as a
+ * code in the query (?code=) or the step in ?pending=, never text; the component shows the
+ * sentence the library holds for the code, nothing for a code it does not know, and the
+ * confirmation form for a step that waits. The page keeps what is its own: its heading and
+ * where a sign-in lands. It names nobody: who may sign in, and how, is the README's.
  *
  * The page ends no session: the component's first request, the methods list, primes the
  * XSRF cookie the sign-in's post needs, and a session the browser arrives with is the
@@ -251,31 +28,10 @@ export const DIRECTORY_PERSONA = {
   selector: 'app-login',
   templateUrl: './login.component.html',
   styleUrls: ['./login.component.scss'],
-  imports: [LoginMethodsComponent, MatCardModule, MatIconModule, ReleaseComponent],
+  imports: [LoginMethodsComponent, MatCardModule, ReleaseComponent],
 })
 export class LoginComponent {
   private router = inject(Router);
-
-  /** The library's login component, whose form the manifest prefills. */
-  readonly methods = viewChild.required(LoginMethodsComponent);
-
-  readonly manifest = CREW_MANIFEST;
-  readonly directoryPersona = DIRECTORY_PERSONA;
-  readonly decks = [...new Set(CREW_MANIFEST.map((p) => p.deck))];
-
-  personasOn(deck: string): Persona[] {
-    return this.manifest.filter((p) => p.deck === deck);
-  }
-
-  /** Prefills the component's form with the persona; signing in stays an explicit click. */
-  fillPersona(login: string): void {
-    this.methods().prefill(login, DEMO_PASSWORD);
-  }
-
-  /** The login the form holds, for the manifest's selected card. */
-  selected(): string {
-    return this.methods().username;
-  }
 
   /** Signed in and the session checked: the browser moves to the page the guard turned away from, else the home the page hands the sign-in component. */
   go(page: string): void {

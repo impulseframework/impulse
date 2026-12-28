@@ -240,10 +240,12 @@ func newAuthFixtureOf(
 }
 
 // withNoMailLinks answers the store's standing mail links with none: the fixture of a
-// test that is not about mail has no link to withdraw when a password is written. A
-// test about mail keeps its links in expectMailLinks.
+// test that is not about mail has no link to withdraw when a password is written, and
+// no invitation waits for an address. A test about mail keeps its links in
+// expectMailLinks.
 func (f *authFixture) withNoMailLinks() *authFixture {
 	f.store.EXPECT().LiveMailLinks(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+	f.store.EXPECT().LiveMailLinksByEmail(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 
 	return f
 }

@@ -140,17 +140,17 @@ no password account among its development logins.
     another width; another width is your change to what was written. The application is
     registered at both providers before it deploys. Its own people, the first
     administrator among them, accept their invitation through either method. The persona
-    method is registered beside them for the test environments, and a development run
-    signs its administrator in as the persona admin.
+    method is registered beside them for the test environments, and in a development
+    run the Persona button's page lists admin; one click signs in.
   - directory-roles: one organization's directory gives every role, so the first auth
     registers that directory's method alone, no first administrator is invited, and
     nothing in the application gives a role. --method names the directory (google,
     azure, or oidc:<registration> for another identity provider) and --organization its
     one organization (a Google Workspace's domain, a Microsoft Entra tenant's id, another
     provider's issuer, which is an https URL); each is asked for when not given. It is an
-    application without tenants. A development run signs in through the simulated
-    directory, as the person and with the roles the environment template names
-    (APP_USERNAME, APP_ROLES).
+    application without tenants. In a development run the directory's button opens
+    the development sign-in page: type a name, and the person holds the roles ticked
+    there.
 
 Either start writes the application's tests for the sign-in it has: the served suite
 signs in through the simulated directory (go test -tags skipAuth ./...), the spec of the
@@ -821,18 +821,19 @@ func (o *composedOptions) startingPoint(start *shape.Shape) *startingPoint {
 
 // developmentSignIn is how a development run of the new application signs a person in
 // where its first auth is written with no password method: through the persona method,
-// as the persona the cast holds, where the application gives the roles, and through the
-// one directory method, as the person the environment template names, where the
-// directory gives them. It is nil for a start that keeps the base's password auth, whose
-// development login the bootstrap seeds.
+// whose button's development sign-in page lists the persona the cast holds, where the
+// application gives the roles, and through the one directory method, whose page takes a
+// typed name and gives the roles ticked there, where the directory gives them. It is nil
+// for a start that keeps the base's password auth, whose development login the bootstrap
+// seeds.
 func (o *composedOptions) developmentSignIn(start *shape.Shape) *developmentSignIn {
 	switch {
 	case o.directory == nil:
 		return nil
 	case start.HasTenants():
-		return &developmentSignIn{method: authpkg.PersonaRegistration, as: "the persona " + transition_.DevelopmentPersona}
+		return &developmentSignIn{method: authpkg.PersonaRegistration, page: "Its button opens the development sign-in page, which lists " + transition_.DevelopmentPersona + ": one click signs in."}
 	default:
-		return &developmentSignIn{method: o.directory.Methods[0].Name, as: "the person APP_USERNAME names in the environment template, with the roles APP_ROLES names there"}
+		return &developmentSignIn{method: o.directory.Methods[0].Name, page: "Its button opens the development sign-in page: type a name under Someone else, and the person holds the roles ticked there, all of them the first time."}
 	}
 }
 

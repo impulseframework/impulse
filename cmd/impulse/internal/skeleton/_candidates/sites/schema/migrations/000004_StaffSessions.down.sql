@@ -11,6 +11,7 @@ DROP INDEX StaffSessionTokensByUser;
 DROP INDEX StaffSessionTokensByTokenHash;
 DROP TABLE StaffSessionTokens;
 DROP INDEX StaffSessionMailLinksByTenantId;
+DROP INDEX StaffSessionMailLinksByNormalizedEmail;
 DROP INDEX StaffSessionMailLinksByKind;
 DROP INDEX StaffSessionMailLinksByTokenHash;
 DROP TABLE StaffSessionMailLinks;

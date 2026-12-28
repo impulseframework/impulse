@@ -13,13 +13,15 @@ import (
 // TestGoogleMethodsNeedAClient holds the crew's two Google sign-ins to their two states.
 // With no client ID for the crew's directory, as in an environment whose deployment gives
 // it none, neither registration is made: the console's methods route lists the password
-// method alone and the router mounts none of their routes, since the handlers are nil
-// and the generated router mounts and offers a method only where they are not. With a
-// client ID both are offered after the password, in the order the generator program
-// declares them, and their logins are mounted: under the skipAuth build the directory is
-// simulated and each login returns the browser straight to its own registration's
-// callback. The members' directory is their one sign-in: with no client ID for it the
-// stack still starts, and the portal's methods route offers nothing.
+// method and the persona sign-in every served stack registers, and the router mounts
+// none of the Google routes, since the handlers are nil and the generated router mounts
+// and offers a method only where they are not. With a client ID both are offered after
+// the password, in the order the generator program declares them, and their logins are
+// mounted: under the skipAuth build the directory is simulated, and each login given a
+// person in its address, as the development sign-in page's form sends one, returns the
+// browser straight to its own registration's callback. The members' directory is their
+// one sign-in: with no client ID for it the stack still starts, and the portal's methods
+// route offers nothing.
 func TestGoogleMethodsNeedAClient(t *testing.T) {
 	t.Parallel()
 
@@ -38,8 +40,8 @@ func TestGoogleMethodsNeedAClient(t *testing.T) {
 		if err := json.Unmarshal(body, &methods); err != nil {
 			t.Fatal(err)
 		}
-		if got := methodNames(&methods); got != "password" {
-			t.Errorf("the methods route offers %s with no client ID, want password alone: %s", got, body)
+		if got, want := methodNames(&methods), "password,"+crew.PersonaRegistration; got != want {
+			t.Errorf("the methods route offers %s with no client ID, want %s: %s", got, want, body)
 		}
 		for _, registration := range []string{crew.GoogleRegistration, crew.SignUpRegistration} {
 			for _, route := range []string{"login", "callback"} {
@@ -90,11 +92,13 @@ func TestGoogleMethodsNeedAClient(t *testing.T) {
 		if err := json.Unmarshal(body, &methods); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := methodNames(&methods), "password,"+crew.GoogleRegistration+","+crew.SignUpRegistration; got != want {
+		if got, want := methodNames(&methods), "password,"+crew.GoogleRegistration+","+crew.SignUpRegistration+","+crew.PersonaRegistration; got != want {
 			t.Errorf("the methods route offers %s, want %s: %s", got, want, body)
 		}
 		for _, registration := range []string{crew.GoogleRegistration, crew.SignUpRegistration} {
-			status, location := b.Redirect(ctx, consoleAPI+"/user/"+registration+"/login")
+			// A login whose address names nobody answers the development sign-in page;
+			// one that names a person goes on to the callback.
+			status, location := b.Redirect(ctx, consoleAPI+"/user/"+registration+"/login?as=pioneer")
 			if status != http.StatusFound && status != http.StatusSeeOther && status != http.StatusTemporaryRedirect {
 				t.Errorf("GET /user/%s/login: status %d, want a redirect (the route is mounted where the directory has a client)", registration, status)
 

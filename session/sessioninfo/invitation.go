@@ -62,6 +62,14 @@ type Invitation struct {
 	// then.
 	SignInMethod     AuthMethod
 	SignInConnection string
+	// SignInSeededUsers is set with them where the registration the person signed in
+	// through declares its provider's names the application's own
+	// (signin.Registration.SeededUsers), as the persona provider of the test
+	// environments does. Such a sign-in brings no organization's directory, whatever
+	// its method and connection: a tenant it founds is made with no directory, as one
+	// founded with a password is, and one entered through its directory only is refused
+	// to it.
+	SignInSeededUsers bool
 	// AddressProven is set by the library before the sign-in runs: the person entered,
 	// in this sign-in, the code the library mailed to Email. It is the proof an
 	// acceptance rests on when the sign-in's identity answers for no address to compare:
@@ -94,9 +102,10 @@ type NewTenant struct {
 	Name string `json:"name"`
 	// DirectoryOnly says the tenant is to be entered through its directory only, so
 	// the invitation is accepted through an organization's directory alone (a Google
-	// Workspace, a Microsoft Entra tenant): a sign-in by password or with a personal
-	// account is refused (RefusedOrganizationAccountRequired), nothing is written and
-	// the invitation stands.
+	// Workspace, a Microsoft Entra tenant): a sign-in by password, with a personal
+	// account or through a registration that declares seeded users
+	// (Invitation.SignInSeededUsers) is refused (RefusedOrganizationAccountRequired),
+	// nothing is written and the invitation stands.
 	DirectoryOnly bool `json:"directoryOnly,omitempty"`
 	// Details are the application's own details of the tenant, a JSON document its
 	// acceptance hook makes the tenant from. The library stores them and hands them

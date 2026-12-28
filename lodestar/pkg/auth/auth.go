@@ -32,11 +32,11 @@ type Mail struct {
 // lookup that carries role membership. An empty ClientID leaves the auth's Google
 // sign-ins unregistered, so an environment whose deployment gives the directory no
 // client never offers them. Under the session library's skipAuth build tag the directory
-// is simulated: the sign-in is the person the environment names for the registration
-// (APP_<NAME>_USERNAME, else APP_USERNAME) in the groups it names (APP_<NAME>_ROLES, else
-// APP_ROLES), and no client is used: ClientID still says whether the sign-ins are
-// registered, and beyond it only RedirectURL, HostedDomain, Administered and GroupPrefix
-// are read.
+// is simulated: the registration's button opens the development sign-in page, where a
+// person is picked or a name typed (and, where the directory gives the roles, the roles
+// ticked), and a script or a test names them in the login route's address; no client is
+// used: ClientID still says whether the sign-ins are registered, and beyond it only
+// RedirectURL, HostedDomain, Administered and GroupPrefix are read.
 type Directory struct {
 	ClientID     string
 	ClientSecret string

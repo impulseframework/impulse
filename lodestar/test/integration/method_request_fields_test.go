@@ -195,6 +195,9 @@ func newRequestFieldWorld(t *testing.T) *identityWorld {
 	if err := provisionDemoAccess(ctx, crewEngine, membersEngine); err != nil {
 		t.Fatal(err)
 	}
+	if err := seedCastPersonas(ctx, db, crewEngine); err != nil {
+		t.Fatal(err)
+	}
 
 	users := crewEngine.UserManager()
 	seats := []struct {

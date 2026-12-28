@@ -2,13 +2,12 @@ import { ApplicationRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { createApi } from '@app/service/zz_gen_api';
-import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';
 import { provideResourceTesting } from '@impulseframework/resource-angular/testing';
 import { LoginMethods, TransportRequest } from '@impulseframework/resource';
 import { ScriptedTransport, scriptedTransport } from '@impulseframework/resource/testing';
 import { environment } from '@env';
 import { of } from 'rxjs';
-import { CREW_MANIFEST, DEMO_PASSWORD, LoginComponent } from './login.component';
+import { LoginComponent } from './login.component';
 
 /** What the console outlet's methods route answers: the password and the fleet's directory, in the generator program's order. */
 const CONSOLE_METHODS: LoginMethods = {
@@ -31,11 +30,11 @@ const CONSOLE_METHODS: LoginMethods = {
 
 // Demonstrates: client.login-component.
 //
-// The page composes the library's login component around the crew manifest: the component
+// The page is the library's login component under the console's heading: the component
 // reads the methods route through the application's client and renders the form and the
-// Google button from it; the page ends no session, prefills the component's form
-// from a manifest card, and on the component's signedIn navigates. The sign-in itself (the
-// XSRF re-read, the post, the pending step) is the library's and is specified there.
+// Google button from it; the page ends no session, names nobody and fills in nothing, and
+// on the component's signedIn navigates. The sign-in itself (the XSRF re-read, the post,
+// the pending step) is the library's and is specified there.
 
 describe('LoginComponent', () => {
   let fixture: ComponentFixture<LoginComponent>;
@@ -77,7 +76,7 @@ describe('LoginComponent', () => {
     ]);
   });
 
-  it('renders the password form and the Google button from the list, with the manifest beside them', () => {
+  it('renders the password form and the Google button from the list', () => {
     const element: HTMLElement = fixture.nativeElement;
     expect(element.querySelector('impulse-login-methods input[name="username"]')).not.toBeNull();
     expect(element.querySelector('impulse-login-methods input[name="password"]')).not.toBeNull();
@@ -85,77 +84,19 @@ describe('LoginComponent', () => {
       button.textContent?.trim(),
     );
     expect(redirects).toEqual(['Sign in with Google']);
-    expect(element.querySelectorAll('button.persona')).toHaveLength(CREW_MANIFEST.length);
     expect(element.querySelector('.impulse-login-message')).toBeNull();
   });
 
-  // On a narrow screen the manifest gives way: it may be as narrow as the screen, so its
-  // cards go down to one column, and a note's words are one text that wraps beside its
-  // icon. A manifest that could not shrink was cut off at both edges of a phone's screen.
-  it('lets the manifest give way to a narrow screen, each note an icon and one text that wraps', () => {
+  // The page names nobody: who signs in, and how, is the README's, and a person with no
+  // password signs in through the Persona button's page. No card lists a person, no note
+  // tells how one signs in, and the form holds nothing the page put there.
+  it('names nobody and fills in nothing: the login component under the heading is the whole page', () => {
     const element: HTMLElement = fixture.nativeElement;
-    expect(getComputedStyle(element.querySelector('.manifest') as HTMLElement).minWidth).toBe('0px');
-    const notes = Array.from(element.querySelectorAll('.droid'));
-    expect(notes).toHaveLength(2);
-    for (const note of notes) {
-      expect(Array.from(note.children).map((child) => child.tagName.toLowerCase())).toEqual(['mat-icon', 'span']);
-      const loose = Array.from(note.childNodes).filter(
-        (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
-      );
-      expect(loose).toEqual([]);
-    }
-  });
-
-  // The card stays at the top of the screen only where the manifest is beside it, on a
-  // screen wide enough for both, and there the two are never put one under the other. On a
-  // narrower screen the manifest is under the card and the two scroll together: a card
-  // that stayed at the top of a phone's screen lay over the persona buttons as they
-  // scrolled up under it.
-  it('keeps the card at the top of the screen only where the manifest is beside it', () => {
-    const sheet = Array.from(document.querySelectorAll('style'))
-      .map((style) => style.textContent ?? '')
-      .filter((text) => text.includes('.login-card'))
-      .join('\n');
-    const sideBySide = /@media \(min-width:\s*1244px\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g;
-    /** What the page's stylesheet declares for `selector`: on every screen, or only where the two are side by side. */
-    const declares = (selector: string, where: 'everywhere' | 'side by side' = 'everywhere'): string => {
-      const rules =
-        where === 'everywhere'
-          ? sheet.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, '')
-          : Array.from(sheet.matchAll(sideBySide))
-              .map(([, held]) => held)
-              .join('\n');
-      return Array.from(rules.matchAll(/([^{}]+)\{([^{}]*)\}/g))
-        .filter(([, named]) => (named ?? '').replace(/\[_ng[^\]]*\]/g, '').trim() === selector)
-        .map(([, , declarations]) => declarations ?? '')
-        .join('\n');
-    };
-
-    expect(declares('.login-card')).not.toContain('position');
-    expect(declares('.login-page')).toMatch(/flex-wrap:\s*wrap/);
-    expect(declares('.login-card', 'side by side')).toMatch(/position:\s*sticky/);
-    expect(declares('.login-page', 'side by side')).toMatch(/flex-wrap:\s*nowrap/);
-  });
-
-  it("prefills the component's form from the crew manifest, signing in staying an explicit click", async () => {
-    const component = fixture.componentInstance;
-    expect(component.decks.length).toBeGreaterThan(1);
-    expect(component.decks.flatMap((deck) => component.personasOn(deck))).toHaveLength(CREW_MANIFEST.length);
-
-    component.fillPersona('overseer');
-    fixture.detectChanges();
-    await fixture.whenStable();
-    const methods = fixture.debugElement.query((node) => node.componentInstance instanceof LoginMethodsComponent)
-      .componentInstance as LoginMethodsComponent;
-    expect(methods.username).toBe('overseer');
-    expect(methods.password).toBe(DEMO_PASSWORD);
-    // The boxes the person sees hold the persona too, not the component's fields alone.
-    const box = (name: string): string =>
-      (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value ?? '';
-    expect([box('username'), box('password')]).toEqual(['overseer', DEMO_PASSWORD]);
-    expect(component.selected()).toBe('overseer');
-    expect(fixture.nativeElement.querySelector('button.persona.selected .login')?.textContent?.trim()).toBe('overseer');
-    expect(transport.requests.filter((request) => request.method === 'POST')).toHaveLength(0);
+    expect(element.querySelector('.login-page')?.children).toHaveLength(1);
+    expect(element.querySelector('.login-page > mat-card.login-card')).not.toBeNull();
+    const box = (name: string): string => element.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value ?? '';
+    expect([box('username'), box('password')]).toEqual(['', '']);
+    expect(element.textContent).not.toContain('follow-the-lodestar-home');
   });
 
   it("on the component's signedIn moves to the page it is handed", () => {

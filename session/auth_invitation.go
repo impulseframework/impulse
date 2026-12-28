@@ -120,19 +120,15 @@ func (a *Auth[S, U, Tx]) invitationOf(ctx context.Context) (*sessioninfo.Invitat
 // invitationStandsFor reports whether an invitation that stands was mailed to email:
 // one the store holds as live (not used, not withdrawn, not run out), whatever the
 // browser carries. An invitation that has taken its twenty-five codes still stands, and
-// counts here.
+// counts here. Only the invitations mailed to email are read
+// (sessionstorage.AuthStore.LiveMailLinksByEmail).
 func (a *Auth[S, U, Tx]) invitationStandsFor(ctx context.Context, email string) (bool, error) {
-	links, err := a.storage.LiveMailLinks(ctx, sessionstorage.MailLinkInvitation)
+	links, err := a.storage.LiveMailLinksByEmail(ctx, sessionstorage.MailLinkInvitation, email)
 	if err != nil {
-		return false, errors.Wrap(err, "sessionstorage.AuthStore.LiveMailLinks()")
-	}
-	for _, link := range links {
-		if sameAddress(strings.TrimSpace(link.Email), email) {
-			return true, nil
-		}
+		return false, errors.Wrap(err, "sessionstorage.AuthStore.LiveMailLinksByEmail()")
 	}
 
-	return false, nil
+	return len(links) > 0, nil
 }
 
 // invitationOf renders a mail link row as the invitation a sign-in carries.
@@ -328,8 +324,9 @@ func (a *Auth[S, U, Tx]) invitationOpen() http.HandlerFunc {
 		SignUp          bool      `json:"signUp"`
 		UsernameIsEmail bool      `json:"usernameIsEmail"`
 		Methods         []string  `json:"methods"`
-		// AccountExists and HasPassword: whether an account already holds the invited
-		// address, and whether it signs in with a password (see standingInvitationAnswer).
+		// AccountExists and HasPassword: whether the invited address belongs to an
+		// account, which holds it or whose username it is, and whether that account signs
+		// in with a password (see standingInvitationAnswer).
 		AccountExists bool `json:"accountExists"`
 		HasPassword   bool `json:"hasPassword"`
 	}
@@ -369,7 +366,8 @@ func (a *Auth[S, U, Tx]) invitationOpen() http.HandlerFunc {
 }
 
 // invitedAccountState is what an invitation's answers say of the invited address: whether an
-// account already holds it, verified or not, whether that account signs in with a
+// account already holds it, verified or not, or, where none holds it, has it as its
+// username (accountNamedBy), whether that account signs in with a
 // password, and the external registrations through which the invitation can be
 // accepted. What the login page shows the invitee turns on it: the password form for an
 // account with one, the account form where none holds the address, and a button for
@@ -395,12 +393,16 @@ type invitedAccountState struct {
 func (a *Auth[S, U, Tx]) invitedAccount(ctx context.Context, email string) (*invitedAccountState, error) {
 	admitting := a.admittingMethodNames(email)
 	user, err := a.storage.UserByEmail(ctx, email)
-	if err != nil {
-		if httpio.HasNotFound(err) {
-			return &invitedAccountState{exists: false, hasPassword: false, methods: admitting}, nil
-		}
-
+	if err != nil && !httpio.HasNotFound(err) {
 		return nil, errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
+	}
+	if user == nil {
+		if user, err = a.accountNamedBy(ctx, email); err != nil {
+			return nil, err
+		}
+	}
+	if user == nil {
+		return &invitedAccountState{exists: false, hasPassword: false, methods: admitting}, nil
 	}
 	if user.PasswordHash != nil {
 		return &invitedAccountState{exists: true, hasPassword: true, methods: admitting}, nil
@@ -483,6 +485,7 @@ func (a *Auth[S, U, Tx]) invitationAccept() http.HandlerFunc {
 		// is held to it and the hook reads it.
 		if established, ok := sessioninfo.DataFromCtx(ctx).EstablishedBy(); ok {
 			inv.SignInMethod, inv.SignInConnection = established.Method, established.Connection
+			inv.SignInSeededUsers = a.seededThrough(established.Method, established.Connection)
 		}
 		if err := a.storage.AcceptInvitation(ctx, user.ID, user.Username, addressOf(user.Email), inv, a.acceptInvitation); err != nil {
 			// A dead invitation is nothing to carry any more. The hook's own error,
@@ -646,15 +649,21 @@ func (a *Auth[S, U, Tx]) holdInvitedSignUp(ctx context.Context, w http.ResponseW
 	}, wait)
 }
 
-// addressFree answers 409, in the words the account's creation would, where another
-// account holds the address of insert. It asks nothing of the username: the account's
-// creation answers that, once the code has proven the invited address.
+// addressFree answers 409, in the words the account's creation would, where the address
+// of insert belongs to another account, which holds it or whose username it is
+// (belongsToAnother). It asks nothing of the username: the account's creation answers
+// that, once the code has proven the invited address.
 func (a *Auth[S, U, Tx]) addressFree(ctx context.Context, insert *sessionstorage.InsertSessionUser) error {
-	switch _, err := a.storage.UserByEmail(ctx, *insert.Email); {
-	case err == nil:
-		return httpio.NewConflictMessageWithError(errors.Newf("the email address %q is already in use", *insert.Email), dbtype.EmailInUseMessage)
-	case !httpio.HasNotFound(err):
+	holder, err := a.storage.UserByEmail(ctx, *insert.Email)
+	if err != nil && !httpio.HasNotFound(err) {
 		return errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
+	}
+	taken, err := a.belongsToAnother(ctx, impulse.NilUUID, holder, *insert.Email)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return httpio.NewConflictMessageWithError(errors.Newf("the email address %q is already in use", *insert.Email), dbtype.EmailInUseMessage)
 	}
 
 	return nil
@@ -952,7 +961,7 @@ func (a *Auth[S, U, Tx]) invitee(to string) (*mailSettings, string, error) {
 // sent ends the invitation and marks it as not mailed, so no link stands that nobody
 // holds and a list of the links says why this one ended, and is the error.
 func (a *Auth[S, U, Tx]) sendInvitation(ctx context.Context, m *mailSettings, id impulse.UUID, email, token string, lifetime time.Duration) error {
-	if err := a.send(ctx, m.invitationMessage(email, token, lifetime)); err != nil {
+	if err := a.send(ctx, m.invitationMessage(email, token, lifetime, a.offersGoogle(email))); err != nil {
 		if rerr := a.storage.FailMailLink(ctx, id); rerr != nil {
 			logger.FromCtx(ctx).Error(errors.Wrap(rerr, "sessionstorage.AuthStore.FailMailLink()"))
 		}
@@ -961,6 +970,25 @@ func (a *Auth[S, U, Tx]) sendInvitation(ctx context.Context, m *mailSettings, id
 	}
 
 	return nil
+}
+
+// offersGoogle reports whether the login page offers a sign-in through Google that could
+// admit email, the invited address (admittingMethodNames, the judgment the invitation's
+// page makes for its buttons, and signin.Method.AddressAuthority, which only
+// session/google sets): there a person with no account accepts the invitations that wait
+// for their address at their first sign-in through Google, whether or not they open the
+// links. A Google registration the page's list leaves out offers nothing, and so does
+// one that admits no identity with that address, as one held to a Workspace the address
+// is outside of; one that cannot tell admits.
+func (a *Auth[S, U, Tx]) offersGoogle(email string) bool {
+	m := a.registered()
+	for _, name := range a.admittingMethodNames(email) {
+		if m.external[name].AddressAuthority.IsGoogle() {
+			return true
+		}
+	}
+
+	return false
 }
 
 // InvitationRow is the row a prepared invitation is stored as, in the mail links table

@@ -30,10 +30,10 @@ type loginMethods struct {
 }
 
 // TestLoginMethods reads each outlet's methods route the way its login page does, before
-// any sign-in: the console offers the password, the fleet's Google directory and the
-// sign-up registration under its label, the portal the company directory alone, each
-// method at the path the generated router mounted it, and every path is under the
-// outlet's own prefix.
+// any sign-in: the console offers the password, the fleet's Google directory, the sign-up
+// registration under its label and the persona sign-in a test environment registers, the
+// portal the company directory alone, each method at the path the generated router
+// mounted it, and every path is under the outlet's own prefix.
 //
 // Demonstrates: auth.multi-method, auth.login-methods.
 func TestLoginMethods(t *testing.T) {
@@ -48,12 +48,13 @@ func TestLoginMethods(t *testing.T) {
 		want   string
 	}{
 		{
-			name:   "the console offers the password, the directory and the sign-up",
+			name:   "the console offers the password, the directory, the sign-up and the persona sign-in",
 			prefix: consoleAPI,
 			want: `{"methods":[` +
 				`{"name":"password","method":"password","kind":"password","label":"Password","path":"/console/api/user/password/login"},` +
 				`{"name":"google","method":"google","kind":"redirect","label":"Lodestar","path":"/console/api/user/google/login"},` +
-				`{"name":"sign-up","method":"google","kind":"redirect","label":"Google","path":"/console/api/user/sign-up/login"}],` +
+				`{"name":"sign-up","method":"google","kind":"redirect","label":"Google","path":"/console/api/user/sign-up/login"},` +
+				`{"name":"persona","method":"oidc","kind":"redirect","label":"Persona","path":"/console/api/user/persona/login"}],` +
 				`"pending":{"status":"/console/api/user/pending","confirm":"/console/api/user/pending/confirm","cancel":"/console/api/user/pending/cancel",` +
 				`"sendCode":"/console/api/user/pending/code","verifyCode":"/console/api/user/pending/code/verify","enrollEmail":"/console/api/user/pending/email"}}`,
 		},

@@ -374,7 +374,7 @@ func TestFiles_superAdministrator(t *testing.T) {
 		told    = "\t\tsettings.CookieKey,\n\t\tsession.SuperAdministratorsBy(signin.SuperAdministrators(resource.SignInRoles(accessClient.UserManager()))),\n"
 		methods = "access.WithSuperAdministratorMethods(%sidentity.SuperAdministratorMethods()...),"
 		invited = "invited, err := firstAdministrator().Invite(ctx, a.handlers.API(), a.access.UserManager(), email)"
-		seated  = "created, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)"
+		seated  = "created, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager(), Tenants: a.handlers.API().TenantNames()}).Seed(ctx, out, file)"
 		// What a package that opens itself says of the holder's sign-in: the library's
 		// factor where the application gives the roles.
 		factor = "signs in with a second factor whatever"
@@ -482,7 +482,7 @@ func TestFiles_castSeed(t *testing.T) {
 	}{
 		{name: "the seed takes the writer it says each role on", want: "func (a *Auth) SeedCast(ctx context.Context, out io.Writer) (int, error)"},
 		{name: "the seed of the package's own cast is the seed of a cast file", want: "return a.SeedCastFile(ctx, out, castFile)"},
-		{name: "a cast file is seeded by the identity library over the auth's own", want: "func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {\n\tcreated, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager()}).Seed(ctx, out, file)\n\tif err != nil {\n\t\treturn created, errors.Wrap(err, \"identity.CastSeed.Seed()\")\n\t}\n\n\treturn created, nil\n}"},
+		{name: "a cast file is seeded by the identity library over the auth's own", want: "func (a *Auth) SeedCastFile(ctx context.Context, out io.Writer, file []byte) (int, error) {\n\tcreated, err := (&identity.CastSeed{Auth: Name, Roles: Roles(), Accounts: a.handlers.API(), Users: a.access.UserManager(), Tenants: a.handlers.API().TenantNames()}).Seed(ctx, out, file)\n\tif err != nil {\n\t\treturn created, errors.Wrap(err, \"identity.CastSeed.Seed()\")\n\t}\n\n\treturn created, nil\n}"},
 	} {
 		if !strings.Contains(seed, tt.want) {
 			t.Errorf("%s: %s lacks %q", tt.name, CastGoFile, tt.want)
@@ -492,6 +492,70 @@ func TestFiles_castSeed(t *testing.T) {
 		if strings.Contains(seed, takes) {
 			t.Errorf("%s calls %s: the seed takes no role, one that left the cast included", CastGoFile, takes)
 		}
+	}
+}
+
+// TestFiles_mailSenderNamesWhatTheAuthMails holds what a package that opens itself says
+// the auth mails, in its package comment, on its Application constant, on its Mail
+// setting and in its refusal of a missing mail sender: an auth whose roles the
+// application gives mails its invitations and address verifications, and its sign-up
+// links where it signs people up with a password; one whose roles a directory writes
+// invites nobody and mails its address verifications alone.
+func TestFiles_mailSenderNamesWhatTheAuthMails(t *testing.T) {
+	t.Parallel()
+	const (
+		invites    = "// The auth mails: an administrator invites a person by address, with the roles the\n"
+		invitation = "\t// subject and the first line of an invitation name it.\n"
+		sends      = "\t// Mail sends the auth's mail: the invitation an administrator sends to an address"
+	)
+	tests := []struct {
+		name    string
+		methods []Method
+		wants   []string
+		never   []string
+	}{
+		{
+			name:    "a password auth",
+			methods: []Method{{Kind: app.MethodPassword}},
+			wants:   []string{invites, invitation, sends, "members.Settings.Mail is nil: the auth mails its invitations and address verifications and its sign-up links through the application's sender"},
+		},
+		{
+			name:    "a directory auth whose roles the application gives",
+			methods: []Method{{Kind: app.MethodAzure, Name: "directory", Slot: SlotOne, Authority: app.AuthorityApplication}},
+			wants:   []string{invites, invitation, sends, "members.Settings.Mail is nil: the auth mails its invitations and address verifications through the application's sender"},
+		},
+		{
+			name:    "a directory auth whose roles the directory writes",
+			methods: []Method{{Kind: app.MethodAzure, Name: "directory", Slot: SlotOne, Authority: app.AuthorityDirectory}},
+			wants: []string{
+				"// The auth mails: a signed-in person adds an address and proves it by following the link\n// sent to it.\n",
+				"\t// subject and the first line of the message that confirms an address name it.\n",
+				"\t// Mail sends the auth's mail: the link that verifies an address a person adds.\n",
+				"members.Settings.Mail is nil: the auth mails its address verifications through the application's sender",
+			},
+			never: []string{"mails its invitations", "an administrator invites a person", "first line of an invitation", "the invitation an administrator sends"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			spec := &Spec{Module: "example.com/beacon", AuthDir: "pkg/auth", Name: "members", Methods: tt.methods}
+			files, err := Files(spec)
+			if err != nil {
+				t.Fatalf("Files(%s) error = %v", spec.Name, err)
+			}
+			auth := string(files[spec.Name+".go"])
+			for _, want := range tt.wants {
+				if !strings.Contains(auth, want) {
+					t.Errorf("%s.go lacks %q", spec.Name, want)
+				}
+			}
+			for _, never := range tt.never {
+				if strings.Contains(auth, never) {
+					t.Errorf("%s.go carries %q: the auth invites nobody", spec.Name, never)
+				}
+			}
+		})
 	}
 }
 

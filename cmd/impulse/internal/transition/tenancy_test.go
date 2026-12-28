@@ -692,11 +692,13 @@ func TestTenancyMeaning_tenantPagesAreTheLibrarys(t *testing.T) {
 }
 
 // TestTenancyApply_theReadme holds the README's opening to the change: the base's says
-// the application has no tenancy and no resources, which add tenancy makes untrue, so
-// the sentence says what the application has now in the record's own names, and the
-// change says the rest of the README is the application's to bring up. The fixture is
-// the base skeleton's own README, so the sentence the transition reads is the one a
-// rendered application carries. A README in the application's own words is left alone.
+// the application has no tenancy, which add tenancy makes untrue, so the opening says what
+// the application is now, its tenancy in the record's own names, and the change says the
+// rest of the README is the application's to bring up. The fixture is the base skeleton's
+// own README, so the paragraph the transition reads is the one a rendered application
+// carries, and the one impulse new wrote before the opening said only what the commands
+// keep true is brought up the same way. A README in the application's own words is left
+// alone.
 func TestTenancyApply_theReadme(t *testing.T) {
 	t.Parallel()
 
@@ -709,22 +711,22 @@ func TestTenancyApply_theReadme(t *testing.T) {
 		t.Fatalf("reading the base's README: %v", err)
 	}
 	const (
-		did     = "README.md: the opening says the application has tenancy (the ServiceArea record over ServiceAreas, its routes under /api/service-areas) where it said it had none"
-		left    = "README.md describes the application as it was rendered beyond that sentence: say what its service areas hold and who its people are as the tenant-scoped resources arrive (the reference's README is the pattern)"
+		did     = "README.md: the opening says what the application is now: one site, one browser application, tenancy (the ServiceArea record over the ServiceAreas table)"
+		left    = "README.md describes the application as it was rendered beyond its opening: say what its service areas hold and who its people are as the tenant-scoped resources arrive (the reference's README is the pattern)"
 		own     = "# beacon\n\nThe lighthouse keepers' rota.\n"
-		opening = "tenancy as data: the `ServiceArea` record (`@tenant`) over the\n`ServiceAreas` table is the domain universe, a tenant's key is an id the server generates, and\ntenant-scoped routes live under `/api/service-areas/{serviceAreaID}/`."
+		opening = "An application on the Impulse Framework.\nOne site, one browser application, tenancy as data: the `ServiceArea` record (`@tenant`)\nover the `ServiceAreas` table is the domain universe, a tenant's key is an id the server\ngenerates, and tenant-scoped routes live under `/api/service-areas/{serviceAreaID}/`."
 	)
 	// The base's opening as an author rewrote it: still saying the application has no
-	// tenancy, in words the pattern does not find.
-	reworded := strings.Replace(string(base), "no tenancy, no resources yet", "no tenancy and no resources yet", 1)
+	// tenancy, in words the tool does not write.
+	reworded := strings.Replace(string(base), "One site, one browser application", "A single site and one browser application", 1)
 	if reworded == string(base) {
 		t.Fatal("the base's README no longer opens with the words this test rewrites")
 	}
-	// What is handed where the opening is not the skeleton's: the file, the sentence and
-	// the skeleton's words for it.
+	// What is handed where the opening is not the tool's: the file, the sentence and the
+	// tool's paragraph for the application.
 	handed := []Handed{{
 		File: "README.md",
-		What: "its opening is not the skeleton's, so it was left as it is: where it still says the application has no tenancy, say what it holds now. The skeleton's words for it:",
+		What: "its opening is not the paragraph impulse writes, so it was left as it is: where it no longer says what the application is, say it. The tool's paragraph for the application as it is now:",
 		Text: opening,
 	}}
 	tests := []struct {
@@ -734,10 +736,8 @@ func TestTenancyApply_theReadme(t *testing.T) {
 		wantSaid   bool
 		wantHanded []Handed
 	}{
-		{
-			name: "the base's opening", readme: string(base), wantSaid: true,
-			want: "One site, one browser application, " + opening + "\n",
-		},
+		{name: "the base's opening", readme: string(base), wantSaid: true, want: "\n\n" + opening + "\n\n## Layout\n"},
+		{name: "the base's opening before this form", readme: strings.Replace(string(base), startingOpening, legacyStartingOpening, 1), wantSaid: true, want: "\n\n" + opening + "\n\n## Layout\n"},
 		{name: "a README in the application's own words", readme: own, want: own, wantHanded: handed},
 		{name: "the base's opening as the author rewrote it", readme: reworded, want: reworded, wantHanded: handed},
 	}

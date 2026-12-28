@@ -10,34 +10,34 @@ import (
 	"github.com/gofrs/uuid"
 	"github.com/google/go-cmp/cmp"
 	"github.com/impulseframework/impulse/session/internal/oidctest"
+	"github.com/impulseframework/impulse/session/internal/simulated"
+	"github.com/impulseframework/impulse/session/sessioninfo"
 	"github.com/impulseframework/impulse/session/signin"
 )
 
-// Two registrations in one process sign in two people: a registration reads its own
-// username and roles variables first.
-func TestOIDC_Verify_simulatedRegistration(t *testing.T) {
+// The person and the roles come from the pick the login carried, by way of the state
+// cookie, and from nothing else: two logins in one process sign in two people.
+func TestOIDC_Verify_simulatedPick(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name         string
-		registration string
+		pick         simulated.Pick
 		wantUsername string
 		wantRoles    []string
 	}{
-		{name: "a registration with variables of its own signs that person in with those roles", registration: "lakeside-entra", wantUsername: "pat@lakeside.edu", wantRoles: []string{"Admin", "Reader"}},
-		{name: "a registration without them signs APP_USERNAME in with APP_ROLES", registration: "riverside", wantUsername: "client", wantRoles: []string{"Viewer"}},
+		{name: "the pick's person, in the pick's roles", pick: simulated.Pick{Person: "pat@lakeside.edu", Roles: []string{"Admin", "Reader"}}, wantUsername: "pat@lakeside.edu", wantRoles: []string{"Admin", "Reader"}},
+		{name: "another pick in the same process, with no roles", pick: simulated.Pick{Person: "bea@lakeside.edu"}, wantUsername: "bea@lakeside.edu"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("APP_USERNAME", "client")
-			t.Setenv("APP_ROLES", "Viewer")
-			t.Setenv("APP_LAKESIDE_ENTRA_USERNAME", "pat@lakeside.edu")
-			t.Setenv("APP_LAKESIDE_ENTRA_ROLES", "Admin, Reader")
+			t.Parallel()
 
 			o := NewOIDC(oidctest.NewCookieClient(t).ForRegistration("azure"), DefaultAuthority, Tenant(tenantLake), "", "", "/auth/callback")
-			o.simulateAs(tt.registration)
 
 			ctx := t.Context()
 			rec := httptest.NewRecorder()
-			if _, err := o.AuthCodeURL(ctx, rec, "/app", signin.LoginOptions{}); err != nil {
+			if _, err := o.AuthCodeURL(simulated.WithPick(ctx, tt.pick), rec, "/app", signin.LoginOptions{}); err != nil {
 				t.Fatalf("OIDC.AuthCodeURL() error = %v", err)
 			}
 			callback := httptest.NewRequestWithContext(ctx, http.MethodGet, "/auth/callback", http.NoBody)
@@ -63,6 +63,8 @@ func TestOIDC_Verify_simulatedRegistration(t *testing.T) {
 }
 
 func TestOIDC_Verify_simulatedClaims(t *testing.T) {
+	t.Parallel()
+
 	type claims struct {
 		Iss               string   `json:"iss"`
 		PreferredUsername string   `json:"preferred_username"`
@@ -78,14 +80,14 @@ func TestOIDC_Verify_simulatedClaims(t *testing.T) {
 		name       string
 		tenants    TenantSet
 		username   string
-		roles      string
+		roles      []string
 		wantClaims claims
 	}{
 		{
 			name:     "derives a stable oid from the username, in the registration's tenant and under its issuer",
 			tenants:  Tenant(tenantLake),
 			username: "dev@example.com",
-			roles:    "Admin,Viewer",
+			roles:    []string{"Admin", "Viewer"},
 			wantClaims: claims{
 				Iss:               DefaultAuthority + "/" + tenantLake + "/v2.0",
 				PreferredUsername: "dev@example.com",
@@ -98,7 +100,7 @@ func TestOIDC_Verify_simulatedClaims(t *testing.T) {
 			name:     "a different username derives a different oid in the same tenant",
 			tenants:  Tenant(tenantLake),
 			username: "other@example.com",
-			roles:    "Viewer",
+			roles:    []string{"Viewer"},
 			wantClaims: claims{
 				Iss:               DefaultAuthority + "/" + tenantLake + "/v2.0",
 				PreferredUsername: "other@example.com",
@@ -111,7 +113,7 @@ func TestOIDC_Verify_simulatedClaims(t *testing.T) {
 			name:     "a registration listing no tenant simulates the fixed skipAuth tenant",
 			tenants:  AnyTenant(),
 			username: "dev@example.com",
-			roles:    "Admin",
+			roles:    []string{"Admin"},
 			wantClaims: claims{
 				Iss:               DefaultAuthority + "/034cdd64-5dd9-4a3b-90fb-c76d3a499433/v2.0",
 				PreferredUsername: "dev@example.com",
@@ -124,7 +126,7 @@ func TestOIDC_Verify_simulatedClaims(t *testing.T) {
 			name:     "a registration for personal accounts alone simulates the consumer tenant",
 			tenants:  PersonalAccounts(),
 			username: "dev@example.com",
-			roles:    "Admin",
+			roles:    []string{"Admin"},
 			wantClaims: claims{
 				Iss:               DefaultAuthority + "/" + ConsumerTenantID + "/v2.0",
 				PreferredUsername: "dev@example.com",
@@ -136,12 +138,11 @@ func TestOIDC_Verify_simulatedClaims(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("APP_USERNAME", tt.username)
-			t.Setenv("APP_ROLES", tt.roles)
+			t.Parallel()
 
 			o := NewOIDC(oidctest.NewCookieClient(t).ForRegistration("azure"), DefaultAuthority, tt.tenants, "", "", "/auth/callback")
 
-			ctx := t.Context()
+			ctx := simulated.WithPick(t.Context(), simulated.Pick{Person: tt.username, Roles: tt.roles})
 			rec := httptest.NewRecorder()
 			if _, err := o.AuthCodeURL(ctx, rec, "/app", signin.LoginOptions{}); err != nil {
 				t.Fatalf("OIDC.AuthCodeURL() error = %v", err)
@@ -166,5 +167,27 @@ func TestOIDC_Verify_simulatedClaims(t *testing.T) {
 				t.Errorf("OIDC.Verify() claims mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// A callback whose state cookie names no person, from a login that carried no pick, is
+// refused as a missing state cookie is.
+func TestOIDC_Verify_simulatedNoPerson(t *testing.T) {
+	t.Parallel()
+
+	o := NewOIDC(oidctest.NewCookieClient(t).ForRegistration("azure"), DefaultAuthority, Tenant(tenantLake), "", "", "/auth/callback")
+	ctx := t.Context()
+	rec := httptest.NewRecorder()
+	if _, err := o.AuthCodeURL(ctx, rec, "/app", signin.LoginOptions{}); err != nil {
+		t.Fatalf("OIDC.AuthCodeURL() error = %v", err)
+	}
+	callback := httptest.NewRequestWithContext(ctx, http.MethodGet, "/auth/callback", http.NoBody)
+	for _, c := range rec.Result().Cookies() {
+		callback.AddCookie(c)
+	}
+	var got map[string]any
+	_, _, err := o.Verify(ctx, httptest.NewRecorder(), callback, &got)
+	if code := sessioninfo.LoginRefusalCodeOf(err); code != sessioninfo.RefusedNoOIDCCookie {
+		t.Errorf("OIDC.Verify() refusal = %q (error %v), want %q", code, err, sessioninfo.RefusedNoOIDCCookie)
 	}
 }

@@ -31,6 +31,7 @@ func TestAuth(t *testing.T) {
 		MailLinkWithdrawnAt:   mailLinkWithdrawnAt,
 		AttemptsEndsAt:        attemptsEndsAt,
 		RequirePasswordChange: requirePasswordChange,
+		WriteAddress:          writeAddress,
 		AuditRows:             auditRows,
 		ClockLead:             emulatorClockLead,
 	})
@@ -102,6 +103,7 @@ func newAuthInstance(
 
 		ConfirmAddressByLink: drivertest.NewConfirmAddressByLink(d),
 		SignInSettingsIn:     drivertest.NewSignInSettingsIn(d),
+		EverSignedInIn:       drivertest.NewEverSignedInIn(d),
 	}
 }
 
@@ -158,6 +160,21 @@ func requirePasswordChange(ctx context.Context, t *testing.T, raw any, userID im
 
 	mark := spanner.Update("SessionUsers", []string{"Id", "PasswordChangeRequired"}, []any{userID.String(), true})
 	if _, err := client(t, raw).Apply(ctx, []*spanner.Mutation{mark}); err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+}
+
+// writeAddress writes email on the user's row directly, confirmed at the commit time or
+// not, bypassing the driver.
+func writeAddress(ctx context.Context, t *testing.T, raw any, userID impulse.UUID, email string, confirmed bool) {
+	t.Helper()
+
+	var verifiedAt any = spanner.NullTime{}
+	if confirmed {
+		verifiedAt = spanner.CommitTimestamp
+	}
+	row := spanner.Update("SessionUsers", []string{"Id", "Email", "EmailVerifiedAt"}, []any{userID.String(), email, verifiedAt})
+	if _, err := client(t, raw).Apply(ctx, []*spanner.Mutation{row}); err != nil {
 		t.Fatalf("Apply() error = %v", err)
 	}
 }

@@ -25,6 +25,7 @@ import (
 
 	"github.com/impulseframework/impulse/accesstypes"
 	"github.com/impulseframework/impulse/session/cookie"
+	"github.com/impulseframework/impulse/session/internal/simulated"
 	"github.com/impulseframework/impulse/session/internal/util"
 	"github.com/impulseframework/impulse/session/internal/vouch"
 	"github.com/impulseframework/impulse/session/sessioninfo"
@@ -69,7 +70,12 @@ type Registration[Tx any] struct {
 	// the provider as its directory and whatever the user holds. It is for the provider
 	// a deployment runs for the accounts it seeds, as the persona provider of the test
 	// environments is for the cast, and never for an organization's directory, whose
-	// names are the organization's to assert.
+	// names are the organization's to assert. Nor is the provider one: a tenant founded
+	// by a person who signed in through the registration is made with no directory, as
+	// one founded with a password is, and an invitation for a tenant entered through its
+	// directory only is refused to such a sign-in (sessioninfo.Invitation's
+	// SignInSeededUsers). A tenant has the provider as its directory where a seed writes
+	// the row or its administrator takes it on the tenant's Sign-in page.
 	SeededUsers bool
 	// Build builds the method over the registration's state cookie, which carries the
 	// browser's half of a round trip to the provider; the core names it for the
@@ -130,6 +136,10 @@ type Method struct {
 	// It is nil when the method synchronizes no roles or cannot tell beforehand;
 	// SyncRoles then refuses once the session stands.
 	RecognizesRoles func(ctx context.Context, roleNames []string) (bool, error)
+	// ListRoles lists the roles SyncRoles can give: the roles that exist where the sync
+	// writes a membership (RoleReconciler.Roles). The development sign-in page draws one
+	// box for each. It is nil when the method synchronizes no roles.
+	ListRoles func(ctx context.Context) ([]accesstypes.Role, error)
 	// AdmitsAddress reports whether an identity with this email address could be
 	// admitted by the method, which the core asks before it sends an invitation to the
 	// address. It is nil when the method cannot tell, which admits.
@@ -174,6 +184,14 @@ type Method struct {
 	// the core then takes the flag off every identity the method verifies, whatever the
 	// method is named.
 	AddressAuthority vouch.Mark
+	// Simulated is the library's mark on a method whose verifier is the development
+	// build's simulation of its provider: Google's, Microsoft's or the OpenID Connect
+	// method's own verifier under the skipAuth build tag. The core answers the
+	// development sign-in page on the login route of such a method alone. A method an
+	// application builds, a verifier of another type set in a method's configuration
+	// and every build without the tag leave the zero value, which is no mark: the login
+	// route then goes straight to the method's verifier.
+	Simulated simulated.Mark
 }
 
 // Verified is the result of a method's completed round trip.

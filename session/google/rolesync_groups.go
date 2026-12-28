@@ -13,3 +13,9 @@ func defaultGroupsReader() groupsReader {
 func (g *groupSync) roleFromGroup(group string) (string, bool) {
 	return g.roleFromPrefixedGroup(group)
 }
+
+// withoutSimulation is the configuration as it stands: this build simulates no lookup,
+// so every registration's groups are read from Google.
+func (g *groupSync) withoutSimulation() *groupSync {
+	return g
+}

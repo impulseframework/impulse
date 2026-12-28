@@ -8,15 +8,16 @@ import {
 } from '@impulseframework/resource';
 import { AuthorizationGuard } from '@impulseframework/resource-angular/auth-authorization-guard';
 import { Page, page, pageRoute } from '@impulseframework/resource-angular/auth-frame';
-import { articleFor, filterLink } from '@impulseframework/resource-angular/resource';
 import { resourcePage, resourceRoutes } from '@impulseframework/resource-angular/resource-route-generator';
 import {
+  articleFor,
   ChildResourceConfig,
   ColumnConfig,
   computedDisplayField,
   ConfigElement,
   field,
   FieldName,
+  filterLink,
   ListLink,
   ListPermission,
   listViewConfig,

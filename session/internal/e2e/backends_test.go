@@ -45,6 +45,16 @@ type appDB interface {
 	requirePasswordChange(ctx context.Context, t *testing.T, userID impulse.UUID)
 	// hasUser reports whether a user exists under username, as stored.
 	hasUser(ctx context.Context, t *testing.T, username string) bool
+	// writeAddress writes email on a user's row straight to the table, confirmed or
+	// not: a row stored before the store refused an address that is another account's
+	// username, or a username that is an address another account holds. A failed write
+	// is reported with Errorf, so a move played on the server's goroutine may make it.
+	writeAddress(ctx context.Context, t *testing.T, userID impulse.UUID, email string, confirmed bool)
+	// writeUsername writes username on a user's row straight to the table: a row the
+	// store's own writes refuse where the username is an address another account holds,
+	// as one stored before that rule is. A failed write is reported with Errorf, as
+	// writeAddress's is.
+	writeUsername(ctx context.Context, t *testing.T, userID impulse.UUID, username string)
 	// heldWithProvidersWord rewrites the pending sign-ins as a release that kept every
 	// provider's word for an address stored one: the row says the provider verified the
 	// address, and the step waits for the application's own second factor (email-otp),
@@ -318,6 +328,26 @@ func (d postgresDB) requirePasswordChange(ctx context.Context, t *testing.T, use
 	}
 }
 
+func (d postgresDB) writeAddress(ctx context.Context, t *testing.T, userID impulse.UUID, email string, confirmed bool) {
+	t.Helper()
+
+	query := `UPDATE "SessionUsers" SET "Email" = $2, "EmailVerifiedAt" = NULL WHERE "Id" = $1`
+	if confirmed {
+		query = `UPDATE "SessionUsers" SET "Email" = $2, "EmailVerifiedAt" = now() WHERE "Id" = $1`
+	}
+	if _, err := d.Exec(ctx, query, userID, email); err != nil {
+		t.Errorf("write the address on the user's row: %v", err)
+	}
+}
+
+func (d postgresDB) writeUsername(ctx context.Context, t *testing.T, userID impulse.UUID, username string) {
+	t.Helper()
+
+	if _, err := d.Exec(ctx, `UPDATE "SessionUsers" SET "Username" = $2 WHERE "Id" = $1`, userID, username); err != nil {
+		t.Errorf("write the username on the user's row: %v", err)
+	}
+}
+
 func (d postgresDB) heldWithProvidersWord(ctx context.Context, t *testing.T) {
 	t.Helper()
 
@@ -537,6 +567,28 @@ func (d spannerDB) requirePasswordChange(ctx context.Context, t *testing.T, user
 	m := spanner.Update("SessionUsers", []string{"Id", "PasswordChangeRequired"}, []any{userID.String(), true})
 	if _, err := d.Apply(ctx, []*spanner.Mutation{m}); err != nil {
 		t.Fatalf("require a new password of the user: %v", err)
+	}
+}
+
+func (d spannerDB) writeAddress(ctx context.Context, t *testing.T, userID impulse.UUID, email string, confirmed bool) {
+	t.Helper()
+
+	var verifiedAt any = spanner.NullTime{}
+	if confirmed {
+		verifiedAt = spanner.CommitTimestamp
+	}
+	m := spanner.Update("SessionUsers", []string{"Id", "Email", "EmailVerifiedAt"}, []any{userID.String(), email, verifiedAt})
+	if _, err := d.Apply(ctx, []*spanner.Mutation{m}); err != nil {
+		t.Errorf("write the address on the user's row: %v", err)
+	}
+}
+
+func (d spannerDB) writeUsername(ctx context.Context, t *testing.T, userID impulse.UUID, username string) {
+	t.Helper()
+
+	m := spanner.Update("SessionUsers", []string{"Id", "Username"}, []any{userID.String(), username})
+	if _, err := d.Apply(ctx, []*spanner.Mutation{m}); err != nil {
+		t.Errorf("write the username on the user's row: %v", err)
 	}
 }
 

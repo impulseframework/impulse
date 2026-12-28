@@ -142,6 +142,9 @@ func TestFeatureFlags_commendationsDesk(t *testing.T) {
 	if err := provisionDemoAccess(ctx, crewEngine, membersEngine); err != nil {
 		t.Fatal(err)
 	}
+	if err := seedCastPersonas(ctx, db, crewEngine); err != nil {
+		t.Fatal(err)
+	}
 
 	fake := live.NewFake()
 	first := startInstance(t, "the first instance", db, crewEngine, membersEngine, fake)

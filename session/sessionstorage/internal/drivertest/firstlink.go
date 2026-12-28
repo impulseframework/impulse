@@ -383,3 +383,40 @@ func testFirstLinkByName(_ context.Context, t *testing.T, h *AuthHarness) {
 		assertNewlyLinked(ctx, t, in.Driver, err, req, identity, dana, "lakeside")
 	})
 }
+
+// testDeadInvitationRunsOnce pins how often the resolution runs for a sign-in under the
+// name of an account created ahead that stands on the account's own invitation, dead:
+// once. The standard rule links such an account on its invitation (testFirstLinkByName),
+// and the invitation is consumed before the link is written. So the run that finds it
+// dead has linked nothing, the second read of the link, which looks for a racing
+// sign-in's, finds none, and the refusal stands at once. On PostgreSQL a transaction
+// reads its own writes: a run that linked first would read its own link there, and the
+// resolution would run once more for the same answer.
+func testDeadInvitationRunsOnce(ctx context.Context, t *testing.T, h *AuthHarness) {
+	const name = "dana@riverside.example"
+
+	// The registration's own rule leaves every sign-in to the standard rule, and counts
+	// the runs of the resolution.
+	w := firstLinkWorld("")
+	var runs atomic.Int32
+	w.resolve = func(context.Context, HookTx, *sessioninfo.NewSessionRequest) (*signin.Resolution, error) {
+		runs.Add(1)
+
+		return signin.Standard(), nil
+	}
+	in := w.start(ctx, t, h)
+	dana := createUser(ctx, t, in.Driver, name)
+	w.seats.give(dana.ID, "riverside", "Teacher")
+	dead := insertInvitation(ctx, t, in.Driver, name, "hilltop", []string{"Member"}, tokenHash(1))
+	if err := in.Driver.ConsumeMailLink(ctx, dead.TokenHash, time.Now()); err != nil {
+		t.Fatalf("ConsumeMailLink() error = %v", err)
+	}
+
+	own := throughProvider("sub-dana", name, name)
+	req := &sessioninfo.NewSessionRequest{Reason: sessioninfo.ReasonLogin, Username: name, Identity: own, Invitation: invitationOf(dead)}
+	assertRefused(t, signInRequest(ctx, in, req), sessioninfo.RefusedInvitationExpired, signin.ErrInvitationExpired)
+	assertUntouched(ctx, t, w, in.Driver, dana, own, "riverside")
+	if got := runs.Load(); got != 1 {
+		t.Errorf("the resolution ran %d time(s) for the dead invitation, want 1: a run that linked before it consumed would read its own link as a racing sign-in's and run once more", got)
+	}
+}

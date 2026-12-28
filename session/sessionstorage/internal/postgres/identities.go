@@ -51,8 +51,13 @@ func (s *SessionStorageDriver) Transact(ctx context.Context, fn func(ctx context
 }
 
 // SignInConflict classifies a unique violation a sign-in's transaction ended with: the
-// user table's username indexes, its address index, or the identities table's key.
+// user table's username indexes, its address index, or the identities table's key. A
+// refusal of a username or an address that is the other field of another user is that
+// field's conflict (dbtype.CrossedFieldConflict).
 func (s *SessionStorageDriver) SignInConflict(err error) dbtype.SignInConflict {
+	if crossed := dbtype.CrossedFieldConflict(err); crossed != dbtype.NoSignInConflict {
+		return crossed
+	}
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
 		return dbtype.NoSignInConflict
@@ -202,6 +207,25 @@ func (s *SessionStorageDriver) userIn(ctx context.Context, tx pgx.Tx, userID imp
 	return &u, nil
 }
 
+// EverSignedInIn reports whether userID's row holds the time of a last sign-in, inside
+// tx: whether anybody has ever signed in to the account (TouchUserSignIn writes it). It
+// is a statement of its own with no row lock, which reads what has committed when it
+// starts. A missing user is NotFound.
+func (s *SessionStorageDriver) EverSignedInIn(ctx context.Context, tx pgx.Tx, userID impulse.UUID) (bool, error) {
+	query := fmt.Sprintf(`SELECT "LastSignInAt" IS NOT NULL FROM %s WHERE "Id" = $1`, s.userTable())
+
+	var signedIn bool
+	if err := tx.QueryRow(ctx, query, userID).Scan(&signedIn); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, dbtype.AccountNotFound(userID)
+		}
+
+		return false, errors.Wrap(err, "pgx.Tx.QueryRow().Scan()")
+	}
+
+	return signedIn, nil
+}
+
 // UserByUsernameIn reads the user named username inside tx, matched on the normalized
 // username as UserByUserName matches it, or nil when there is none.
 func (s *SessionStorageDriver) UserByUsernameIn(ctx context.Context, tx pgx.Tx, username string) (*dbtype.User, error) {
@@ -220,13 +244,21 @@ func (s *SessionStorageDriver) UserByUsernameIn(ctx context.Context, tx pgx.Tx, 
 }
 
 // InsertUserIn writes a new user row inside tx and returns its ID: the one the insert
-// names, or a generated one where it names none.
+// names, or a generated one where it names none. A username that is an address another
+// user holds, or an address that is another user's username, is refused before the
+// write, read in tx (dbtype.RefuseNewUserCrossed), which SignInConflict names as that
+// field's conflict.
 func (s *SessionStorageDriver) InsertUserIn(ctx context.Context, tx pgx.Tx, user *dbtype.InsertSessionUser) (impulse.UUID, error) {
 	id := user.ID.UUID
 	if !user.ID.Valid {
 		var err error
 		if id, err = impulse.NewUUID(); err != nil {
 			return impulse.NilUUID, errors.Wrap(err, "impulse.NewUUID()")
+		}
+	}
+	if s.asksCrossing() {
+		if err := dbtype.RefuseNewUserCrossed(ctx, s, tx, id, user); err != nil {
+			return impulse.NilUUID, errors.Wrap(err, "dbtype.RefuseNewUserCrossed()")
 		}
 	}
 	query, args := s.userInsertStatement(id, user)

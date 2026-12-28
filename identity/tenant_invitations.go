@@ -54,7 +54,9 @@ type NewTenant struct {
 	DirectoryOnly bool
 	// Directory is the organization's directory the accepting person signed in
 	// through, which becomes the tenant's one directory; the zero value where they
-	// came by password or with a personal account, and at the check a send makes.
+	// came by password, with a personal account or through a registration that
+	// declares seeded users (sessioninfo.Invitation.SignInSeededUsers), and at the
+	// check a send makes.
 	Directory signin.Directory
 	// DefaultRole is the role a person from the tenant's directory starts with: the
 	// directory row's default seat. Empty for none.
@@ -491,14 +493,19 @@ func (m *Manager) refuseInvitedWithATenant(ctx context.Context, txn resource.Rea
 // with the directory the person signed in through where it is an organization's, and the
 // person is seated with the roles that administer a tenant. Each write is in the
 // session library's transaction or none is: a refusal fails it, so no tenant is made, a
-// person the sign-in would have created is not, and the invitation stands.
+// person the sign-in would have created is not, and the invitation stands. A sign-in
+// through a registration that declares seeded users
+// (sessioninfo.Invitation.SignInSeededUsers, the persona provider of the test
+// environments) brings no directory, as a password brings none, whatever its method and
+// connection.
 //
 // The session library has already refused a directory-only invitation that came by
-// password or with a personal account (sessioninfo.RefusedOrganizationAccountRequired);
-// it is refused here too, so a tenant that is directory only is never made without its
-// directory whatever called the hook. A directory another tenant has is the maker's
-// refusal (sessioninfo.RefusedOrganizationHasTenant), and a person who already belongs to
-// a tenant, where a person belongs to one, is the membership's (AssignRole).
+// password, with a personal account or through such a registration
+// (sessioninfo.RefusedOrganizationAccountRequired); it is refused here too, so a tenant
+// that is directory only is never made without its directory whatever called the hook.
+// A directory another tenant has is the maker's refusal
+// (sessioninfo.RefusedOrganizationHasTenant), and a person who already belongs to a
+// tenant, where a person belongs to one, is the membership's (AssignRole).
 //
 // The tenant made is noted on the invitation (sessioninfo.Invitation.MadeTenantID),
 // which is how the session library learns where to open the application for the
@@ -523,7 +530,7 @@ func (m *Manager) acceptTenantInvitation(
 		}
 	}
 	directory := signin.Directory{Method: inv.SignInMethod, Connection: inv.SignInConnection}
-	if !directory.Organization() {
+	if inv.SignInSeededUsers || !directory.Organization() {
 		directory = signin.Directory{Method: "", Connection: ""}
 		if inv.NewTenant.DirectoryOnly {
 			return "", "", sessioninfo.NewLoginRefusal(sessioninfo.RefusedOrganizationAccountRequired, httpio.NewUnauthorizedMessageWithError(signin.ErrOrganizationAccountRequired,

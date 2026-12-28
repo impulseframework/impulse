@@ -82,6 +82,8 @@ func TestAuth_ACodeIsGoodOnlyForTheAddressTheAccountHolds(t *testing.T) {
 
 				return nil, httpio.NewNotFoundMessage("no user holds the address")
 			}).AnyTimes()
+			// The address is the account's own username: it belongs to no other account.
+			f.store.EXPECT().UserByUserName(gomock.Any(), mailedTo).Return(user, nil).AnyTimes()
 			f.store.EXPECT().Identity(gomock.Any(), waitsToBeLinked.Method, waitsToBeLinked.Connection, waitsToBeLinked.Subject).DoAndReturn(
 				func(context.Context, sessioninfo.AuthMethod, string, string) (*sessionstorage.SessionIdentity, error) {
 					if !tt.linked {

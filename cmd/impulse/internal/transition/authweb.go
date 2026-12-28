@@ -182,6 +182,14 @@ func (au Auth) rebindPagesAndTests(a *app.App, source, base string, managed bool
 			return err
 		}
 	}
+	// Where the auth's roles are a directory's, the generator builds it no page for what
+	// the directory decides, and the test of the menu file expects the pages the routes
+	// carry, as a Directory roles start's does.
+	if managed && au.rolesSynced() {
+		if err := (&DirectoryStart{Auth: au.Name}).editMenuSpec(a, ch, path.Join(source, appMenusSpecFile)); err != nil {
+			return err
+		}
+	}
 
 	return au.rebindDialogsSpec(a, templates, source, base, managed, ch)
 }
@@ -217,11 +225,13 @@ func (au Auth) dropUnplacedTest(a *app.App, source, base string, ch *Change) err
 // invites a person asks the library for the pages of the base auth's management and
 // expects that auth's invite method. Where nobody edited it since the skeleton rendered it
 // for the base auth, it is rendered again from the template for the new auth when the
-// outlet's program generates the new auth's management, and written as the outlets
-// reference's, which has no test of that dialog, when it generates none. A file edited
-// since is never rewritten in place, since renaming the request alone would leave a test
-// that expects the old auth's method: one that still asks for the base auth's pages is
-// left and a skipped line says what to change, and any other is left without a word.
+// outlet's program generates the new auth's management and the auth invites people, and
+// written as the outlets reference's, which has no test of that dialog, when the program
+// generates no management of the auth or the auth's roles are a directory's, for which the
+// generator writes no invite method. A file edited since is never rewritten in place, since
+// renaming the request alone would leave a test that expects the old auth's method: one
+// that still asks for the base auth's pages is left and a skipped line says what to
+// change, and any other is left without a word.
 func (au Auth) rebindDialogsSpec(a *app.App, templates fs.FS, source, base string, managed bool, ch *Change) error {
 	rel := path.Join(source, appDialogsSpecFile)
 	data, mode, err := readFile(a, rel)
@@ -240,16 +250,20 @@ func (au Auth) rebindDialogsSpec(a *app.App, templates fs.FS, source, base strin
 		if !strings.Contains(text, "auth: '"+names.Pascal(base)+"'") {
 			return nil
 		}
-		if managed {
+		switch {
+		case managed && au.rolesSynced():
+			ch.skipf("%s was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of the %s auth's management (auth: '%s'), which the outlet's API description no longer carries; name the %s auth there (auth: '%s') and take its test of the dialog that invites a person out, since the %[4]s auth's roles are its directory's and the generator writes no invite method for it, or take the test out: the web-wired check refuses the application until then", rel, base, names.Pascal(base), au.Name, au.Pascal())
+		case managed:
 			ch.skipf("%s was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of the %s auth's management (auth: '%s'), which the outlet's API description no longer carries; name the %s auth there (auth: '%s') and expect its methods, or take the test out: the web-wired check refuses the application until then", rel, base, names.Pascal(base), au.Name, au.Pascal())
-		} else {
+		default:
 			ch.skipf("%s was edited since the skeleton rendered it, so it was left as it is: it asks the library for the pages of the %s auth's management (auth: '%s'), which the outlet's API description no longer carries, and the outlet's program generates no management of the %s auth to ask for in its place; take the test of those pages out: the web-wired check refuses the application until then", rel, base, names.Pascal(base), au.Name)
 		}
 
 		return nil
 	}
+	invites := managed && !au.rolesSynced()
 	written := names.Rename(string(template), skeleton.PlaceholderAuth, au.Name)
-	if !managed {
+	if !invites {
 		reference, err := referenceText(ReferenceCandidate, appDialogsSpecFile)
 		if err != nil {
 			return err
@@ -259,9 +273,12 @@ func (au Auth) rebindDialogsSpec(a *app.App, templates fs.FS, source, base strin
 	if err := os.WriteFile(a.Abs(rel), []byte(written), mode); err != nil {
 		return errors.Wrap(err, "os.WriteFile()")
 	}
-	if managed {
+	switch {
+	case invites:
 		ch.didf("%s: rendered again from the skeleton's for the %s auth: its test of the dialog that invites a person asks the library for the pages of the %[2]s auth's management (identityPages(apiDescriptor, resourceMeta, { auth: '%s', scope: 'global' })) and expects that auth's invite method, in place of the %s auth's", rel, au.Name, au.Pascal(), base)
-	} else {
+	case managed:
+		ch.didf("%s: written again without its test of the dialog that invites a person: the %s auth's roles are its directory's, so the generator writes no invite method for it (Invite%sUser)", rel, au.Name, au.Pascal())
+	default:
 		ch.didf("%s: written again without its test of the dialog that invites a person: the outlet's program generates no management of the %s auth, so its API description names no such page, and the library refuses a request for one", rel, au.Name)
 	}
 

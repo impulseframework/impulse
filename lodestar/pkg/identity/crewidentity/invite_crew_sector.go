@@ -51,8 +51,9 @@ type (
 		SectorEstablished civil.Date `validate:"required"`
 		// SectorDirectoryOnly says the sector's people enter through its
 		// directory only. The invitation is then accepted through an organization's
-		// directory alone: a first sign-in by password or with a personal account is
-		// refused, and the invitation stands. The switch is no field the record's
+		// directory alone: a first sign-in by password, with a personal account or
+		// through a registration that declares seeded users is refused, and the
+		// invitation stands. The switch is no field the record's
 		// Create grant covers, so a grant's condition reads it as new.directoryOnly: a
 		// role that may invite but not close a sector to its directory is granted
 		// the method where new.directoryOnly = false.

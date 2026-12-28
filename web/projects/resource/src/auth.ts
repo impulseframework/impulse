@@ -652,10 +652,12 @@ export interface PendingSignIn {
 
 /**
  * Where the sign-in code stands. `codeEmail` is the address the code goes to, masked by the
- * server (`p•••@example.com`), empty while the account holds none; `enrollEmail` says the
- * account holds none, and the page asks for one and posts it to `enrollEmail()` before a
- * code can be sent; `codeSent` says a code stands, mailed and not yet expired, used or out
- * of attempts, and `codeExpiresAt` is when it stops being accepted, as the server wrote it.
+ * server (`p•••@example.com`), empty while it has nowhere to go; `enrollEmail` says so: the
+ * account holds no address and the sign-in vouched for none the code can go to (a sign-in
+ * through Google is sent the code at the address Google vouched for, where that address can
+ * take it), and the page asks for one and posts it to `enrollEmail()` before a code can be
+ * sent; `codeSent` says a code stands, mailed and not yet expired, used or out of attempts,
+ * and `codeExpiresAt` is when it stops being accepted, as the server wrote it.
  * `rememberOffered` says the page may offer to remember the browser: an administrator can
  * turn remembering off.
  */
@@ -1132,8 +1134,9 @@ export class AuthClient {
 
   /**
    * Gives the address of an account that holds none, and has the sign-in code mailed to
-   * it: reads the methods list again, then posts the address to the enrollment route. The
-   * address is written on the account, verified, once its code is entered; an address
+   * it: reads the methods list again, then posts the address to the enrollment route. It is
+   * refused (409) where the code goes to the address the sign-in vouched for. The address is
+   * written on the account, verified, once its code is entered; an address
    * another account holds is answered as sent, and that account is told by mail, and an
    * address an invitation is waiting for is answered as sent, and its mailbox is told to
    * open the invitation's link, so the screen reveals nothing. The result is as

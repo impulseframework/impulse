@@ -76,7 +76,16 @@ func (r RemoveSite) site(p app.Profile) *app.Site {
 // target, union element, and processes go, and go generate runs. The integration suite,
 // the deployment configuration outside the repository, and the tables only the site
 // declared are the agent's.
+// Last, the README's opening is told again for the application the change leaves
+// (retellingOpening).
 func (r RemoveSite) Apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
+	return retellingOpening(a, func() (*Change, error) {
+		return r.apply(ctx, a, exec)
+	})
+}
+
+// apply is Apply before the README's opening is told again.
+func (r RemoveSite) apply(ctx context.Context, a *app.App, exec check.Execer) (*Change, error) {
 	if err := r.Validate(a); err != nil {
 		return nil, err
 	}

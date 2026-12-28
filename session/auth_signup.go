@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/go-playground/errors/v5"
+	"github.com/impulseframework/impulse"
 	"github.com/impulseframework/impulse/httpio"
 	"github.com/impulseframework/impulse/session/internal/sessioncore"
 	"github.com/impulseframework/impulse/session/internal/signinflow"
@@ -20,9 +21,9 @@ import (
 // person just proved they read it, and with the default role the method's row names.
 // Whether the method is open is an administrator's choice in the running application,
 // its row of the sign-in methods table, read as each request arrives: until it is
-// opened the method is invite only, and every sign-up route answers 404. An address an
-// account already holds is pointed at that account by mail, and the screen says
-// nothing. See "Sign-up" in the README.
+// opened the method is invite only, and every sign-up route answers 404. An address
+// that belongs to an account, which holds it or whose username it is, is pointed at
+// that account by mail, and the screen says nothing. See "Sign-up" in the README.
 
 // SignUpHandlers are the HTTP handlers of sign-up.
 type SignUpHandlers struct {
@@ -33,7 +34,8 @@ type SignUpHandlers struct {
 
 // Start accepts {"email"} and mails that address a link to finish the sign-up. It
 // answers {} whatever the address's state, so the screen reveals nothing: an address
-// an account already holds is told so by mail. An address that is not one is 400; a
+// that belongs to an account, which holds it or whose username it is, is told so by
+// mail. An address that is not one is 400; a
 // mailbox sent five links within fifteen minutes and using none is refused with
 // too_many_emails and the wait; 404 while the password method is not open to sign-up.
 // Route it behind StartSession and ValidateXSRFToken.
@@ -135,7 +137,8 @@ func (a *Auth[S, U, Tx]) signUpStart() http.HandlerFunc {
 }
 
 // startSignUp mails email its sign-up link, or the notice that an account already
-// holds it.
+// holds it, which is also the one an address that is an account's username is mailed
+// (belongsToAnother).
 func (a *Auth[S, U, Tx]) startSignUp(ctx context.Context, email string) error {
 	m := a.settings.mail
 	bare, err := address(email)
@@ -145,10 +148,16 @@ func (a *Auth[S, U, Tx]) startSignUp(ctx context.Context, email string) error {
 	if err := a.limitMail(ctx, bare); err != nil {
 		return err
 	}
-	if _, err := a.storage.UserByEmail(ctx, bare); err == nil {
-		return a.send(ctx, m.accountExistsMessage(bare))
-	} else if !httpio.HasNotFound(err) {
+	holder, err := a.storage.UserByEmail(ctx, bare)
+	if err != nil && !httpio.HasNotFound(err) {
 		return errors.Wrap(err, "sessionstorage.AuthStore.UserByEmail()")
+	}
+	taken, err := a.belongsToAnother(ctx, impulse.NilUUID, holder, bare)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return a.send(ctx, m.accountExistsMessage(bare))
 	}
 	token, hash, err := linkToken()
 	if err != nil {

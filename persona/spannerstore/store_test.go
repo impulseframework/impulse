@@ -1,14 +1,18 @@
 package spannerstore_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +21,7 @@ import (
 	"github.com/impulseframework/impulse/db"
 	"github.com/impulseframework/impulse/persona"
 	"github.com/impulseframework/impulse/persona/spannerstore"
+	"github.com/impulseframework/impulse/resource"
 )
 
 var container *db.SpannerContainer
@@ -57,7 +62,25 @@ func newStore(ctx context.Context, t *testing.T) (*spannerstore.Store, *spanner.
 		t.Fatalf("SpannerDB.MigrateUp() error = %v", err)
 	}
 
-	return spannerstore.New(database.Client), database.Client
+	return spannerstore.New(database.Client, secretKeys(t, 1)), database.Client
+}
+
+// secretKeys are the working keys of the given versions of an application secret whose
+// version n is the SHA-256 of its name: what a deployment hands the store.
+func secretKeys(t *testing.T, versions ...int) *resource.SecretKeys {
+	t.Helper()
+
+	secrets := make(map[int][]byte, len(versions))
+	for _, v := range versions {
+		sum := sha256.Sum256(fmt.Appendf(nil, "application secret, version %d", v))
+		secrets[v] = sum[:]
+	}
+	keys, err := resource.NewSecretKeys(secrets)
+	if err != nil {
+		t.Fatalf("resource.NewSecretKeys() error = %v", err)
+	}
+
+	return keys
 }
 
 // at is a timestamp as Spanner stores it: UTC, microseconds.
@@ -144,7 +167,7 @@ func TestStore_Requests(t *testing.T) {
 	want := &persona.Request{
 		ID: "11111111-1111-4111-8111-111111111111", ClientID: "lanterns-pr12", RedirectURI: "https://lanterns-pr12.example.com/cb", State: "s", Nonce: "n",
 		Scopes: []string{"openid", "email", "profile"}, ResponseType: "code", ResponseMode: "", CodeChallenge: "challenge", CodeChallengeMethod: "S256",
-		LoginHint: "cadet", CreatedAt: at(time.Now()),
+		LoginHint: "cadet", BrowserHash: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", CreatedAt: at(time.Now()),
 	}
 	if err := store.CreateRequest(ctx, want); err != nil {
 		t.Fatalf("CreateRequest() error = %v", err)
@@ -354,10 +377,74 @@ func TestStore_RecordSignIn(t *testing.T) {
 func newKey(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
 
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := rsa.GenerateKey(rand.Reader, 3072)
 	if err != nil {
 		t.Fatalf("rsa.GenerateKey() error = %v", err)
 	}
 
 	return key
+}
+
+// TestStore_sealedSigningKeys proves a signing key is stored sealed under the application
+// secret: the stored bytes hold none of the key's PEM text, a store handed no secret keys
+// refuses to add a key, and a retirement of the version a key was sealed under writes it
+// again under the current version, after which the current version alone opens it.
+func TestStore_sealedSigningKeys(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store, client := newStore(ctx, t)
+
+	first := &persona.SigningKey{ID: "88888888-8888-4888-8888-888888888881", Key: newKey(t), CreatedAt: at(time.Now())}
+	if err := store.AddFirstSigningKey(ctx, first); err != nil {
+		t.Fatalf("AddFirstSigningKey() error = %v", err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(first.Key)
+	if err != nil {
+		t.Fatalf("x509.MarshalPKCS8PrivateKey() error = %v", err)
+	}
+	text := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	var stored []byte
+	stmt := spanner.Statement{SQL: "SELECT CAST(PrivateKey AS BYTES) FROM PersonaKeys WHERE Id = @id", Params: map[string]any{"id": first.ID}}
+	if err := client.Single().Query(ctx, stmt).Do(func(r *spanner.Row) error {
+		return r.Columns(&stored)
+	}); err != nil {
+		t.Fatalf("reading the stored key: %v", err)
+	}
+	if len(stored) == 0 || bytes.Contains(stored, text) || bytes.Contains(stored, []byte("PRIVATE KEY")) {
+		t.Errorf("the stored key is %d bytes holding its PEM text = %v, want sealed bytes", len(stored), bytes.Contains(stored, []byte("PRIVATE KEY")))
+	}
+	opened(ctx, t, store, first)
+
+	// A store handed no secret keys cannot seal a key, and says how to give it them.
+	second := &persona.SigningKey{ID: "88888888-8888-4888-8888-888888888882", Key: newKey(t), CreatedAt: at(time.Now())}
+	if err := spannerstore.New(client, nil).AddSigningKey(ctx, second); err == nil || !strings.Contains(err.Error(), "resource.WithSecretKeys") {
+		t.Errorf("AddSigningKey() through a store with no secret keys error = %v, want the refusal naming resource.WithSecretKeys", err)
+	}
+
+	// Version 2 of the application secret comes in, and version 1 is retired: the key is
+	// written again under version 2, which alone opens it.
+	retirement, err := resource.RetireSecretVersion(ctx, resource.NewSpannerClient(client, resource.WithSecretKeys(secretKeys(t, 1, 2))), "APP_SECRET_KEY_1", spannerstore.SecretHolders()...)
+	if err != nil {
+		t.Fatalf("resource.RetireSecretVersion() error = %v", err)
+	}
+	if got := retirement.Rewritten(); got != 1 {
+		t.Errorf("the retirement rewrote %d values, want the one signing key", got)
+	}
+	opened(ctx, t, spannerstore.New(client, secretKeys(t, 2)), first)
+	if _, err := spannerstore.New(client, secretKeys(t, 1)).SigningKeys(ctx); err == nil {
+		t.Error("SigningKeys() with version 1 alone opened the key, want it sealed under version 2")
+	}
+}
+
+// opened reads the store's signing keys and wants the one key given, opened whole.
+func opened(ctx context.Context, t *testing.T, store *spannerstore.Store, want *persona.SigningKey) {
+	t.Helper()
+
+	keys, err := store.SigningKeys(ctx)
+	if err != nil {
+		t.Fatalf("SigningKeys() error = %v", err)
+	}
+	if len(keys) != 1 || keys[0].ID != want.ID || !keys[0].Key.Equal(want.Key) {
+		t.Errorf("SigningKeys() = %d keys, want the key %s opened whole", len(keys), want.ID)
+	}
 }

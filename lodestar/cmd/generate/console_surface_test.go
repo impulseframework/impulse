@@ -300,7 +300,7 @@ func TestConsoleHandsTheClientItsHooks(t *testing.T) {
 			want: []string{
 				"import { LoginMethodsComponent } from '@impulseframework/resource-angular/auth-login-methods';",
 				"import { ReleaseComponent } from '@impulseframework/resource-angular/ui-release';",
-				"imports: [LoginMethodsComponent, MatCardModule, MatIconModule, ReleaseComponent],",
+				"imports: [LoginMethodsComponent, MatCardModule, ReleaseComponent],",
 				"void this.router.navigateByUrl(page);",
 			},
 			absent: []string{"HttpClient", "/user/", "user/methods", "redirectUrl", "location.assign", "logout()"},
